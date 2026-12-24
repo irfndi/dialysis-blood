@@ -6,11 +6,11 @@ namespace app.mole
 // (--json, --limit), --help, --version. Everything else is refused honestly
 // with exit 1 and names the TODO tracker item; nothing is silently ignored.
 
-const HELP_TEXT: str = "Mole-compatible front-end (Dialysis)\n\nUsage: mo <command> [options]\n\nSupported:\n  clean [--dry-run|-n] [--debug] [--whitelist]   Clean tier-A caches\n  analyze|analyse [PATH] [--json]                Read-only disk usage breakdown\n  status [--json]                                Read-only snapshot\n  history [--json] [--limit N]                   Show the operations log\n  --help, -h                                     This help\n  --version, -V                                  Print version\n\nHonest refusals (exit 1, nothing changed):\n  uninstall, optimize, purge, installer, slim, touchid, completion, update, remove\n\nEnvironment:\n  MO_DEBUG=1       Same as --debug\n  MO_NO_OPLOG=1    Do not write the operations log\n\nWhitelist: ~/.config/mole/whitelist is read (never written) and merged into\nDialysis' protected-path list. `mo clean --whitelist` lists it.\n"
+const HELP_TEXT: str = "Mole-compatible front-end (Dialysis)\n\nUsage: mo <command> [options]\n\nSupported:\n  clean [--dry-run|-n] [--debug] [--whitelist]   Clean tier-A caches\n  uninstall --list | <APP> [--dry-run]          List apps or remove one with leftovers\n  optimize [--dry-run] [--whitelist]            Bounded cache refresh + report-only checks\n  purge [DIR ...] [--dry-run] [--paths]         Guarded project build-artifact cleanup\n  installer [--dry-run]                         Find/remove installer files (.dmg/.pkg/.exe/.msi/.deb/.rpm)\n  slim [--dry-run]                              Report-only universal binary check\n  analyze|analyse [PATH] [--json]               Read-only disk usage breakdown\n  status [--json]                               Read-only snapshot\n  history [--json] [--limit N]                  Show the operations log\n  completion bash|zsh|fish                      Print shell completion\n  --help, -h                                    This help\n  --version, -V                                 Print version\n\nHonest refusals (exit 1, nothing changed):\n  touchid, update, remove\n\nEnvironment:\n  MO_DEBUG=1       Same as --debug\n  MO_NO_OPLOG=1    Do not write the operations log\n\nWhitelist: ~/.config/mole/whitelist is read (never written) and merged into\nDialysis' protected-path list. `mo clean --whitelist` lists it.\n"
 
 const CLEAN_HELP: str = "Usage: mo clean [--dry-run|-n] [--debug] [--whitelist] [--help|-h]\n\n  --dry-run, -n   Preview the plan; remove nothing\n  --debug         Debug output (or MO_DEBUG=1)\n  --whitelist     List the mole-compatible whitelist (read-only)\n\nReads ~/.config/mole/whitelist (never writes it).\n"
 
-fn env_true(name: str) -> bool needs { std.sys.Env } {
+pub fn env_true(name: str) -> bool needs { std.sys.Env } {
     if std.sys.Env.var(name) is .Some(v) {
         if v == "1" || v == "true" { return true }
     }
@@ -62,7 +62,7 @@ pub fn load_whitelist(home: str) -> app.safety.Whitelist needs { std.sys.Fs } {
     app.safety.Whitelist { ok: true, entries }
 }
 
-fn show_whitelist(home: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+pub fn show_whitelist(home: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let wl = load_whitelist(home.clone())
     if !wl.ok {
         let m = "mo: cannot read ".clone()
@@ -142,13 +142,13 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitC
     if cmd == "uninstall" || cmd == "optimize" || cmd == "purge" || cmd == "installer" || cmd == "installers" {
         if app.platform.host() == .MacOs { return app.compat.compat_exit(app.macos.dispatch(args)) }
     }
-    if cmd == "uninstall" { return refuse("uninstall".clone(), "DD-06 / MAC-04 / MAC-06") }
-    if cmd == "optimize" { return refuse("optimize".clone(), "DD-06 / MAC-07 / AN-06") }
-    if cmd == "purge" { return refuse("purge".clone(), "DD-06 / AN-05") }
-    if cmd == "installer" || cmd == "installers" { return refuse(cmd.clone(), "DD-06 / MAC-04") }
-    if cmd == "slim" { return refuse("slim".clone(), "DD-06 / explicit non-goal") }
+    if cmd == "uninstall" { return app.compat.compat_exit(app.mole_ops.uninstall_cmd(args)) }
+    if cmd == "optimize" { return app.compat.compat_exit(app.mole_ops.optimize_cmd(args)) }
+    if cmd == "purge" { return app.compat.compat_exit(app.mole_ops.purge_cmd(args)) }
+    if cmd == "installer" || cmd == "installers" { return app.compat.compat_exit(app.mole_ops.installer_cmd(args)) }
+    if cmd == "slim" { return app.compat.compat_exit(app.mole_ops.slim_cmd(args)) }
     if cmd == "touchid" { return refuse("touchid".clone(), "DD-06 / explicit non-goal") }
-    if cmd == "completion" { return refuse("completion".clone(), "DD-08") }
+    if cmd == "completion" { return app.compat.compat_exit(app.mole_ops.completion_cmd(args)) }
     if cmd == "update" || cmd == "remove" { return refuse(cmd.clone(), "DD-06 / packaging") }
     let line = "mo: unknown command '".clone()
     line.push(cmd)

@@ -2149,11 +2149,17 @@ pub fn move_to_trash(path: str, home: str) -> (bool, str) needs { std.sys.Fs, st
     let trash_info = join2(join2(home.clone(), ".local/share/Trash"), "info")
     try { std.sys.Fs.make_dir_all(trash_files.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot create trash") }
     try { std.sys.Fs.make_dir_all(trash_info.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot create trash info") }
-    let base = basename(path.clone())
+    let now_ns = std.sys.Clock.wall().ns
+    let base0 = basename(path.clone())
+    let base = base0.clone()
+    if path_exists(join2(trash_files.clone(), base.clone())) {
+        base = base0.clone()
+        base.push("-")
+        std.text.push_u64(mut base, now_ns.to_u64())
+    }
     let dest = join2(trash_files, base.clone())
     let info = join2(trash_info, base.clone())
     info.push(".trashinfo")
-    let now_ns = std.sys.Clock.wall().ns
     let body = "[Trash Info]\nPath=".clone()
     body.push(path.clone())
     body.push("\nDeletionDate=")

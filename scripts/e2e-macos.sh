@@ -249,15 +249,16 @@ PY
 
 # MAC-07: optimize reports and /Library/Caches is opt-in only.
 "$BIN" optimize --dry-run --json > "$TMP/optimize.json"
-"$BIN" clean --dry-run --json --only system.caches > "$TMP/system-caches.json"
-python3 - "$TMP/optimize.json" "$TMP/system-caches.json" <<'PY'
+"$BIN" config --json > "$TMP/config2.json"
+python3 - "$TMP/optimize.json" "$TMP/config2.json" <<'PY'
 import json, sys
 opt = json.load(open(sys.argv[1]))
 ids = [i["path"] for i in opt["items"]]
 for want in ["quicklook-cache", "dns-cache", "sqlite-vacuum", "library-caches"]:
     assert want in ids, ids
-sc = json.load(open(sys.argv[2]))
-assert [c["id"] for c in sc["categories"]] == ["system.caches"], sc["categories"]
+cfg = json.load(open(sys.argv[2]))
+syscat = [c for c in cfg["categories"] if c["id"] == "system.caches"]
+assert len(syscat) == 1 and syscat[0]["tier"] == 2 and not syscat[0]["default_on"], syscat
 PY
 "$BIN" clean --dry-run --json > "$TMP/default2.json"
 python3 - "$TMP/default2.json" <<'PY'

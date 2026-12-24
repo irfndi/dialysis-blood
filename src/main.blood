@@ -83,6 +83,12 @@ pub struct RulesCmd {
     pub json: bool,
 }
 
+@derive(cli.Command)
+pub struct CompletionCmd {
+    @cli.Command(positional: true, help: "Shell (bash|zsh|fish)")
+    pub shells: Vec<str>,
+}
+
 @cli.Command(name: "dialysis", version: "0.0.1", about: "Safe, fast, open-source disk cleaner")
 @derive(cli.Command)
 pub enum Cmd {
@@ -92,6 +98,7 @@ pub enum Cmd {
     History(HistoryCmd),
     Config(ConfigCmd),
     Rules(RulesCmd),
+    Completion(CompletionCmd),
 }
 
 fn out_text(s: str) needs { std.sys.Stdio } {
@@ -330,6 +337,14 @@ pub fn run_config_cmd(c: ConfigCmd) -> u8 needs { std.sys.Fs, std.sys.Process, s
     0u8
 }
 
+pub fn run_completion_cmd(c: CompletionCmd) -> u8 needs { std.sys.Stdio } {
+    if c.shells.len() == 0u64 {
+        print_error("completion".clone(), "missing shell (bash|zsh|fish)".clone(), false)
+        return 1u8
+    }
+    app.mole_ops.run_completion("dialysis".clone(), c.shells[0].clone())
+}
+
 pub fn run_rules_cmd(c: RulesCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let home = app.safety.user_home()
     let report = app.rules.report(c.paths.clone(), home)
@@ -393,7 +408,7 @@ pub fn run_rules_cmd(c: RulesCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
     0u8
 }
 
-const HELP_TEXT: str = "Dialysis — safe, fast, open-source disk cleaner\n\nUsage: dialysis <COMMAND>\n\nCommands:\n  clean [category ...]   Clean selected categories (default: tier A)\n  analyze [path]         Read-only disk usage breakdown\n  find <tool> -d DIR     Read-only Czkawka-compatible finders\n  status                 Read-only snapshot\n  history                Show the operations log\n  config                 Show roots, allow-list and whitelist\n  rules                  Show loaded rule-corpus status\n\nRun `dialysis` with no arguments for the interactive TUI.\nRun `dialysis <command> --help` for command flags.\n"
+const HELP_TEXT: str = "Dialysis — safe, fast, open-source disk cleaner\n\nUsage: dialysis <COMMAND>\n\nCommands:\n  clean [category ...]   Clean selected categories (default: tier A)\n  analyze [path]         Read-only disk usage breakdown\n  find <tool> -d DIR     Read-only Czkawka-compatible finders\n  status                 Read-only snapshot\n  history                Show the operations log\n  config                 Show roots, allow-list and whitelist\n  rules                  Show loaded rule-corpus status\n  completion <shell>     Print shell completion (bash|zsh|fish)\n\nRun `dialysis` with no arguments for the interactive TUI.\nRun `dialysis <command> --help` for command flags.\n"
 
 fn main_body() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
     let args = std.os.args()
@@ -435,6 +450,7 @@ fn main_body() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, term
             .History(c) => run_history_cmd(c),
             .Config(c) => run_config_cmd(c),
             .Rules(c) => run_rules_cmd(c),
+            .Completion(c) => run_completion_cmd(c),
         }
     } catch {
         e => cli.report(e),

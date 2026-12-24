@@ -155,10 +155,14 @@ engine. Checkbox items are independent unless marked "depends on".
       remain open (AN-04).
 - [ ] **AN-04** Duplicate finder algorithms beyond size+BLAKE3 (rmlint/fclones/jdupes)
       and format-header checks for `find broken` / media similarity tools.
-- [ ] **AN-05** `purge` age/nested-repo/deploy-key guards; `installers` header
-      validation. (mole)
-- [ ] **AN-06** `optimize` bounded maintenance; `status` dashboard sections.
-- [ ] **AN-07** Recycle Bin/Trash routing for `purge`/`installers`/`uninstall`.
+- [x] **AN-05** `purge` age/nested-repo/deploy-key guards (plus `--include-empty`,
+      `--paths`, `--min-age-days`); `installer` header validation for
+      `.dmg/.pkg/.exe/.msi/.deb/.rpm`. (mole)
+- [ ] **AN-06** `optimize` bounded maintenance is done (`mo optimize`: allow-listed
+      cache refresh + report-only checks, no privileged changes); `status`
+      dashboard sections remain.
+- [x] **AN-07** Recycle Bin/Trash routing for `purge`/`installer`/`uninstall`
+      (trash by default, `--permanent` opt-in; collision-safe trash names).
 
 ## P4 — rule engine and infrastructure (M6)
 
@@ -187,8 +191,9 @@ under `corpora/mcdu/`.
       ship `mo`, `mole` and `bleachbit` pointing at the same binary; dispatch on
       `argv[0]` (`DIALYSIS_FRONTEND` test hook).
 - [ ] **DD-02 (P0)** Read-only reader for `~/.config/mole/whitelist` and — `mo clean --whitelist`
-      viewer — are done (`--mole-whitelist` on native `clean` too). Remaining:
-      interactive editors and `purge --paths`.
+      viewer — are done (`--mole-whitelist` on native `clean` too), and
+      `mo purge --paths` reads `~/.config/mole/purge_paths`. Remaining:
+      interactive editors.
 - [x] **DD-03 (P0)** `MO_DEBUG` and `MO_NO_OPLOG` honoured; `history --limit N`
       with mole's 1..200 validation.
 - [x] **DD-04 (P1)** BleachBit flag parity: `--preset`, `--all-but-warning`,
@@ -204,8 +209,8 @@ under `corpora/mcdu/`.
 - [x] **DD-07 (P1)** Exit-code contract documented in README and tested:
       0 ok, 1 usage/validation/refusal in alias mode, native 2/3/4, 124 timeout,
       130/143 signals.
-- [ ] **DD-08 (P1)** `completion bash|zsh|fish` for `dialysis` and the `mo`
-      alias (currently refused honestly).
+- [x] **DD-08 (P1)** `completion bash|zsh|fish` for `dialysis` and the `mo`/`mole`
+      aliases.
 - [x] **DD-09 (P2)** Rule engine schema: `id`, `name`, `category`, `risk`,
       `default_selected`, `platform`, `min_age_hours`, `locking_processes`,
       targets (`path` + glob `pattern` + matcher), `protect_subpaths`,
@@ -228,8 +233,9 @@ under `corpora/mcdu/`.
 - [x] **DD-14 (P2)** Bundled the MIT-licensed mcdu default rules
       (`corpora/mcdu/`, 101 rules) and its loader; 78 pass the funnel, the rest
       are refused (root is `$HOME`) and reported with reasons.
-- [ ] **DD-15 (P3)** `uninstall` inventory references (Win11Debloat, WinUtil,
-      BCUninstaller).
+- [ ] **DD-15 (P3)** `uninstall` inventory is implemented (desktop entries,
+      macOS app bundles, Windows uninstall registry); Win11Debloat/WinUtil
+      reference lists are not bundled.
 
 ## Explicit non-goals (do not add)
 
