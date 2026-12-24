@@ -216,7 +216,7 @@ fn clean_cmd(args: Vec<str>, debug_env: bool) -> u8 needs { std.sys.Fs, std.sys.
     app.compat.compat_exit(app.run_clean_cmd(cc))
 }
 
-fn analyze_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+fn analyze_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc } {
     let json = false
     let path = "".clone()
     let i: u64 = 1
@@ -240,7 +240,7 @@ fn analyze_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.
     }
     let paths = Vec.new<str>()
     if !path.is_empty() { paths.push(path) }
-    let ac = app.AnalyzeCmd { json, no_color: true, depth: 4u64, top: 15u64, largest: 10u64, paths }
+    let ac = app.AnalyzeCmd { json, no_color: true, depth: 4u64, top: 15u64, largest: 10u64, tree: false, treemap: false, interactive: false, csv: false, paths }
     app.compat.compat_exit(app.run_analyze_cmd(ac))
 }
 

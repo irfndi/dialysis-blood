@@ -175,8 +175,8 @@ dialysis config                # show roots, allow-list and whitelist
 | Command | Purpose | Key flags | Deletes? |
 |---|---|---|---|
 | `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--system`, `--docker`, `--json`, `--verbose/-v`, `--debug`, `--no-color`, `--mole-whitelist`, `--rules-path FILE` | Yes, permanently, after confirmation |
-| `analyze [path]` | Directory tree sizes and largest files | `--depth N`, `--top N`, `--largest N`, `--json`, `--no-color` | No |
-| `find <tool> -d DIR ...` | Czkawka-compatible finders (`dup`, `empty-folders`, `big`, `disk-usage`, `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`, `similar`, `recent`) | `-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `--days`, `--depth`, `--json` | No (delete flags refused) |
+| `analyze [path]` | Directory tree sizes and largest files with apparent vs allocated disk bytes and hardlink dedupe | `--depth N`, `--top N`, `--largest N`, `--tree`, `--treemap`, `--interactive`, `--csv`, `--json`, `--no-color` | No |
+| `find <tool> -d DIR ...` | Czkawka-compatible finders (`dup`, `empty-folders`, `big`, `disk-usage`, `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`, `similar`, `recent`) | `-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `-s size/partial/hash`, `--same-basename`, `--max-file-size`, `--partial-bytes`, `--cache-file`, `--use-cache`, `--refresh-cache`, `--no-cache`, `--days`, `--depth`, `--json` | No (delete flags refused) |
 | `status` | Disk free/total, top cache consumers, last cleanup total (`bytes · items · time` of the last run) | `--json`, `--watch`, `--interval 2s` | No |
 | `history` | Operations log from `history.jsonl` (real removals only) | `--json`, `--limit N` | No |
 | `config` | Declared roots, allow-list categories, whitelist status | `--json` | No |
@@ -261,9 +261,15 @@ accepts Czkawka's common flags: `-d/--directories`, `-e/--excluded-directories`,
 `-E/--excluded-items` (globs; `DEFAULT` and `$TRASH` macros),
 `-x/--allowed-extensions`, `-P/--excluded-extensions`, `-T/--thread-number`,
 `-R/--not-recursive`, `-f/--file-to-save FILE`, plus `-m/--minimal-file-size`,
-`-n/--number-of-files`, `-A/--allow-hardlinks` and `--json`. Nothing is ever
-deleted: `-D/--delete-files` exits 1 with a clear message. Exit codes are `0`
-ok, `1` refused/runtime error, `2` usage error.
+`-n/--number-of-files`, `-A/--allow-hardlinks` and `--json`. `dup` stages
+candidates with `-s size|partial|hash` (default `hash`), can narrow groups with
+`--same-basename` and `--max-file-size`, and uses `--partial-bytes N` for the
+prefix digest. `--use-cache` (or `--cache-file FILE`) stores a per-directory
+scan cache keyed by directory mtime; a later run reuses unchanged directories
+(`cache_hits` in the JSON report) while `--refresh-cache` rebuilds and
+`--no-cache` disables it. Nothing is ever deleted: `-D/--delete-files` exits 1
+with a clear message. Exit codes are `0` ok, `1` refused/runtime error, `2`
+usage error.
 
 ### Rule corpora
 
@@ -298,16 +304,17 @@ and never delete.
 | `cache.user` | on | `~/.cache/thumbnails`, `~/.cache/fontconfig` (allow-listed subdirectories only) | U |
 | `cache.devtools` | on | ~70 allow-listed dev caches: npm (`_cacache`, `_npx`)/yarn/pnpm/bun (including `~/.cache/.bun` and `~/.cache/bun`)/deno/node-gyp/electron, pip/uv/poetry/pyenv/rbenv, Go (`gotmp`, golangci-lint)/Cargo/rustup/zig, ffmpeg-sys/fframes, Blood, GitHub CLI, composer/bundler/rubygems/cpan/hex/opam, Gradle, Terraform, kubectl, Docker Buildx, cloud CLI logs, CI caches, Android, mise, Playwright, puppeteer, JetBrains, Omarchy, plus more | U |
 | `cache.headless_chrome` | off (B) | Headless Chrome and Chrome-for-Testing profile caches (`~/.cache/google-chrome-headless`, `~/.cache/google-chrome-for-testing-headless`); skipped while a headless browser runs | U |
-| `cache.browsers` | on | Firefox/Chrome/Chromium/Brave/Edge/Vivaldi/Zen caches, profile `Cache`/`Code Cache`/`GPUCache`/`Dawn*`/`GrShaderCache`/`GraphiteDawnCache` leaves, and root shader/component/crash caches; guarded per browser (a running Brave only skips Brave's roots) | U |
+| `cache.browsers` | on | Firefox/Chrome/Chromium/Brave/Edge/Vivaldi/Zen/Opera/LibreWolf/Waterfox/Pale Moon/SeaMonkey/Helium caches, profile `Cache`/`Code Cache`/`GPUCache`/`Dawn*`/`GrShaderCache`/`GraphiteDawnCache` leaves, and root shader/component/crash caches; guarded per browser (a running Brave only skips Brave's roots) | U |
 | `cache.electron` | on | Slack, VS Code (+Insiders/Code-OSS/VSCodium), Cursor, Discord, Obsidian, Signal, Typora, Heroic caches and editor `CachedData`/`CachedExtensionVSIXs`/`logs`; skipped while running | U |
 | `cache.webkitgtk` | on | `~/.cache/webkitgtk/{WebKitCache,MediaCache}`; skipped while a WebKit app runs | U |
 | `cache.telegram` | on | Telegram Desktop `tdata/user_data*/{cache,media_cache}`; skipped while Telegram runs | U |
 | `cache.editor_obsolete` | on | VS Code/Cursor extension `.obsolete` markers only | U |
 | `cache.snap` | off (B) | Per-app Snap caches `~/snap/*/*/.cache` | U |
-| `cache.wine` | off (B) | Wine/winetricks installer `.msi` files only | U |
+| `cache.wine` | off (B) | Wine/winetricks `.msi` installers plus `windows/temp`, `winetrickstmp` and `.winetrickscache` temp caches | U |
 | `cache.ai_versions` | off (B) | Claude Code / Cursor Agent old version dirs, keeping the active symlink target and newest version; skipped while running | U |
 | `cache.desktop` | off (B) | Thunderbird profile `cache2` and GNOME Software cache; skipped while running | U |
-| `cache.desktop_env` | off (B) | Opt-in GNOME/KDE/X11/Nautilus/Zoom/LibreOffice/VLC caches | U |
+| `cache.desktop_env` | off (B) | Opt-in GNOME/KDE/X11/Nautilus session logs, and Zoom/LibreOffice/VLC caches; skipped while those apps run | U |
+| `cache.apps` | off (B) | Opt-in caches for Linux desktop apps (audacious, beagle, easytag, epiphany, evolution, exaile, geary, gedit, gftp, gimp, google-earth, gpodder, hippo, java/icedtea, liferea, nexuiz, openoffice, pidgin icons, profanity, recoll, rhythmbox, secondlife) | U |
 | `logs.user` | off (B) | Allow-listed app log directories only; unknown logs are left alone | U |
 | `cache.flatpak` | off (B) | Per-app `~/.var/app/*/cache`; app data is never touched | U |
 | `cache.package` | off (B) | yay/paru build caches; skipped while a package manager runs | U |
@@ -316,7 +323,7 @@ and never delete.
 | `gpu_shaders` | off (B) | Mesa/NVIDIA/Steam/Lutris shader caches behind `--gpu-shaders` | U |
 | `report.coredumps` | off (B) | Report-only sizes of `~/.cache/systemd-coredump`, `/var/lib/systemd/coredump`, `/var/crash` | R |
 | `report.logs` | off (B) | Report-only size of `/var/log` | R |
-| `report.privacy` | off (B) | Report-only shell history files (never deleted) | R |
+| `report.privacy` | off (B) | Report-only shell/app history and recent-item files (bash, zsh, fish, sqlite3, vim, octave, GNOME/KDE/Nautilus/VLC/LibreOffice, filezilla, mc, links, elinks); never deleted | R |
 | `system.journal` | off (B) | `journalctl --vacuum-size=100M` behind `--system` | S |
 | `system.apt` | off (B) | `sudo -n apt-get autoclean` behind `--system` | S |
 | `system.dnf` | off (B) | `sudo -n dnf clean all` behind `--system` | S |

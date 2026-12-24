@@ -47,6 +47,14 @@ pub struct AnalyzeCmd {
     top: u64,
     @cli.Command(long: "largest", default: "10", help: "Largest files to show")
     largest: u64,
+    @cli.Command(long: "tree", help: "Print a recursive size tree")
+    pub tree: bool,
+    @cli.Command(long: "treemap", help: "Print proportional treemap bars")
+    pub treemap: bool,
+    @cli.Command(long: "interactive", help: "Browse the directory tree interactively")
+    pub interactive: bool,
+    @cli.Command(long: "csv", help: "Write CSV rows of entries")
+    pub csv: bool,
     @cli.Command(positional: true, help: "Directory to analyze (default: home)")
     paths: Vec<str>,
 }
@@ -221,7 +229,7 @@ pub fn run_clean_cmd(c: CleanCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std
     outcome.exit_code
 }
 
-pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc } {
     let home = app.safety.user_home()
     let path = home.clone()
     for p in c.paths { path = p.clone() }
@@ -235,10 +243,19 @@ pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
         print_error("analyze".clone(), "no path given and HOME is unset".clone(), c.json)
         return 1u8
     }
-    let report = app.commands.analyze_dir(path, c.depth, c.top, c.largest)
+    if c.interactive {
+        return app.commands.run_interactive_tree(path, c.depth, c.largest)
+    }
+    let report = app.commands.analyze_dir_ext(path, c.depth, c.top, c.largest, c.tree)
     if c.json {
         out_text(std.json.encode(report))
         out_text("\n")
+    } else if c.csv {
+        app.commands.print_analyze_csv(report)
+    } else if c.tree {
+        app.commands.print_analyze_tree(report)
+    } else if c.treemap {
+        app.commands.print_analyze_treemap(report)
     } else {
         app.commands.print_analyze(report)
     }
