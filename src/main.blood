@@ -392,7 +392,7 @@ pub fn run_rules_cmd(c: RulesCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
     0u8
 }
 
-const HELP_TEXT: str = "Dialysis — safe, fast, open-source disk cleaner\n\nUsage: dialysis <COMMAND>\n\nCommands:\n  clean [category ...]   Clean selected categories (default: tier A)\n  analyze [path]         Read-only disk usage breakdown\n  status                 Read-only snapshot\n  history                Show the operations log\n  config                 Show roots, allow-list and whitelist\n\nRun `dialysis` with no arguments for the interactive TUI.\nRun `dialysis <command> --help` for command flags.\n"
+const HELP_TEXT: str = "Dialysis — safe, fast, open-source disk cleaner\n\nUsage: dialysis <COMMAND>\n\nCommands:\n  clean [category ...]   Clean selected categories (default: tier A)\n  analyze [path]         Read-only disk usage breakdown\n  find <tool> -d DIR     Read-only Czkawka-compatible finders\n  status                 Read-only snapshot\n  history                Show the operations log\n  config                 Show roots, allow-list and whitelist\n  rules                  Show loaded rule-corpus status\n\nRun `dialysis` with no arguments for the interactive TUI.\nRun `dialysis <command> --help` for command flags.\n"
 
 fn main_body() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
     let args = std.os.args()
@@ -405,6 +405,15 @@ fn main_body() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, term
         }
         out_text(HELP_TEXT.clone())
         return 0u8
+    }
+    if args[0] == "find" {
+        let rest = Vec.new<str>()
+        let fi: u64 = 1u64
+        while fi < args.len() {
+            rest.push(args[fi].clone())
+            fi += 1u64
+        }
+        return app.find.run(rest)
     }
     if args[0] == "--version" || args[0] == "-V" {
         let line = "dialysis ".clone()

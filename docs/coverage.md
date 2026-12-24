@@ -1,6 +1,6 @@
 # Dialysis coverage matrix
 
-Snapshot: 2026-12-24 (refreshed after milestone 2 + coverage TODO pass). Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note). Coverage % = (Covered + 0.5 × Partial) ÷ (rows − Excluded).
+Snapshot: 2026-12-24 (refreshed after milestone 2 + coverage TODO pass and the read-only `find` family). Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note). Coverage % = (Covered + 0.5 × Partial) ÷ (rows − Excluded).
 
 Companion checklist: [`TODO.md`](TODO.md). This matrix is measured against `main` after the Windows/macOS catalogs and the remaining Linux command/report gaps landed.
 
@@ -15,14 +15,14 @@ Companion checklist: [`TODO.md`](TODO.md). This matrix is measured against `main
 | BCUninstaller / Revo leftover rules | 31 | 1 | 1 | 24 | 5 | 5.8% |
 | cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 75.0% |
 | CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 66.7% |
-| Czkawka / Krokiet | 16 | 1 | 1 | 14 | 0 | 9.4% |
+| Czkawka / Krokiet | 19 | 11 | 1 | 7 | 0 | 60.5% |
 | Stacer | 6 | 3 | 2 | 1 | 0 | 66.7% |
 | gdu / dust / dua-cli | 8 | 2 | 3 | 3 | 0 | 43.8% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 95.5% |
 | Pearcleaner / AppCleaner | 6 | 0 | 0 | 6 | 0 | 0.0% |
-| **Overall** | **285** | **100** | **45** | **129** | **11** | **44.7%** |
+| **Overall** | **288** | **110** | **45** | **122** | **11** | **47.8%** |
 
-Headline coverage: **44.7%** overall; mole Linux **97.4%**; mole Windows **65.9%**; mole macOS **65.0%**; BleachBit **24.8%**; BCUninstaller/Revo **5.8%**.
+Headline coverage: **47.8%** overall; mole Linux **97.4%**; mole Windows **65.9%**; mole macOS **65.0%**; BleachBit **24.8%**; BCUninstaller/Revo **5.8%**; Czkawka read-only finders **60.5%**.
 
 ## How to read the status column
 
@@ -321,22 +321,25 @@ Headline coverage: **44.7%** overall; mole Linux **97.4%**; mole Windows **65.9%
 
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
-| Duplicates | Missing | — | M5 AN-03 |
-| EmptyFolders | Missing | — | M5 AN-03 |
-| BiggestFiles | Partial | analyze --largest | basic only |
-| DiskUsage | Covered | analyze | directory breakdown |
-| EmptyFiles | Missing | — | M5 AN-03 |
-| Temporary | Missing | — | M5 AN-03 |
-| SimilarImages | Missing | — | M5 AN-03 |
-| SimilarVideos | Missing | — | M5 AN-03 |
-| SameMusic | Missing | — | M5 AN-03 |
-| InvalidSymlinks | Missing | — | M5 AN-03 |
-| BrokenFiles | Missing | — | M5 AN-03 |
-| BadExtensions | Missing | — | M5 AN-03 |
-| BadNames | Missing | — | M5 AN-03 |
-| VideoOptimizer | Missing | — | M5 AN-03 |
-| ExifRemover | Missing | — | M5 AN-03 |
+| Duplicates | Covered | find dup | `-d`, `-m`, `-A`, `--json`, `-f`; size + BLAKE3 content hash, hardlinks skipped by default |
+| EmptyFolders | Covered | find empty-folders | `--json`, `-f` |
+| BiggestFiles | Covered | find big | `-m/--minimal-file-size`, `-n/--number-of-files`, `--json` |
+| DiskUsage | Covered | analyze, find disk-usage | recursive directory sizes with `--depth`, `--json` |
+| EmptyFiles | Covered | find empty-files | `--json`, `-f` |
+| Temporary | Covered | find temp | temp/backup/swap extensions and name patterns, `--json` |
+| SimilarImages | Missing | — | AN-04 (perceptual algorithms not implemented) |
+| SimilarVideos | Missing | — | AN-04 |
+| SameMusic | Missing | — | AN-04 |
+| InvalidSymlinks | Covered | find symlinks, find broken | dangling/cyclic symlinks detected via path resolution |
+| BrokenFiles | Partial | find broken | dangling symlinks covered; file-format header validation remains AN-04 |
+| BadExtensions | Missing | — | AN-04 (extension vs content mismatch not implemented) |
+| BadNames | Covered | find bad-names | control chars, filesystem-unsafe chars, whitespace, reserved Windows names |
+| VideoOptimizer | Missing | — | AN-04 |
+| ExifRemover | Missing | — | AN-04 |
 | Scan-result cache for fast rescans | Missing | — | M5 AN-02 |
+| Files by extension (`ext`) | Covered | find ext | grouped extension totals; `-x`/`-P` extension filters |
+| Similar file names | Covered | find similar | digit/separator-insensitive stem groups (not image similarity) |
+| Recent files | Covered | find recent | `--days N` window, sorted by modification time |
 
 ## Stacer
 
