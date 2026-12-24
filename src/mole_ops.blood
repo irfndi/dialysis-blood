@@ -94,6 +94,17 @@ pub fn load_whitelists(home: str) -> Whitelists needs { std.sys.Fs } {
     Whitelists { ok: true, entries }
 }
 
+pub fn load_optimize_whitelists(home: str) -> Whitelists needs { std.sys.Fs } {
+    let base = load_whitelists(home.clone())
+    if !base.ok { return Whitelists { ok: false, entries: [] } }
+    let entries = Vec.new<str>()
+    for e in base.entries { entries.push(e.clone()) }
+    let opt = app.mole.load_whitelist_optimize(home.clone())
+    if !opt.ok { return Whitelists { ok: false, entries: [] } }
+    for e in opt.entries { entries.push(e.clone()) }
+    Whitelists { ok: true, entries }
+}
+
 fn log_item(home: str, run_id: str, ts: str, command: str, category: str, path: str, bytes: u64, result: str, reason: str) needs { std.sys.Fs, std.sys.Env } {
     if !app.history.logging_enabled() { return }
     let state = app.safety.user_state_dir(home.clone())
@@ -1472,7 +1483,7 @@ pub fn optimize_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std
     if debug_env || debug {
         eprint("mo[debug]: optimize maintenance\n".clone())
     }
-    let wl = load_whitelists(home.clone())
+    let wl = load_optimize_whitelists(home.clone())
     if !wl.ok {
         eprint("mo optimize: whitelist file exists but is unreadable; refusing to run\n".clone())
         return 1u8

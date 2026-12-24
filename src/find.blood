@@ -4,7 +4,7 @@ namespace app.find
 // reports what it found and never deletes anything; delete flags are refused.
 // `dialysis find <tool> -d DIR [flags]` mirrors `czkawka_cli <tool> -d DIR`.
 
-const HELP_TEXT: str = "Dialysis find — read-only, Czkawka-compatible finders\n\nUsage: dialysis find <tool> -d DIR [DIR ...] [options]\n\nTools:\n  dup             Duplicate files (size, partial hash, BLAKE3 content hash)\n  empty-folders   Directories with no entries\n  big             Files at or above --minimal-file-size\n  disk-usage      Recursive directory sizes\n  empty-files     Zero-byte files\n  temp            Temporary/backup/swap files\n  symlinks        All symbolic links\n  broken          Dangling or cyclic symbolic links\n  ext             Files grouped by extension\n  bad-names       Names with unsafe or problematic characters\n  similar         Files with similar (digit-insensitive) names\n  recent          Files modified within --days (default 7)\n\nCommon options (Czkawka flag names):\n  -d, --directories DIR ...          Directories to scan (required, repeatable)\n  -e, --excluded-directories DIR ... Excluded directory subtrees\n  -E, --excluded-items GLOB ...      Excluded globs (DEFAULT, $$TRASH macros)\n  -x, --allowed-extensions EXT ...   Only these file extensions\n  -P, --excluded-extensions EXT ...  Skip these file extensions\n  -T, --thread-number N              Accepted for compatibility (scan is sequential)\n  -R, --not-recursive                Do not descend into subdirectories\n  -f, --file-to-save FILE            Write the JSON report to FILE\n      --json                         Print the JSON report to stdout\n  -m, --minimal-file-size BYTES      Minimum size (K/M/G suffix accepted)\n  -n, --number-of-files N            Limit results (0 = all)\n  -A, --allow-hardlinks              Count hardlinks as duplicates\n      --days N                       Recent-file window in days (default 7)\n      --depth N                      Disk-usage directory depth (default 2)\n  -h, --help                         This help\n\nRead-only guarantee: -D/--delete-files is refused (exit 1) and nothing is\nremoved. Exit codes: 0 ok, 1 refused/runtime error, 2 usage error.\n"
+const HELP_TEXT: str = "Dialysis find — read-only, Czkawka-compatible finders\n\nUsage: dialysis find <tool> -d DIR [DIR ...] [options]\n\nTools:\n  dup             Duplicate files (size, partial hash, BLAKE3 content hash)\n  empty-folders   Directories with no entries\n  big             Files at or above --minimal-file-size\n  disk-usage      Recursive directory sizes\n  empty-files     Zero-byte files\n  temp            Temporary/backup/swap files\n  symlinks        All symbolic links\n  broken          Dangling or cyclic symbolic links\n  ext             Files grouped by extension\n  bad-names       Names with unsafe or problematic characters\n  similar         Files with similar (digit-insensitive) names\n  recent          Files modified within --days (default 7)\n\nCommon options (Czkawka flag names):\n  -d, --directories DIR ...          Directories to scan (required, repeatable)\n  -e, --excluded-directories DIR ... Excluded directory subtrees\n  -E, --excluded-items GLOB ...      Excluded globs (DEFAULT, $$TRASH macros)\n  -x, --allowed-extensions EXT ...   Only these file extensions\n  -P, --excluded-extensions EXT ...  Skip these file extensions\n  -T, --thread-number N              Accepted for compatibility (scan is sequential)\n  -R, --not-recursive                Do not descend into subdirectories\n  -f, --file-to-save FILE            Write the JSON report to FILE\n      --json                         Print the JSON report to stdout\n  -m, --minimal-file-size BYTES      Minimum size (K/M/G suffix accepted)\n  -n, --number-of-files N            Limit results (0 = all)\n  -A, --allow-hardlinks              Count hardlinks as duplicates\n  -J, --smallest                     big: smallest files first (default biggest)\n      --days N                       Recent-file window in days (default 7)\n      --depth N                      Disk-usage directory depth (default 2)\n  -h, --help                         This help\n\nRead-only guarantee: -D/--delete-files is refused (exit 1) and nothing is\nremoved. Exit codes: 0 ok, 1 refused/runtime error, 2 usage error.\n"
 
 const TOOL_HELP: str = "Supported tools: dup, empty-folders, big, disk-usage, empty-files, temp, symlinks, broken, ext, bad-names, similar, recent, similar-images, similar-videos, same-music, bad-extensions, video-optimizer, exif-remover\n"
 
@@ -22,6 +22,7 @@ pub struct Opts {
     pub output_file: str,
     pub minimal_size: u64,
     pub number_of_files: u64,
+    pub smallest: bool,
     pub days: u64,
     pub depth: u64,
     pub allow_hardlinks: bool,
@@ -58,6 +59,7 @@ fn empty_opts() -> Opts {
         output_file: "".clone()
         minimal_size: 0u64
         number_of_files: 0u64
+        smallest: false
         days: 7u64
         depth: 2u64
         allow_hardlinks: false
@@ -287,6 +289,11 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
         }
         if key == "-A" || key == "--allow-hardlinks" {
             o.allow_hardlinks = true
+            i += 1u64
+            continue
+        }
+        if key == "-J" || key == "--smallest" {
+            o.smallest = true
             i += 1u64
             continue
         }
@@ -841,6 +848,11 @@ fn sort_items_by_path(mut items: Vec<FindItem>) -> Vec<FindItem> {
 
 fn sort_items_by_size(mut items: Vec<FindItem>) -> Vec<FindItem> {
     items.sort_by { (a, b) -> std.Ordering => b.size.cmp(a.size) }
+    items.clone()
+}
+
+fn sort_items_by_size_asc(mut items: Vec<FindItem>) -> Vec<FindItem> {
+    items.sort_by { (a, b) -> std.Ordering => a.size.cmp(b.size) }
     items.clone()
 }
 
@@ -1568,7 +1580,7 @@ pub fn run_report(opts: Opts) -> FindReport needs { std.sys.Fs, std.sys.Clock } 
         for f in data.files {
             if f.size >= opts.minimal_size { items.push(item_for(f, "".clone())) }
         }
-        let sorted = sort_items_by_size(mut items)
+        let sorted = if opts.smallest { sort_items_by_size_asc(mut items) } else { sort_items_by_size(mut items) }
         items = limit_items(sorted, opts.number_of_files)
     } else if tool == "temp" {
         for f in data.files {

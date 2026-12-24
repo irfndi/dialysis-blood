@@ -124,6 +124,42 @@ test "mole whitelist fails closed when unreadable" {
     }
 }
 
+test "mole optimize whitelist is read and merged for optimize" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-molewl-opt")?
+        defer t.close()?
+        let home = t.path()
+        std.sys.Fs.make_dir_all(app.catalog.join2(home.clone(), ".config/mole".clone()))?
+        let wlpath = app.catalog.join2(home.clone(), ".config/mole/whitelist".clone())
+        let optpath = app.catalog.join2(home.clone(), ".config/mole/whitelist_optimize".clone())
+        std.sys.write_text(wlpath.clone(), "~/.cache/thumbnails\n")?
+        std.sys.write_text(optpath.clone(), "# optimize whitelist\n~/.cache/fontconfig\n../escape\n")?
+        let opt = app.mole.load_whitelist_optimize(home.clone())
+        assert opt.ok
+        assert opt.entries.len() == 1u64
+        assert opt.entries[0] == app.catalog.join2(home.clone(), ".cache/fontconfig".clone())
+        let merged = app.mole_ops.load_optimize_whitelists(home.clone())
+        assert merged.ok
+        assert merged.entries.len() == 2u64
+        assert app.safety.is_whitelisted(app.catalog.join2(home.clone(), ".cache/fontconfig/a.cache".clone()), merged.entries.clone())
+    }
+}
+
+test "mole optimize whitelist fails closed when unreadable" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-molewl-opt-bad")?
+        defer t.close()?
+        let home = t.path()
+        let optpath = app.catalog.join2(home.clone(), ".config/mole/whitelist_optimize".clone())
+        std.sys.Fs.make_dir_all(optpath.clone())?
+        let opt = app.mole.load_whitelist_optimize(home.clone())
+        assert !opt.ok
+        assert opt.entries.len() == 0u64
+        let merged = app.mole_ops.load_optimize_whitelists(home.clone())
+        assert !merged.ok
+    }
+}
+
 test "mcdu, FreeMyDisk and winapp2 corpora parse into normalized rules" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("dialysis-rules-parse")?

@@ -327,7 +327,10 @@ import json, sys
 d = json.load(open(sys.argv[1]))
 assert d["dry_run"] is False, d.get("dry_run")
 PY
-  "${MO_CMD[@]}" optimize --whitelist | grep -q "whitelist" || fail "mo optimize --whitelist"
+  printf '~/.cache/fontconfig\n' > "$HOME_FS/.config/mole/whitelist_optimize"
+  "${MO_CMD[@]}" optimize --whitelist > "$TMP/mo-opt-whitelist.out" || fail "mo optimize --whitelist"
+  grep -q "whitelist_optimize" "$TMP/mo-opt-whitelist.out" || fail "mo optimize --whitelist did not list the optimize whitelist"
+  grep -q "fontconfig" "$TMP/mo-opt-whitelist.out" || fail "mo optimize --whitelist did not list the optimize entry"
 fi
 mkdir -p "$HOME_FS/.config/mole"
 printf '~/Projects/proj\n' > "$HOME_FS/.config/mole/purge_paths"
@@ -527,6 +530,13 @@ PY
 "${DIA_CMD[@]}" find dup -d "$FIX_ARG" -s partial --json > "$TMP/find-partial.json" || fail "find dup -s partial"
 "${DIA_CMD[@]}" find dup -d "$FIX_ARG" --same-basename --json > "$TMP/find-samebase.json" || fail "find dup --same-basename"
 "${DIA_CMD[@]}" find big -d "$FIX_ARG" -m 1M -n 1 --json > "$TMP/find-flags.json" || fail "find big -m -n"
+"${DIA_CMD[@]}" find big -d "$FIX_ARG" -m 1 -n 2 -J --json > "$TMP/find-smallest.json" || fail "find big -J"
+python3 - "$TMP/find-smallest.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+sizes = [i["size"] for i in d["items"]]
+assert len(sizes) == 2 and sizes[0] <= sizes[1], d
+PY
 "${DIA_CMD[@]}" find dup -d "$FIX_ARG" -A -T 2 --json > "$TMP/find-threads.json" || fail "find dup -A -T"
 "${DIA_CMD[@]}" find dup -d "$FIX_ARG" -e "$FIX_ARG/node_modules" -E DEFAULT -E '$TRASH' --json > "$TMP/find-excl.json" || fail "find dup -e -E"
 "${DIA_CMD[@]}" find ext -d "$FIX_ARG" -x jpg -P bin --json > "$TMP/find-ext-flags.json" || fail "find ext -x -P"
