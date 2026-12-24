@@ -268,6 +268,12 @@ under `corpora/mcdu/`.
 - [x] **DD-14 (P2)** Bundled the MIT-licensed mcdu default rules
       (`corpora/mcdu/`, 101 rules) and its loader; 78 pass the funnel, the rest
       are refused (root is `$HOME`) and reported with reasons.
+- [x] **DD-16 (P1)** Scheduled cleanup (`dialysis schedule`, `mo schedule`):
+      portable `~/.config/dialysis/schedule.toml`, friendly/cron `when`,
+      OS-native scheduler entries (systemd user timers, launchd, Task
+      Scheduler) plus `emit --cron`, dry-run-first rules, per-run `max_bytes`
+      and `min_age_days` guards, TUI Automation screen, and agent plan/apply
+      with `--json` schemas plus `dialysis agent-doc` / `docs/agent-usage.md`.
 - [ ] **DD-15 (P3)** `uninstall` inventory is implemented (desktop entries,
       macOS app bundles, Windows uninstall registry); Win11Debloat/WinUtil
       reference lists are not bundled.

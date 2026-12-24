@@ -983,4 +983,90 @@ assert not os.path.exists(os.path.join(home, "Library/Caches/orphanapp")), "orph
 assert os.path.exists(os.path.join(home, "Library/Application Support/com.example.app/keep.bin")), "known app data removed"
 assert not os.path.exists(os.path.join(home, "tree/victim.bin")), "interactive mark-delete did not remove"
 PY
+# 12. scheduled cleanup (UX + AX): config, plan/apply, OS entries, dry-run and budget
+SH="$TMP/home-schedule"
+export DIALYSIS_TEST_ROOT="$SH"
+export DIALYSIS_STATE_DIR="$TMP/state-schedule"
+mkdir -p "$SH/.cache/thumbnails"
+for n in a b c; do head -c 4096 /dev/zero > "$SH/.cache/thumbnails/$n.png"; done
+
+"$BIN" schedule add nightly --when "daily 03:30" --categories cache.user --max-bytes 4096 --json > "$TMP/sched-add.json"
+"$BIN" schedule list --json > "$TMP/sched-list.json"
+"$BIN" schedule emit --cron > "$TMP/sched-cron.txt"
+"$BIN" schedule status --json > "$TMP/sched-status.json"
+if [ -f "$SH/.config/systemd/user/dialysis-schedule-nightly.timer" ]; then cp "$SH/.config/systemd/user/dialysis-schedule-nightly.timer" "$TMP/sched-timer.txt"; fi
+"$BIN" schedule run-now nightly --json > "$TMP/sched-dry.json"
+ls "$SH/.cache/thumbnails" | sort > "$TMP/sched-after-dry.txt"
+set +e
+"$BIN" schedule add liveone --when "hourly" --categories cache.user --live --json > "$TMP/sched-live-no-yes.json"
+live_no_yes=$?
+set -e
+[ "$live_no_yes" = "3" ] || fail "schedule add --live without --yes exit $live_no_yes (want 3)"
+"$BIN" schedule edit nightly --live --json > "$TMP/sched-edit.json"
+"$BIN" schedule run nightly --scheduled --json > "$TMP/sched-live.json"
+"$BIN" schedule logs --json > "$TMP/sched-logs.json"
+printf '[[rule]]\nname = "nightly"\nwhen = "daily 03:30"\ncategories = ["cache.user"]\ndry_run = false\nmax_bytes = 4096\n[[rule]]\nname = "weekly"\nwhen = "weekly sun 04:00"\ncategories = ["cache.user"]\ndry_run = true\nmax_bytes = 1024\n' > "$TMP/sched-proposal.toml"
+"$BIN" schedule plan --from "$TMP/sched-proposal.toml" --json > "$TMP/sched-plan.json"
+set +e
+"$BIN" schedule apply --from "$TMP/sched-proposal.toml" --json > "$TMP/sched-apply-no-yes.json"
+apply_no_yes=$?
+set -e
+[ "$apply_no_yes" = "3" ] || fail "schedule apply without --yes exit $apply_no_yes (want 3)"
+"$BIN" schedule apply --from "$TMP/sched-proposal.toml" --yes --json > "$TMP/sched-apply.json"
+"$BIN" schedule list --json > "$TMP/sched-list2.json"
+"$BIN" agent-doc > "$TMP/agent-doc.txt"
+"$BIN" schedule uninstall --purge --json > "$TMP/sched-uninstall.json"
+python3 - "$TMP" "$SH" <<'PY'
+import json, os, sys
+tmp, home = sys.argv[1], sys.argv[2]
+def load(name): return json.load(open(os.path.join(tmp, name)))
+add = load("sched-add.json")
+assert add["command"] == "schedule.add" and add["rule"]["dry_run"] is True, add
+assert any(p.endswith("dialysis-schedule-nightly.timer") for p in add["installed"]) or add["installed"] == [], add
+lst = load("sched-list.json")
+assert lst["count"] == 1 and lst["rules"][0]["cron"] == "30 3 * * *", lst
+assert lst["rules"][0]["next_run"], lst
+cron = open(os.path.join(tmp, "sched-cron.txt")).read()
+assert "30 3 * * *" in cron and "schedule run nightly --scheduled --no-color" in cron, cron
+status = load("sched-status.json")
+assert status["backend"] in ("systemd", "launchd", "schtasks"), status
+timer_path = os.path.join(home, ".config/systemd/user/dialysis-schedule-nightly.timer")
+if status["backend"] == "systemd":
+    assert len(status["installed"]) == 2, status
+    timer = open(os.path.join(tmp, "sched-timer.txt")).read()
+    assert "Persistent=true" in timer and "RandomizedDelaySec=" in timer, timer
+    assert "OnCalendar=*-*-* 03:30:00" in timer, timer
+dry = load("sched-dry.json")
+assert dry["dry_run"] is True and dry["freed_bytes"] == 0 and dry["planned_bytes"] == 4096, dry
+assert dry["budget_skipped"] == 2 and dry["exit_code"] == 0, dry
+after_dry = open(os.path.join(tmp, "sched-after-dry.txt")).read().split()
+assert after_dry == ["a.png", "b.png", "c.png"], after_dry
+edited = load("sched-edit.json")
+assert edited["rule"]["dry_run"] is False, edited
+live = load("sched-live.json")
+assert live["dry_run"] is False and live["freed_bytes"] == 4096 and live["budget_skipped"] == 2, live
+remaining = sorted(os.listdir(os.path.join(home, ".cache/thumbnails")))
+assert len(remaining) == 2, remaining
+logs = load("sched-logs.json")
+assert logs["count"] == 2 and all(e["schedule_run_id"] for e in logs["entries"]), logs
+plan = load("sched-plan.json")
+assert plan["write"] is False and plan["ok"] is True, plan
+actions = {d["name"]: d["action"] for d in plan["diff"]}
+assert actions.get("weekly") == "add", plan
+cfg_before = open(os.path.join(home, ".config/dialysis/schedule.toml")).read()
+assert "weekly" not in cfg_before, "plan wrote config"
+applied = load("sched-apply.json")
+assert applied["write"] is True and "weekly" in applied["applied"], applied
+lst2 = load("sched-list2.json")
+assert lst2["count"] == 2, lst2
+doc = open(os.path.join(tmp, "agent-doc.txt")).read()
+assert "Safety caps" in doc and "plan --from" in doc and "max_bytes" in doc, doc[:200]
+un = load("sched-uninstall.json")
+assert un["purge"] is True and un["removed_rules"] == 2, un
+after = open(os.path.join(home, ".config/dialysis/schedule.toml")).read()
+assert "[[rule]]" not in after, after
+if status["backend"] == "systemd":
+    assert not os.path.exists(timer_path)
+PY
+
 echo "e2e: PASS"

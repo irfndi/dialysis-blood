@@ -1,0 +1,210 @@
+namespace app.schedule_tests
+
+fn sample_rule() -> app.schedule.Rule {
+    let r = app.schedule.Rule {
+        name: "nightly".clone()
+        when: "daily 03:30".clone()
+        categories: ["tier-a".clone()]
+        exclude: []
+        dry_run: true
+        max_bytes: 1073741824u64
+        min_age_days: 0u64
+        notify: "error".clone()
+        enabled: true
+        allow_system: false
+    }
+    r
+}
+
+test "schedule config parses rule blocks, defaults and rejects bad input" {
+    let text = "# comment\n[[rule]]\nname = \"nightly\"\nwhen = \"daily 03:30\"\ncategories = [\"tier-a\", \"cache.dev\"]\nexclude = [\"trash\"]\ndry_run = false\nmax_bytes = 2048\nmin_age_days = 7\nnotify = \"summary\"\nenabled = true\nallow_system = false\n"
+    let loaded = app.schedule.parse_config_text(text.clone(), "/tmp/x.toml".clone())
+    assert loaded.ok
+    assert loaded.config.rules.len() == 1u64
+    let r = loaded.config.rules[0]
+    assert r.name == "nightly" && r.when == "daily 03:30"
+    assert r.categories.len() == 2u64 && r.categories[1] == "cache.dev"
+    assert r.exclude[0] == "trash"
+    assert !r.dry_run && r.max_bytes == 2048u64 && r.min_age_days == 7u64
+    assert r.notify == "summary" && r.enabled && !r.allow_system
+    let out = app.schedule.config_text(loaded.config.clone())
+    let round = app.schedule.parse_config_text(out, "/tmp/x.toml".clone())
+    assert round.ok
+    assert app.schedule.rule_equal(round.config.rules[0], r)
+    let bad = app.schedule.parse_config_text("[[rule]]\nname = \"a\"\nwhen = \"daily 99:99\"\nbogus = 1\n".clone(), "/tmp/x.toml".clone())
+    assert !bad.ok
+    assert bad.errors.len() >= 2u64
+    let dup = app.schedule.parse_config_text("[[rule]]\nname = \"a\"\nwhen = \"hourly\"\n[[rule]]\nname = \"a\"\nwhen = \"hourly\"\n".clone(), "/tmp/x.toml".clone())
+    assert !dup.ok
+}
+
+test "schedule friendly expressions become cron and validate" {
+    let d = app.schedule.cron_text("daily 03:30".clone())
+    assert d.0 && d.1 == "30 3 * * *"
+    let w = app.schedule.cron_text("weekly sun 04:00".clone())
+    assert w.0 && w.1 == "0 4 * * 0"
+    let w2 = app.schedule.cron_text("weekly mon 23:05".clone())
+    assert w2.0 && w2.1 == "5 23 * * 1"
+    let h = app.schedule.cron_text("hourly".clone())
+    assert h.0 && h.1 == "0 * * * *"
+    let raw = app.schedule.cron_text("*/15 8-9 * * 1,3".clone())
+    assert raw.0 && raw.1 == "*/15 8-9 * * 1,3"
+    let bad = app.schedule.parse_cron("61 * * * *".clone())
+    assert !bad.ok
+    let bad2 = app.schedule.parse_cron("not a cron".clone())
+    assert !bad2.ok
+    let ok = app.schedule.parse_cron("30 3 * * 7".clone())
+    assert ok.ok
+    assert (ok.spec.dow & 1u64) == 1u64
+    assert (ok.spec.dow & (1u64 << 7u64)) != 0u64
+}
+
+test "schedule next run computes daily and weekly arrivals" {
+    let base = 1798124400i64
+    assert app.schedule.next_run_after("daily 03:30".clone(), base) == 1798169400i64
+    assert app.schedule.next_run_after("weekly sun 04:00".clone(), base) == 1798344000i64
+    assert app.schedule.next_run_after("hourly".clone(), base) == base + 3600i64
+    assert app.schedule.next_run_after("61 * * * *".clone(), base) == -1i64
+    assert app.schedule.next_run_after("30 3 * * *".clone(), 1798169400i64) == 1798169400i64 + 86400i64
+}
+
+test "schedule systemd units are generated with persistence and randomized delay" {
+    let r = sample_rule()
+    let files = app.schedule.systemd_files(r.clone(), "/usr/bin/dialysis".clone(), "/home/t".clone())
+    assert files.len() == 2u64
+    assert files[0].path == "/home/t/.config/systemd/user/dialysis-schedule-nightly.service"
+    assert files[0].content == "[Unit]\nDescription=Dialysis scheduled cleanup: nightly\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/dialysis schedule run nightly --scheduled --no-color\n"
+    assert files[1].path == "/home/t/.config/systemd/user/dialysis-schedule-nightly.timer"
+    assert files[1].content == "[Unit]\nDescription=Dialysis scheduled cleanup timer: nightly\n\n[Timer]\nOnCalendar=*-*-* 03:30:00\nPersistent=true\nRandomizedDelaySec=10m\n\n[Install]\nWantedBy=timers.target\n"
+    let weekly = sample_rule()
+    weekly.when = "weekly sun 04:00".clone()
+    let cals = app.schedule.systemd_calendars(weekly.when.clone())
+    assert cals.len() == 1u64 && cals[0] == "Sun *-*-* 04:00:00"
+    let tf = app.schedule.systemd_files(weekly, "/bin/d".clone(), "/home/t".clone())
+    assert tf[1].content.contains("OnCalendar=Sun *-*-* 04:00:00")
+}
+
+test "schedule launchd plist and Windows schtasks entries are generated" {
+    let r = sample_rule()
+    provide { std.sys.Host } {
+        let plist = app.schedule.launchd_plist(r.clone(), "/usr/bin/dialysis".clone(), "/home/t".clone())
+        assert plist.contains("<key>Label</key>")
+        assert plist.contains("<string>com.dialysis.schedule.nightly</string>")
+        assert plist.contains("<key>Minute</key>")
+        assert plist.contains("<integer>30</integer>")
+        assert plist.contains("<integer>3</integer>")
+        assert !plist.contains("<key>Weekday</key>")
+    }
+    let args = app.schedule.schtasks_create_args(r.clone(), "C:\\dialysis.exe".clone())
+    assert args[0] == "schtasks" && args[1] == "/Create"
+    assert args.contains("DAILY".clone())
+    assert args.contains("03:30".clone())
+    assert args.contains("Dialysis\\Schedule\\nightly".clone())
+    assert args.contains("C:\\dialysis.exe schedule run nightly --scheduled --no-color".clone())
+    let weekly = sample_rule()
+    weekly.when = "weekly sun 04:00".clone()
+    let wargs = app.schedule.schtasks_create_args(weekly, "C:\\dialysis.exe".clone())
+    assert wargs.contains("WEEKLY".clone())
+    assert wargs.contains("SUN".clone())
+    assert wargs.contains("04:00".clone())
+}
+
+test "schedule cron emission and category resolution honour safety caps" {
+    let r = sample_rule()
+    let line = app.schedule.emit_cron_line(r.clone(), "/usr/bin/dialysis".clone(), "/tmp/log".clone())
+    assert line == "30 3 * * * \"/usr/bin/dialysis\" schedule run nightly --scheduled --no-color >> \"/tmp/log\" 2>&1"
+    let resolved = app.schedule.resolve_categories(r.clone())
+    assert resolved.ok
+    assert resolved.ids.len() > 0u64
+    let has_system = false
+    for id in resolved.ids.clone() {
+        if id.starts_with("system.") || id.starts_with("report.") { has_system = true }
+    }
+    assert !has_system
+    let sys_rule = sample_rule()
+    sys_rule.categories = ["system.apt".clone()]
+    let denied = app.schedule.resolve_categories(sys_rule.clone())
+    assert !denied.ok
+    sys_rule.allow_system = true
+    let allowed = app.schedule.resolve_categories(sys_rule)
+    assert allowed.ok && allowed.ids[0] == "system.apt"
+    let excl = sample_rule()
+    excl.categories = ["tier-a".clone()]
+    excl.exclude = ["trash".clone()]
+    let ex = app.schedule.resolve_categories(excl)
+    assert ex.ok
+    assert !ex.ids.contains("trash".clone())
+    let unknown = sample_rule()
+    unknown.categories = ["cache.nope".clone()]
+    assert !app.schedule.resolve_categories(unknown).ok
+}
+
+test "schedule run is dry-run by default and applies budget and age guards" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-sched-run")?
+        defer t.close()?
+        let home = t.path().clone()
+        let cache = app.platform.join(app.platform.host(), home.clone(), ".cache/thumbnails".clone())
+        std.sys.Fs.make_dir_all(cache.clone())?
+        let fa = app.platform.join(app.platform.host(), cache.clone(), "a.png".clone())
+        let fb = app.platform.join(app.platform.host(), cache.clone(), "b.png".clone())
+        std.sys.Fs.write(fa.clone(), std.bytes.of_str("aaaaaaaa".clone()))?
+        std.sys.Fs.write(fb.clone(), std.bytes.of_str("bbbbbbbb".clone()))?
+        let rule = sample_rule()
+        rule.categories = ["cache.user".clone()]
+        rule.max_bytes = 8u64
+        let state = app.platform.join(app.platform.host(), home.clone(), "state".clone())
+        let dry = app.schedule.execute_rule(rule.clone(), true, home.clone(), state.clone())
+        assert dry.dry_run && dry.exit_code == 0u64
+        assert dry.freed_bytes == 0u64 && dry.planned_bytes == 8u64
+        assert dry.budget_skipped == 1u64
+        assert std.sys.Fs.exists(fa.clone())?
+        let now = try { std.sys.Fs.lstat(fa.clone())? }
+        rule.min_age_days = 2u64
+        let old = app.schedule.execute_rule(rule.clone(), false, home.clone(), state.clone())
+        assert old.freed_bytes == 0u64
+        assert std.sys.Fs.exists(fa.clone())?
+        rule.min_age_days = 0u64
+        let live = app.schedule.execute_rule(rule.clone(), false, home.clone(), state.clone())
+        assert live.freed_bytes == 8u64
+        assert !std.sys.Fs.exists(fa.clone())?
+        assert std.sys.Fs.exists(fb.clone())?
+        let logs = app.schedule.read_logs(home.clone())
+        assert logs.len() == 3u64
+    }
+}
+
+test "schedule plan diff reports add, change and remove without writing" {
+    let current = app.schedule.Config { rules: [sample_rule()] }
+    let candidate = app.schedule.Config { rules: [] }
+    let changed = sample_rule()
+    changed.name = "weekly".clone()
+    changed.when = "weekly sun 04:00".clone()
+    candidate.rules.push(changed)
+    let old = sample_rule()
+    old.name = "gone".clone()
+    current.rules.push(old)
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-sched-plan")?
+        defer t.close()?
+        let home = t.path().clone()
+        let plan = app.schedule.plan_report(current.clone(), candidate.clone(), home.clone(), "/usr/bin/dialysis".clone(), "proposal.toml".clone())
+        assert !plan.write && plan.ok
+        let add = false
+        let remove = false
+        for d in plan.diff.clone() {
+            if d.name == "weekly" && d.action == "add" { add = true }
+            if d.name == "gone" && d.action == "remove" { remove = true }
+        }
+        assert add && remove
+        assert plan.next_runs.len() == 1u64 && plan.next_runs[0].cron == "0 4 * * 0"
+        if app.platform.host() == .Windows {
+            assert plan.commands.len() >= 1u64
+        } else {
+            assert plan.unit_files.len() == 2u64
+            let f0 = app.platform.join(app.platform.host(), home.clone(), ".config/systemd/user/dialysis-schedule-weekly.timer".clone())
+            assert !std.sys.Fs.exists(f0)?
+        }
+        assert !std.sys.Fs.exists(app.schedule.config_path(home.clone()))?
+    }
+}

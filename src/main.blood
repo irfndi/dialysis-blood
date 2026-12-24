@@ -463,6 +463,8 @@ fn main_body() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, term
         }
         return app.windows_ops.run(rest)
     }
+    if args[0] == "schedule" { return app.schedule.run(args) }
+    if args[0] == "agent-doc" { return app.schedule.run_agent_doc() }
     if args[0] == "--version" || args[0] == "-V" {
         let line = "dialysis ".clone()
         line.push(VERSION.clone())

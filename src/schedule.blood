@@ -1,0 +1,2958 @@
+namespace app.schedule
+
+// Scheduled cleanup: portable rules in ~/.config/dialysis/schedule.toml wired
+// to the OS-native scheduler (systemd user timers on Linux, launchd agents on
+// macOS, Task Scheduler on Windows) with a plain-cron fallback via `emit`.
+// Every command supports --json with stable schemas and exit codes.
+
+const DEFAULT_MAX_BYTES: u64 = 1073741824u64
+
+const SCHEDULE_HELP: str = "Dialysis schedule — scheduled cleanup rules\n\nUsage: dialysis schedule <subcommand> [options]\n\nSubcommands:\n  list [--json]                        List rules with next run and last result\n  add <name> --when <expr> [options]   Add a rule (dry-run unless --live --yes)\n  edit <name> [options]                Change fields of a rule\n  remove <name> [--purge]              Remove a rule and its scheduler entries\n  enable <name> | disable <name>       Toggle a rule and its scheduler entry\n  run-now <name> [--live] [--json]     Run a rule now (dry-run by default)\n  run <name> [--scheduled] [--json]    Same; --scheduled honours the rule dry_run\n  install [name] | uninstall [name]    Wire or remove OS scheduler entries\n  logs [--json] [--limit N]            Show schedule run history\n  status [--json]                      Backend, config, rules and installed entries\n  emit [--cron] [--json]               Print generated scheduler entries\n  plan [--from FILE] --json            No-write plan: rule diff, next runs, commands\n  apply [--from FILE] --yes            Apply a proposed config and install entries\n\nRule options:\n  --when EXPR          cron (m h dom mon dow) or \"daily 03:30\", \"weekly sun 04:00\", \"hourly\"\n  --categories LIST    Comma-separated preset (tier-a|tier-b|tier-c|all) or category ids\n  --exclude LIST       Comma-separated ids or presets to subtract\n  --dry-run | --live   Preview only (default for new rules) or delete for real\n  --max-bytes N        Per-run byte budget (default 1073741824)\n  --min-age-days N     Only delete items older than N days\n  --notify MODE        none | error | summary (default error)\n  --allow-system       Permit explicit system command categories (tier-c)\n  --yes                Required with --live at creation and with apply\n  --json               Machine-readable output\n\nCurrent description: safe by default — tier-A categories, dry-run first run,\nbyte budget, whitelist and protected-path guards, history logged with the\nschedule run id. See docs/agent-usage.md (or `dialysis agent-doc`).\n"
+
+pub const AGENT_DOC: str = """
+Dialysis scheduled cleanup — agent usage
+=========================================
+
+Every schedule command accepts --json and prints one stable JSON object.
+Exit codes: 0 ok, 1 runtime error, 2 usage/config error, 3 safety refusal,
+4 partial (some items skipped or failed), 124 timeout.
+
+Propose, then apply
+-------------------
+1. Read the current rules:
+   dialysis schedule list --json
+2. Build a candidate schedule.toml (same format as ~/.config/dialysis/schedule.toml):
+   [[rule]]
+   name = "nightly"
+   when = "daily 03:30"
+   categories = ["tier-a"]
+   exclude = []
+   dry_run = true
+   max_bytes = 1073741824
+   min_age_days = 0
+   notify = "error"
+   enabled = true
+   allow_system = false
+3. Ask Dialysis for a no-write plan (diff, next runs, commands that would run):
+   dialysis schedule plan --from candidate.toml --json
+4. After the user approves, apply it and wire the OS scheduler entries:
+   dialysis schedule apply --from candidate.toml --yes --json
+
+The plan never writes files. apply writes the config atomically and installs
+systemd user timers (Linux), launchd LaunchAgents (macOS) or Task Scheduler
+entries (Windows). A cron line is available for plain cron via:
+   dialysis schedule emit --cron
+
+Running a rule
+--------------
+   dialysis schedule run <name> --json          # dry-run by default
+   dialysis schedule run <name> --live --json   # honours the rule, deletes
+The JSON result includes rule, schedule_run_id, dry_run, status, exit_code,
+freed_bytes, planned_bytes, max_bytes, budget_skipped, items, categories and
+errors. A scheduled invocation passes --scheduled and uses the rule dry_run.
+
+Safety caps
+-----------
+- New rules default to tier-A categories only; tier-B and tier-C categories
+  must be named explicitly. System command categories additionally require
+  allow_system = true.
+- New rules default to dry_run = true. Creating a live rule (--live) requires
+  --yes, and run-now is a dry-run unless --live (or --scheduled) is passed.
+- Every run is capped by max_bytes (default 1 GiB; candidates that do not fit
+  are reported in budget_skipped) and optional min_age_days.
+- The safety whitelist (~/.config/dialysis/whitelist), the mole whitelist
+  (~/.config/mole/whitelist) and protected paths are always honoured.
+- Removal goes through the same fail-closed validator as `dialysis clean`;
+  history is logged with the schedule run id.
+- Removing or uninstalling a schedule leaves ~/.config/dialysis/schedule.toml
+  intact unless --purge is passed.
+"""
+
+@derive(std.Json)
+pub struct Rule {
+    pub name: str,
+    pub when: str,
+    pub categories: Vec<str>,
+    pub exclude: Vec<str>,
+    pub dry_run: bool,
+    pub max_bytes: u64,
+    pub min_age_days: u64,
+    pub notify: str,
+    pub enabled: bool,
+    pub allow_system: bool,
+}
+
+pub struct Config {
+    pub rules: Vec<Rule>,
+}
+
+pub struct Loaded {
+    pub ok: bool,
+    pub config: Config,
+    pub path: str,
+    pub errors: Vec<str>,
+}
+
+fn empty_rule() -> Rule {
+    Rule {
+        name: "".clone()
+        when: "".clone()
+        categories: []
+        exclude: []
+        dry_run: true
+        max_bytes: DEFAULT_MAX_BYTES
+        min_age_days: 0u64
+        notify: "error".clone()
+        enabled: true
+        allow_system: false
+    }
+}
+
+pub fn config_path(home: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var("DIALYSIS_SCHEDULE_PATH".clone()) is .Some(v) {
+        if !v.is_empty() { return v }
+    }
+    app.platform.join(app.platform.host(), home, ".config/dialysis/schedule.toml")
+}
+
+pub fn valid_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 64u64 { return false }
+    let i: u64 = 0
+    while i < name.len() {
+        let b = name.byte(i)
+        let ok = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 45u8 || b == 46u8 || b == 95u8
+        if !ok { return false }
+        i += 1u64
+    }
+    true
+}
+
+pub fn valid_name_for_file(name: str) -> bool {
+    if !valid_name(name.clone()) { return false }
+    name != "." && name != ".." && !name.contains("..")
+}
+
+fn strip_comment(line: str) -> str {
+    let in_str = false
+    let out = "".clone()
+    let i: u64 = 0
+    while i < line.len() {
+        let b = line.byte(i)
+        if b == 34u8 {
+            in_str = !in_str
+            out.push(line[i..i + 1u64])
+        } else if b == 35u8 && !in_str {
+            return out
+        } else {
+            out.push(line[i..i + 1u64])
+        }
+        i += 1u64
+    }
+    out
+}
+
+fn unquote(s: str) -> str {
+    let t = s.trim()
+    if t.len() >= 2u64 && t.byte(0) == 34u8 && t.byte(t.len() - 1u64) == 34u8 {
+        return t[1u64..t.len() - 1u64].clone()
+    }
+    t.clone()
+}
+
+fn parse_string_array(raw: str) -> (bool, Vec<str>, str) {
+    let out = Vec.new<str>()
+    let t = raw.trim()
+    if t.len() < 2u64 || t.byte(0) != 91u8 || t.byte(t.len() - 1u64) != 93u8 {
+        return (false, out, "expected a [\"...\"] array".clone())
+    }
+    let inner = t[1u64..t.len() - 1u64].clone()
+    if inner.trim().is_empty() { return (true, out, "") }
+    for part in inner.split(",") {
+        let p = part.trim()
+        if p.is_empty() { continue }
+        if p.len() < 2u64 || p.byte(0) != 34u8 || p.byte(p.len() - 1u64) != 34u8 {
+            return (false, out, "array items must be quoted strings".clone())
+        }
+        out.push(p[1u64..p.len() - 1u64].clone())
+    }
+    (true, out, "")
+}
+
+fn parse_bool(raw: str) -> (bool, bool) {
+    let t = raw.trim()
+    if t == "true" { return (true, true) }
+    if t == "false" { return (true, false) }
+    (false, false)
+}
+
+pub fn parse_config_text(text: str, path: str) -> Loaded {
+    let rules = Vec.new<Rule>()
+    let errors = Vec.new<str>()
+    let cur = empty_rule()
+    let in_rule = false
+    let lineno: u64 = 0
+    let counts = std.Map.new<str, bool>()
+    for raw_line in text.lines() {
+        lineno += 1u64
+        let line = strip_comment(raw_line).trim()
+        if line.is_empty() { continue }
+        if line == "[[rule]]" {
+            if in_rule {
+                if cur.name.is_empty() {
+                    let m = ":".clone()
+                    std.text.push_u64(mut m, lineno)
+                    m.push(": rule is missing name")
+                    errors.push(m)
+                } else {
+                    if counts.contains(cur.name.clone()) {
+                        let m = "duplicate rule name: ".clone()
+                        m.push(cur.name.clone())
+                        errors.push(m)
+                    } else {
+                        counts.insert(cur.name.clone(), true)
+                        rules.push(cur.clone())
+                    }
+                }
+                cur = empty_rule()
+            }
+            in_rule = true
+            continue
+        }
+        if !in_rule {
+            let m = ":".clone()
+            std.text.push_u64(mut m, lineno)
+            m.push(": content outside [[rule]]: ")
+            m.push(line.clone())
+            errors.push(m)
+            continue
+        }
+        let eq: u64 = 0
+        let found = false
+        let i: u64 = 0
+        while i < line.len() {
+            if line.byte(i) == 61u8 && !found {
+                eq = i
+                found = true
+            }
+            i += 1u64
+        }
+        if !found {
+            let m = ":".clone()
+            std.text.push_u64(mut m, lineno)
+            m.push(": expected key = value")
+            errors.push(m)
+            continue
+        }
+        let key = line[0u64..eq].trim()
+        let val = line[eq + 1u64..line.len()].trim()
+        if key == "name" {
+            cur.name = unquote(val.clone())
+        } else if key == "when" {
+            cur.when = unquote(val.clone())
+        } else if key == "categories" {
+            let (ok, arr, err) = parse_string_array(val.clone())
+            if !ok {
+                let m = ":".clone()
+                std.text.push_u64(mut m, lineno)
+                m.push(": ")
+                m.push(err)
+                errors.push(m)
+            } else {
+                cur.categories = arr
+            }
+        } else if key == "exclude" {
+            let (ok, arr, err) = parse_string_array(val.clone())
+            if !ok {
+                let m = ":".clone()
+                std.text.push_u64(mut m, lineno)
+                m.push(": ")
+                m.push(err)
+                errors.push(m)
+            } else {
+                cur.exclude = arr
+            }
+        } else if key == "dry_run" {
+            let (ok, b) = parse_bool(val.clone())
+            if !ok { errors.push(bad_value(lineno, "dry_run", val.clone())) } else { cur.dry_run = b }
+        } else if key == "max_bytes" {
+            let n = try { std.num.parse_u64(val.trim())? } catch { _ => 0u64 }
+            if n == 0u64 && val.trim() != "0" {
+                errors.push(bad_value(lineno, "max_bytes", val.clone()))
+            } else {
+                cur.max_bytes = n
+            }
+        } else if key == "min_age_days" {
+            let n = try { std.num.parse_u64(val.trim())? } catch { _ => 0u64 }
+            if n == 0u64 && val.trim() != "0" {
+                errors.push(bad_value(lineno, "min_age_days", val.clone()))
+            } else {
+                cur.min_age_days = n
+            }
+        } else if key == "notify" {
+            let v = unquote(val.clone())
+            if v == "none" || v == "error" || v == "summary" {
+                cur.notify = v
+            } else {
+                errors.push(bad_value(lineno, "notify", val.clone()))
+            }
+        } else if key == "enabled" {
+            let (ok, b) = parse_bool(val.clone())
+            if !ok { errors.push(bad_value(lineno, "enabled", val.clone())) } else { cur.enabled = b }
+        } else if key == "allow_system" {
+            let (ok, b) = parse_bool(val.clone())
+            if !ok { errors.push(bad_value(lineno, "allow_system", val.clone())) } else { cur.allow_system = b }
+        } else {
+            let m = ":".clone()
+            std.text.push_u64(mut m, lineno)
+            m.push(": unknown key: ")
+            m.push(key.clone())
+            errors.push(m)
+        }
+    }
+    if in_rule {
+        if cur.name.is_empty() {
+            errors.push("rule is missing name".clone())
+        } else if counts.contains(cur.name.clone()) {
+            let dm = "duplicate rule name: ".clone()
+            dm.push(cur.name.clone())
+            errors.push(dm)
+        } else {
+            rules.push(cur.clone())
+        }
+    }
+    for r in rules.clone() {
+        if !valid_name_for_file(r.name.clone()) {
+            let m = "invalid rule name: ".clone()
+            m.push(r.name.clone())
+            errors.push(m)
+        }
+        if r.when.is_empty() {
+            let m = "rule '".clone()
+            m.push(r.name.clone())
+            m.push("' is missing when")
+            errors.push(m)
+        } else {
+            let p = parse_cron(r.when.clone())
+            if !p.ok {
+                let m = "rule '".clone()
+                m.push(r.name.clone())
+                m.push("': bad schedule '")
+                m.push(r.when.clone())
+                m.push("': ")
+                m.push(p.error.clone())
+                errors.push(m)
+            }
+        }
+    }
+    Loaded { ok: errors.len() == 0u64, config: Config { rules }, path: path.clone(), errors }
+}
+
+fn bad_value(lineno: u64, key: str, val: str) -> str {
+    let m = ":".clone()
+    std.text.push_u64(mut m, lineno)
+    m.push(": invalid value for ")
+    m.push(key)
+    m.push(": ")
+    m.push(val)
+    m
+}
+
+pub fn load_config(home: str) -> Loaded needs { std.sys.Fs, std.sys.Env } {
+    let path = config_path(home)
+    let exists = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => return Loaded { ok: false, config: Config { rules: [] }, path: path.clone(), errors: ["cannot access config".clone()] } }
+    if !exists {
+        return Loaded { ok: true, config: Config { rules: [] }, path, errors: [] }
+    }
+    let text = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => return Loaded { ok: false, config: Config { rules: [] }, path: path.clone(), errors: ["cannot read config".clone()] }, std.Malformed { .. } => return Loaded { ok: false, config: Config { rules: [] }, path: path.clone(), errors: ["config is not valid UTF-8".clone()] } }
+    parse_config_text(text, path)
+}
+
+fn quote(s: str) -> str {
+    let out = "\"".clone()
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == 34u8 || b == 92u8 { out.push("\\") }
+        out.push(s[i..i + 1u64])
+        i += 1u64
+    }
+    out.push("\"")
+    out
+}
+
+fn string_array(items: Vec<str>) -> str {
+    let out = "[".clone()
+    let first = true
+    for it in items {
+        if !first { out.push(", ") }
+        out.push(quote(it.clone()))
+        first = false
+    }
+    out.push("]")
+    out
+}
+
+fn rule_text(r: Rule) -> str {
+    let out = "[[rule]]\n".clone()
+    out.push("name = ")
+    out.push(quote(r.name.clone()))
+    out.push("\nwhen = ")
+    out.push(quote(r.when.clone()))
+    out.push("\ncategories = ")
+    out.push(string_array(r.categories.clone()))
+    out.push("\nexclude = ")
+    out.push(string_array(r.exclude.clone()))
+    out.push("\ndry_run = ")
+    if r.dry_run { out.push("true") } else { out.push("false") }
+    out.push("\nmax_bytes = ")
+    std.text.push_u64(mut out, r.max_bytes)
+    out.push("\nmin_age_days = ")
+    std.text.push_u64(mut out, r.min_age_days)
+    out.push("\nnotify = ")
+    out.push(quote(r.notify.clone()))
+    out.push("\nenabled = ")
+    if r.enabled { out.push("true") } else { out.push("false") }
+    out.push("\nallow_system = ")
+    if r.allow_system { out.push("true") } else { out.push("false") }
+    out.push("\n")
+    out
+}
+
+pub fn config_text(c: Config) -> str {
+    let out = "# Dialysis scheduled cleanup rules (see `dialysis schedule --help`).\n".clone()
+    out.push("# Timers: systemd user (Linux), launchd (macOS), Task Scheduler (Windows).\n\n")
+    for r in c.rules {
+        out.push(rule_text(r.clone()))
+        out.push("\n")
+    }
+    out
+}
+
+pub fn store_config(path: str, c: Config) -> bool needs { std.sys.Fs } {
+    let parent = std.path.parent(path.clone()) catch { _ => "".clone() }
+    if !parent.is_empty() {
+        try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => return false }
+    }
+    let res = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(config_text(c)))? } catch { std.sys.IoError { .. } => return false }
+    let _ = res
+    true
+}
+
+pub fn find_rule(c: Config, name: str) -> Option<Rule> {
+    for r in c.rules {
+        if r.name == name { return .Some(r.clone()) }
+    }
+    .None
+}
+
+pub fn rule_equal(a: Rule, b: Rule) -> bool {
+    if a.name != b.name || a.when != b.when || a.dry_run != b.dry_run { return false }
+    if a.max_bytes != b.max_bytes || a.min_age_days != b.min_age_days { return false }
+    if a.notify != b.notify || a.enabled != b.enabled || a.allow_system != b.allow_system { return false }
+    if a.categories.len() != b.categories.len() || a.exclude.len() != b.exclude.len() { return false }
+    let i: u64 = 0
+    while i < a.categories.len() {
+        if a.categories[i] != b.categories[i] { return false }
+        i += 1u64
+    }
+    let j: u64 = 0
+    while j < a.exclude.len() {
+        if a.exclude[j] != b.exclude[j] { return false }
+        j += 1u64
+    }
+    true
+}
+
+// --- cron engine ---------------------------------------------------------
+
+pub struct CronSpec {
+    pub minute: u64,
+    pub hour: u64,
+    pub dom: u64,
+    pub month: u64,
+    pub dow: u64,
+    pub dom_any: bool,
+    pub dow_any: bool,
+}
+
+pub struct CronParse {
+    pub ok: bool,
+    pub spec: CronSpec,
+    pub error: str,
+}
+
+fn empty_spec() -> CronSpec {
+    CronSpec { minute: 0u64, hour: 0u64, dom: 0u64, month: 0u64, dow: 0u64, dom_any: false, dow_any: false }
+}
+
+fn two_digits(s: str) -> (bool, u64) {
+    let n = try { std.num.parse_u64(s.trim())? } catch { _ => return (false, 0u64) }
+    (true, n)
+}
+
+fn parse_hhmm(raw: str) -> (bool, u64, u64) {
+    let parts = raw.trim().split(":")
+    if parts.len() != 2u64 { return (false, 0u64, 0u64) }
+    let (ok1, h) = two_digits(parts[0].clone())
+    let (ok2, m) = two_digits(parts[1].clone())
+    if !ok1 || !ok2 || h > 23u64 || m > 59u64 { return (false, 0u64, 0u64) }
+    (true, h, m)
+}
+
+fn dow_number(name: str) -> (bool, u64) {
+    let l = std.text.lower(name.trim())
+    if l == "sun" || l == "sunday" { return (true, 0u64) }
+    if l == "mon" || l == "monday" { return (true, 1u64) }
+    if l == "tue" || l == "tuesday" { return (true, 2u64) }
+    if l == "wed" || l == "wednesday" { return (true, 3u64) }
+    if l == "thu" || l == "thursday" { return (true, 4u64) }
+    if l == "fri" || l == "friday" { return (true, 5u64) }
+    if l == "sat" || l == "saturday" { return (true, 6u64) }
+    (false, 0u64)
+}
+
+/// Canonical 5-field cron text for a friendly or raw `when` expression.
+pub fn cron_text(when: str) -> (bool, str, str) {
+    let t = when.trim()
+    let low = std.text.lower(t.clone())
+    if low.starts_with("daily ") {
+        let (ok, h, m) = parse_hhmm(t[6u64..t.len()].clone())
+        if !ok { return (false, "".clone(), "daily expects HH:MM".clone()) }
+        let out = "".clone()
+        std.text.push_u64(mut out, m)
+        out.push(" ")
+        std.text.push_u64(mut out, h)
+        out.push(" * * *")
+        return (true, out, "")
+    }
+    if low.starts_with("weekly ") {
+        let rest = t[7u64..t.len()].trim()
+        let sp: u64 = 0
+        let found = false
+        let i: u64 = 0
+        while i < rest.len() {
+            if rest.byte(i) == 32u8 && !found {
+                sp = i
+                found = true
+            }
+            i += 1u64
+        }
+        if !found { return (false, "".clone(), "weekly expects <day> HH:MM".clone()) }
+        let (okd, dow) = dow_number(rest[0u64..sp].clone())
+        let (okt, h, m) = parse_hhmm(rest[sp + 1u64..rest.len()].clone())
+        if !okd { return (false, "".clone(), "weekly day must be sun..sat".clone()) }
+        if !okt { return (false, "".clone(), "weekly expects HH:MM".clone()) }
+        let out = "".clone()
+        std.text.push_u64(mut out, m)
+        out.push(" ")
+        std.text.push_u64(mut out, h)
+        out.push(" * * ")
+        std.text.push_u64(mut out, dow)
+        return (true, out, "")
+    }
+    if low == "hourly" { return (true, "0 * * * *".clone(), "") }
+    if low == "@hourly" { return (true, "0 * * * *".clone(), "") }
+    if low == "@daily" { return (true, "0 0 * * *".clone(), "") }
+    if low == "@weekly" { return (true, "0 0 * * 0".clone(), "") }
+    (true, t.clone(), "")
+}
+
+fn field_mask(expr: str, min: u64, max: u64, sunday7: bool) -> (bool, u64, str) {
+    let mask: u64 = 0
+    for raw_item in expr.split(",") {
+        let item = raw_item.trim()
+        if item.is_empty() { return (false, 0u64, "empty cron field item".clone()) }
+        let slash_pos: u64 = 0
+        let ii: u64 = 0
+        let found_slash = false
+        while ii < item.len() {
+            if item.byte(ii) == 47u8 && !found_slash {
+                slash_pos = ii
+                found_slash = true
+            }
+            ii += 1u64
+        }
+        let base_expr = if found_slash { item[0u64..slash_pos].clone() } else { item.clone() }
+        let step: u64 = 1u64
+        if found_slash {
+            let (okstep, st) = two_digits(item[slash_pos + 1u64..item.len()].clone())
+            if !okstep || st == 0u64 { return (false, 0u64, "invalid cron step".clone()) }
+            step = st
+        }
+        if base_expr == "*" {
+            let v = min
+            while v <= max {
+                if (v - min) % step == 0u64 { mask |= (1u64 << v) }
+                v += 1u64
+            }
+            continue
+        }
+        let dash_pos: u64 = 0
+        let di: u64 = 0
+        let found_dash = false
+        while di < base_expr.len() {
+            if base_expr.byte(di) == 45u8 && !found_dash {
+                dash_pos = di
+                found_dash = true
+            }
+            di += 1u64
+        }
+        if found_dash {
+            let (ok1, a) = two_digits(base_expr[0u64..dash_pos].clone())
+            let (ok2, b) = two_digits(base_expr[dash_pos + 1u64..base_expr.len()].clone())
+            if !ok1 || !ok2 || a > b || a < min || b > max {
+                return (false, 0u64, "cron range out of bounds".clone())
+            }
+            let v = a
+            while v <= b {
+                if (v - a) % step == 0u64 { mask |= (1u64 << v) }
+                v += 1u64
+            }
+            continue
+        }
+        let (okn, n) = two_digits(base_expr.clone())
+        if !okn || n < min || n > max {
+            return (false, 0u64, "cron value out of bounds".clone())
+        }
+        mask |= (1u64 << n)
+    }
+    if sunday7 && (mask & (1u64 << 7u64)) != 0u64 {
+        mask |= 1u64
+    }
+    (true, mask, "")
+}
+
+pub fn parse_cron(expr: str) -> CronParse {
+    let (ok, cron, err) = cron_text(expr)
+    if !ok { return CronParse { ok: false, spec: empty_spec(), error: err } }
+    let fields = cron.trim().split(" ")
+    if fields.len() != 5u64 {
+        return CronParse { ok: false, spec: empty_spec(), error: "cron must have 5 fields (m h dom mon dow)".clone() }
+    }
+    let (ok1, mi, e1) = field_mask(fields[0].clone(), 0u64, 59u64, false)
+    let (ok2, ho, e2) = field_mask(fields[1].clone(), 0u64, 23u64, false)
+    let (ok3, dom, e3) = field_mask(fields[2].clone(), 1u64, 31u64, false)
+    let (ok4, mo, e4) = field_mask(fields[3].clone(), 1u64, 12u64, false)
+    let (ok5, dw, e5) = field_mask(fields[4].clone(), 0u64, 7u64, true)
+    let err = "".clone()
+    if !ok1 { err = e1 } else if !ok2 { err = e2 } else if !ok3 { err = e3 } else if !ok4 { err = e4 } else if !ok5 { err = e5 }
+    CronParse {
+        ok: ok1 && ok2 && ok3 && ok4 && ok5
+        spec: CronSpec { minute: mi, hour: ho, dom, month: mo, dow: dw, dom_any: fields[2] == "*", dow_any: fields[4] == "*" }
+        error: err
+    }
+}
+
+fn cron_weekday(w: std.time.Weekday) -> u64 {
+    match w {
+        .Sun => 0u64,
+        .Mon => 1u64,
+        .Tue => 2u64,
+        .Wed => 3u64,
+        .Thu => 4u64,
+        .Fri => 5u64,
+        .Sat => 6u64,
+    }
+}
+
+/// Next epoch-second arrival strictly after `from_secs`, in UTC wall-clock
+/// terms (callers adjust for the local timezone). Returns -1 when invalid.
+pub fn next_run_after(when: str, from_secs: i64) -> i64 {
+    let p = parse_cron(when)
+    if !p.ok { return -1i64 }
+    let spec = p.spec.clone()
+    let wall = std.time.Timestamp { ns: from_secs * 1000000000i64 }
+    let dt = std.time.utc(wall)
+    let start_day = std.time.days_from_civil(dt.date)
+    let offset: i64 = 0
+    while offset < 366i64 * 8i64 {
+        let day = start_day + offset
+        let d = std.time.civil_from_days(day)
+        let mbit = (spec.month >> d.month.to_u64()) & 1u64
+        let dbit = (spec.dom >> d.day.to_u64()) & 1u64
+        let w = cron_weekday(std.time.weekday(d.clone()))
+        let wbit = (spec.dow >> w) & 1u64
+        let dom_ok = (spec.dom >> d.day.to_u64()) & 1u64 == 1u64
+        let dow_ok = wbit == 1u64
+        let day_ok = if spec.dom_any && spec.dow_any {
+            true
+        } else if spec.dom_any {
+            dow_ok
+        } else if spec.dow_any {
+            dom_ok
+        } else {
+            dom_ok || dow_ok
+        }
+        let _ = mbit
+        let _ = dbit
+        if ((spec.month >> d.month.to_u64()) & 1u64) == 1u64 && day_ok {
+            let h: u64 = 0
+            while h < 24u64 {
+                if ((spec.hour >> h) & 1u64) == 1u64 {
+                    let m: u64 = 0
+                    while m < 60u64 {
+                        if ((spec.minute >> m) & 1u64) == 1u64 {
+                            let cand = day * 86400i64 + h.to_i64() * 3600i64 + m.to_i64() * 60i64
+                            if cand > from_secs { return cand }
+                        }
+                        m += 1u64
+                    }
+                }
+                h += 1u64
+            }
+        }
+        offset += 1i64
+    }
+    -1i64
+}
+
+pub fn next_run_label(when: str) -> str needs { std.sys.Clock } {
+    let wall = std.sys.Clock.wall()
+    let off = try { std.sys.Clock.zone_offset(wall.clone())? } catch { std.sys.IoError { .. } => 0i64 }
+    let local_now = wall.ns / 1000000000i64 + off
+    let nxt = next_run_after(when.clone(), local_now)
+    if nxt < 0i64 { return "".clone() }
+    let utc_epoch = nxt - off
+    std.time.format_rfc3339(std.time.Timestamp { ns: utc_epoch * 1000000000i64 })
+}
+
+// --- rule category resolution -------------------------------------------
+
+pub struct Resolved {
+    pub ok: bool
+    pub ids: Vec<str>,
+    pub error: str,
+}
+
+fn is_system_cat(c: app.catalog.Category) -> bool {
+    c.is_command || c.privilege == "system"
+}
+
+fn push_cat_unique(mut out: Vec<str>, id: str) {
+    for x in out.clone() {
+        if x == id { return }
+    }
+    out.push(id.clone())
+}
+
+fn expand_token(token: str, cats: Vec<app.catalog.Category>, allow_system: bool, mut out: Vec<str>, mut errors: Vec<str>) {
+    let tok = token.trim()
+    if tok == "tier-a" || tok == "tier-a-only" {
+        for c in cats.clone() {
+            if c.tier == 1u8 && c.default_on && !c.is_command && c.privilege != "system" && !app.catalog.is_report_only(c.clone()) {
+                push_cat_unique(mut out, c.id.clone())
+            }
+        }
+        return
+    }
+    if tok == "tier-b" {
+        for c in cats.clone() {
+            if c.tier == 2u8 && !c.is_command && c.privilege != "system" && !app.catalog.is_report_only(c.clone()) {
+                push_cat_unique(mut out, c.id.clone())
+            }
+        }
+        return
+    }
+    if tok == "tier-c" {
+        for c in cats.clone() {
+            if is_system_cat(c.clone()) {
+                if allow_system {
+                    push_cat_unique(mut out, c.id.clone())
+                } else {
+                    let em = "system category requires allow_system = true: ".clone()
+                    em.push(c.id.clone())
+                    errors.push(em)
+                }
+            }
+        }
+        return
+    }
+    if tok == "all" {
+        for c in cats.clone() {
+            if is_system_cat(c.clone()) {
+                if allow_system && !app.catalog.is_report_only(c.clone()) {
+                    push_cat_unique(mut out, c.id.clone())
+                }
+            } else if !app.catalog.is_report_only(c.clone()) {
+                push_cat_unique(mut out, c.id.clone())
+            }
+        }
+        return
+    }
+    match app.catalog.find_category(cats.clone(), tok.clone()) {
+        .Some(c) => {
+            if is_system_cat(c.clone()) && !allow_system {
+                let em = "system category requires allow_system = true: ".clone()
+                em.push(tok.clone())
+                errors.push(em)
+            } else {
+                push_cat_unique(mut out, c.id.clone())
+            }
+        }
+        .None => {
+            let em = "unknown category or preset: ".clone()
+            em.push(tok.clone())
+            errors.push(em)
+        }
+    }
+}
+
+pub fn resolve_categories(rule: Rule) -> Resolved {
+    let cats = app.catalog.categories()
+    let tokens = Vec.new<str>()
+    if rule.categories.len() == 0u64 {
+        tokens.push("tier-a".clone())
+    } else {
+        for t in rule.categories.clone() { tokens.push(t.clone()) }
+    }
+    let selected = Vec.new<str>()
+    let errors = Vec.new<str>()
+    for t in tokens {
+        expand_token(t.clone(), cats.clone(), rule.allow_system, mut selected, mut errors)
+    }
+    let excluded = Vec.new<str>()
+    for t in rule.exclude.clone() {
+        expand_token(t.clone(), cats.clone(), rule.allow_system, mut excluded, mut errors)
+    }
+    let final = Vec.new<str>()
+    for id in selected {
+        let drop = false
+        for ex in excluded.clone() {
+            if ex == id { drop = true }
+        }
+        if !drop && !final.contains(id.clone()) { final.push(id.clone()) }
+    }
+    if errors.len() > 0u64 {
+        let msg = "".clone()
+        let first = true
+        for e in errors {
+            if !first { msg.push("; ") }
+            msg.push(e.clone())
+            first = false
+        }
+        return Resolved { ok: false, ids: [], error: msg }
+    }
+    if final.len() == 0u64 {
+        return Resolved { ok: false, ids: [], error: "rule resolves to no categories".clone() }
+    }
+    Resolved { ok: true, ids: final, error: "" }
+}
+
+// --- scheduler generation ------------------------------------------------
+
+pub struct GeneratedFile {
+    pub path: str,
+    pub content: str,
+}
+
+pub struct InstallResult {
+    pub backend: str,
+    pub ok: bool,
+    pub files: Vec<str>,
+    pub commands: Vec<str>,
+    pub warnings: Vec<str>,
+    pub error: str,
+}
+
+pub fn backend_name() -> str {
+    let p = app.platform.host()
+    if p == .MacOs { return "launchd".clone() }
+    if p == .Windows { return "schtasks".clone() }
+    "systemd".clone()
+}
+
+pub fn schedule_state_dir(home: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var("DIALYSIS_SCHEDULE_STATE_DIR".clone()) is .Some(v) {
+        if !v.is_empty() { return v }
+    }
+    app.safety.user_state_dir(home)
+}
+
+pub fn unit_dir(home: str) -> str {
+    app.platform.join(app.platform.host(), home, ".config/systemd/user")
+}
+
+pub fn launchd_dir(home: str) -> str {
+    app.platform.join(app.platform.host(), home, "Library/LaunchAgents")
+}
+
+pub fn systemd_service_name(name: str) -> str {
+    let s = "dialysis-schedule-".clone()
+    s.push(name.clone())
+    s.push(".service")
+    s
+}
+
+pub fn systemd_timer_name(name: str) -> str {
+    let s = "dialysis-schedule-".clone()
+    s.push(name.clone())
+    s.push(".timer")
+    s
+}
+
+pub fn launchd_label(name: str) -> str {
+    let s = "com.dialysis.schedule.".clone()
+    s.push(name.clone())
+    s
+}
+
+pub fn systemd_calendars(when: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let p = parse_cron(when)
+    if !p.ok { return out }
+    let spec = p.spec.clone()
+    let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    let dow_prefixes = Vec.new<str>()
+    if spec.dow_any {
+        dow_prefixes.push("".clone())
+    } else {
+        let k: u64 = 0
+        while k < 7u64 {
+            if ((spec.dow >> k) & 1u64) == 1u64 { dow_prefixes.push(weekdays[k.clone()].clone()) }
+            k += 1u64
+        }
+    }
+    let count: u64 = 0
+    let h: u64 = 0
+    while h < 24u64 {
+        if ((spec.hour >> h) & 1u64) == 1u64 {
+            let m: u64 = 0
+            while m < 60u64 {
+                if ((spec.minute >> m) & 1u64) == 1u64 {
+                    for wp in dow_prefixes.clone() {
+                        let line = "".clone()
+                        if !wp.is_empty() {
+                            line.push(wp.clone())
+                            line.push(" ")
+                        }
+                        line.push("*-*-* ")
+                        let hh = "".clone()
+                        if h < 10u64 { hh.push("0") }
+                        std.text.push_u64(mut hh, h)
+                        line.push(hh)
+                        line.push(":")
+                        let mm = "".clone()
+                        if m < 10u64 { mm.push("0") }
+                        std.text.push_u64(mut mm, m)
+                        line.push(mm)
+                        line.push(":00")
+                        out.push(line)
+                        count += 1u64
+                        if count >= 512u64 { return out }
+                    }
+                }
+                m += 1u64
+            }
+        }
+        h += 1u64
+    }
+    out
+}
+
+pub fn systemd_files(rule: Rule, exe: str, home: str) -> Vec<GeneratedFile> {
+    let out = Vec.new<GeneratedFile>()
+    let dir = unit_dir(home.clone())
+    let svc = "[Unit]\nDescription=Dialysis scheduled cleanup: ".clone()
+    svc.push(rule.name.clone())
+    svc.push("\n\n[Service]\nType=oneshot\nExecStart=")
+    svc.push(exe.clone())
+    svc.push(" schedule run ")
+    svc.push(rule.name.clone())
+    svc.push(" --scheduled --no-color\n")
+    out.push(GeneratedFile { path: app.platform.join(app.platform.host(), dir.clone(), systemd_service_name(rule.name.clone())), content: svc })
+    let timer = "[Unit]\nDescription=Dialysis scheduled cleanup timer: ".clone()
+    timer.push(rule.name.clone())
+    timer.push("\n\n[Timer]\n")
+    for cal in systemd_calendars(rule.when.clone()) {
+        timer.push("OnCalendar=")
+        timer.push(cal)
+        timer.push("\n")
+    }
+    timer.push("Persistent=true\nRandomizedDelaySec=10m\n\n[Install]\nWantedBy=timers.target\n")
+    out.push(GeneratedFile { path: app.platform.join(app.platform.host(), dir.clone(), systemd_timer_name(rule.name.clone())), content: timer })
+    out
+}
+
+pub fn launchd_plist(rule: Rule, exe: str, home: str) -> str needs { std.sys.Env } {
+    let p = parse_cron(rule.when.clone())
+    let spec = if p.ok { p.spec.clone() } else { empty_spec() }
+    let label = launchd_label(rule.name.clone())
+    let log = app.platform.join(app.platform.host(), schedule_state_dir(home.clone()), "schedule-launchd.log")
+    let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n".clone()
+    out.push("  <key>Label</key>\n  <string>")
+    out.push(label.clone())
+    out.push("</string>\n  <key>ProgramArguments</key>\n  <array>\n    <string>")
+    out.push(exe.clone())
+    out.push("</string>\n    <string>schedule</string>\n    <string>run</string>\n    <string>")
+    out.push(rule.name.clone())
+    out.push("</string>\n    <string>--scheduled</string>\n    <string>--no-color</string>\n  </array>\n  <key>StartCalendarInterval</key>\n  <dict>\n")
+    let h: u64 = 0
+    let minute: u64 = 0
+    let first_h = false
+    while h < 24u64 {
+        if ((spec.hour >> h) & 1u64) == 1u64 && !first_h { minute = h; first_h = true }
+        h += 1u64
+    }
+    let m: u64 = 0
+    let first_m = false
+    let first_minute: u64 = 0
+    while m < 60u64 {
+        if ((spec.minute >> m) & 1u64) == 1u64 && !first_m { first_minute = m; first_m = true }
+        m += 1u64
+    }
+    out.push("    <key>Minute</key>\n    <integer>")
+    std.text.push_u64(mut out, first_minute)
+    out.push("</integer>\n    <key>Hour</key>\n    <integer>")
+    std.text.push_u64(mut out, minute)
+    out.push("</integer>\n")
+    if !spec.dow_any {
+        let dow: u64 = 0
+        let found = false
+        let k: u64 = 0
+        while k < 7u64 {
+            if ((spec.dow >> k) & 1u64) == 1u64 && !found { dow = k; found = true }
+            k += 1u64
+        }
+        out.push("    <key>Weekday</key>\n    <integer>")
+        std.text.push_u64(mut out, dow)
+        out.push("</integer>\n")
+    }
+    out.push("  </dict>\n  <key>RunAtLoad</key>\n  <false/>\n  <key>StandardOutPath</key>\n  <string>")
+    out.push(log.clone())
+    out.push("</string>\n  <key>StandardErrorPath</key>\n  <string>")
+    out.push(log)
+    out.push("</string>\n</dict>\n</plist>\n")
+    out
+}
+
+pub fn launchd_files(rule: Rule, exe: str, home: str) -> Vec<GeneratedFile> needs { std.sys.Env } {
+    let fname = launchd_label(rule.name.clone())
+    fname.push(".plist")
+    let path = app.platform.join(app.platform.host(), launchd_dir(home.clone()), fname)
+    let out = Vec.new<GeneratedFile>()
+    out.push(GeneratedFile { path, content: launchd_plist(rule, exe, home) })
+    out
+}
+
+fn two_digit_str(n: u64) -> str {
+    let s = "".clone()
+    if n < 10u64 { s.push("0") }
+    std.text.push_u64(mut s, n)
+    s
+}
+
+/// `schtasks` argv to create the rule's Windows task (DAILY or WEEKLY).
+pub fn schtasks_create_args(rule: Rule, exe: str) -> Vec<str> {
+    let p = parse_cron(rule.when.clone())
+    let spec = if p.ok { p.spec.clone() } else { empty_spec() }
+    let hour: u64 = 0
+    let first_h = false
+    let i: u64 = 0
+    while i < 24u64 {
+        if ((spec.hour >> i) & 1u64) == 1u64 && !first_h { hour = i; first_h = true }
+        i += 1u64
+    }
+    let minute: u64 = 0
+    let first_m = false
+    let j: u64 = 0
+    while j < 60u64 {
+        if ((spec.minute >> j) & 1u64) == 1u64 && !first_m { minute = j; first_m = true }
+        j += 1u64
+    }
+    let time = two_digit_str(hour)
+    time.push(":")
+    time.push(two_digit_str(minute))
+    let day_names = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
+    let args = Vec.new<str>()
+    args.push("schtasks".clone())
+    args.push("/Create".clone())
+    args.push("/F".clone())
+    let weekly = !spec.dow_any && spec.dom_any
+    if weekly {
+        args.push("/SC".clone())
+        args.push("WEEKLY".clone())
+        let dow: u64 = 0
+        let found = false
+        let k: u64 = 0
+        while k < 7u64 {
+            if ((spec.dow >> k) & 1u64) == 1u64 && !found { dow = k; found = true }
+            k += 1u64
+        }
+        args.push("/D".clone())
+        args.push(day_names[dow.clone()].clone())
+    } else {
+        args.push("/SC".clone())
+        args.push("DAILY".clone())
+    }
+    args.push("/ST".clone())
+    args.push(time)
+    args.push("/TN".clone())
+    let tn = "Dialysis\\Schedule\\".clone()
+    tn.push(rule.name.clone())
+    args.push(tn)
+    args.push("/TR".clone())
+    let tr = exe.clone()
+    tr.push(" schedule run ")
+    tr.push(rule.name.clone())
+    tr.push(" --scheduled --no-color")
+    args.push(tr)
+    args
+}
+
+pub fn schtasks_delete_args(name: str) -> Vec<str> {
+    let args = Vec.new<str>()
+    args.push("schtasks".clone())
+    args.push("/Delete".clone())
+    args.push("/F".clone())
+    args.push("/TN".clone())
+    let tn = "Dialysis\\Schedule\\".clone()
+    tn.push(name.clone())
+    args.push(tn)
+    args
+}
+
+pub fn emit_cron_line(rule: Rule, exe: str, log_path: str) -> str {
+    let (ok, cron, _) = cron_text(rule.when.clone())
+    let out = "".clone()
+    if ok { out.push(cron) } else { out.push("0 0 * * *") }
+    out.push(" \"")
+    out.push(exe.clone())
+    out.push("\" schedule run ")
+    out.push(rule.name.clone())
+    out.push(" --scheduled --no-color >> \"")
+    out.push(log_path)
+    out.push("\" 2>&1")
+    out
+}
+
+fn offline() -> bool needs { std.sys.Env } {
+    if std.sys.Env.var("DIALYSIS_SCHEDULE_OFFLINE".clone()) is .Some(v) {
+        if v == "1" || v == "true" { return true }
+    }
+    if std.sys.Env.var("DIALYSIS_TEST_ROOT".clone()) is .Some(v) {
+        if !v.is_empty() { return true }
+    }
+    false
+}
+
+fn run_prog(args: Vec<str>) -> (bool, str) needs { std.sys.Process } {
+    if args.len() == 0u64 { return (false, "".clone()) }
+    let cmd = std.sys.command(args[0].clone())
+    let i: u64 = 1u64
+    while i < args.len() {
+        std.sys.arg(mut cmd, args[i].clone())
+        i += 1u64
+    }
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return (false, "".clone()) }
+    let ok = match out.status { .Code { code } => code == 0u8, _ => false }
+    (ok, std.text.join(args, " ".clone()))
+}
+
+fn write_generated(files: Vec<GeneratedFile>) -> (Vec<str>, str) needs { std.sys.Fs } {
+    let written = Vec.new<str>()
+    for f in files {
+        let parent = std.path.parent(f.path.clone()) catch { _ => "".clone() }
+        if !parent.is_empty() {
+            try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => {
+                let em = "cannot create ".clone()
+                em.push(f.path.clone())
+                return (written, em)
+            } }
+        }
+        let res = try { std.sys.Fs.write_atomic(f.path.clone(), std.bytes.of_str(f.content.clone()))? } catch { std.sys.IoError { .. } => {
+            let em = "cannot write ".clone()
+            em.push(f.path.clone())
+            return (written, em)
+        } }
+        let _ = res
+        written.push(f.path.clone())
+    }
+    (written, "".clone())
+}
+
+pub fn install_rule(rule: Rule, exe: str, home: str) -> InstallResult needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let backend = backend_name()
+    let files = Vec.new<str>()
+    let commands = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    let skip = offline()
+    if backend == "systemd" {
+        let gen = systemd_files(rule.clone(), exe.clone(), home.clone())
+        let (written, err) = write_generated(gen)
+        if !err.is_empty() { return InstallResult { backend, ok: false, files: written, commands, warnings, error: err } }
+        for f in written.clone() { files.push(f.clone()) }
+        let timer = systemd_timer_name(rule.name.clone())
+        let a = Vec.new<str>()
+        a.push("systemctl".clone())
+        a.push("--user".clone())
+        a.push("daemon-reload".clone())
+        commands.push(std.text.join(a.clone(), " ".clone()))
+        let b = Vec.new<str>()
+        b.push("systemctl".clone())
+        b.push("--user".clone())
+        b.push("enable".clone())
+        b.push("--now".clone())
+        b.push(timer)
+        commands.push(std.text.join(b.clone(), " ".clone()))
+        if !skip {
+            let (ok1, _) = run_prog(a)
+            if !ok1 { warnings.push("systemctl --user daemon-reload failed; timer files were written".clone()) }
+            let (ok2, _) = run_prog(b)
+            if !ok2 { warnings.push("systemctl --user enable failed; run it after login".clone()) }
+        }
+        return InstallResult { backend, ok: true, files, commands, warnings, error: "" }
+    }
+    if backend == "launchd" {
+        let gen = launchd_files(rule.clone(), exe.clone(), home.clone())
+        let (written, err) = write_generated(gen)
+        if !err.is_empty() { return InstallResult { backend, ok: false, files: written, commands, warnings, error: err } }
+        for f in written.clone() { files.push(f.clone()) }
+        let pfname = launchd_label(rule.name.clone())
+        pfname.push(".plist")
+        let plist = app.platform.join(app.platform.host(), launchd_dir(home.clone()), pfname)
+        let a = Vec.new<str>()
+        a.push("launchctl".clone())
+        a.push("unload".clone())
+        a.push(plist.clone())
+        let b = Vec.new<str>()
+        b.push("launchctl".clone())
+        b.push("load".clone())
+        b.push("-w".clone())
+        b.push(plist)
+        commands.push(std.text.join(a.clone(), " ".clone()))
+        commands.push(std.text.join(b.clone(), " ".clone()))
+        if !skip {
+            let (_, _) = run_prog(a)
+            let (ok2, _) = run_prog(b)
+            if !ok2 { warnings.push("launchctl load failed; plist was written".clone()) }
+        }
+        return InstallResult { backend, ok: true, files, commands, warnings, error: "" }
+    }
+    let args = schtasks_create_args(rule.clone(), exe.clone())
+    commands.push(std.text.join(args.clone(), " ".clone()))
+    if skip {
+        return InstallResult { backend, ok: true, files, commands, warnings, error: "" }
+    }
+    let (ok, _) = run_prog(args)
+    if !ok { return InstallResult { backend, ok: false, files, commands, warnings, error: "schtasks /Create failed".clone() } }
+    InstallResult { backend, ok: true, files, commands, warnings, error: "" }
+}
+
+pub fn uninstall_rule(name: str, home: str) -> InstallResult needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let backend = backend_name()
+    let files = Vec.new<str>()
+    let commands = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    let skip = offline()
+    if backend == "systemd" {
+        let dir = unit_dir(home.clone())
+        let svc = app.platform.join(app.platform.host(), dir.clone(), systemd_service_name(name.clone()))
+        let timer = app.platform.join(app.platform.host(), dir.clone(), systemd_timer_name(name.clone()))
+        let a = Vec.new<str>()
+        a.push("systemctl".clone())
+        a.push("--user".clone())
+        a.push("disable".clone())
+        a.push("--now".clone())
+        a.push(systemd_timer_name(name.clone()))
+        commands.push(std.text.join(a.clone(), " ".clone()))
+        let b = Vec.new<str>()
+        b.push("systemctl".clone())
+        b.push("--user".clone())
+        b.push("daemon-reload".clone())
+        commands.push(std.text.join(b.clone(), " ".clone()))
+        if !skip { let (_, _) = run_prog(a) }
+        for p in [svc, timer] {
+            let ex = try { std.sys.Fs.exists(p.clone())? } catch { std.sys.IoError { .. } => false }
+            if ex {
+                let r = try { std.sys.Fs.remove(p.clone())? } catch { std.sys.IoError { .. } => {} }
+                let _ = r
+                files.push(p.clone())
+            }
+        }
+        if !skip { let (_, _) = run_prog(b) }
+        return InstallResult { backend, ok: true, files, commands, warnings, error: "" }
+    }
+    if backend == "launchd" {
+        let pfname = launchd_label(name.clone())
+        pfname.push(".plist")
+        let plist = app.platform.join(app.platform.host(), launchd_dir(home.clone()), pfname)
+        let a = Vec.new<str>()
+        a.push("launchctl".clone())
+        a.push("unload".clone())
+        a.push(plist.clone())
+        commands.push(std.text.join(a.clone(), " ".clone()))
+        if !skip { let (_, _) = run_prog(a) }
+        let ex = try { std.sys.Fs.exists(plist.clone())? } catch { std.sys.IoError { .. } => false }
+        if ex {
+            let r = try { std.sys.Fs.remove(plist.clone())? } catch { std.sys.IoError { .. } => {} }
+            let _ = r
+            files.push(plist)
+        }
+        return InstallResult { backend, ok: true, files, commands, warnings, error: "" }
+    }
+    let args = schtasks_delete_args(name.clone())
+    commands.push(std.text.join(args.clone(), " ".clone()))
+    if !skip {
+        let (ok, _) = run_prog(args)
+        if !ok { warnings.push("schtasks /Delete failed or task was absent".clone()) }
+    }
+    InstallResult { backend, ok: true, files, commands, warnings, error: "" }
+}
+
+// --- views, logs and run results ----------------------------------------
+
+@derive(std.Json)
+pub struct RuleView {
+    pub name: str,
+    pub when: str,
+    pub cron: str,
+    pub categories: Vec<str>,
+    pub exclude: Vec<str>,
+    pub dry_run: bool,
+    pub max_bytes: u64,
+    pub min_age_days: u64,
+    pub notify: str,
+    pub enabled: bool,
+    pub allow_system: bool,
+    pub next_run: str,
+    pub last_run_ts: str,
+    pub last_status: str,
+    pub last_freed_bytes: u64,
+}
+
+@derive(std.Json)
+pub struct ListReport {
+    pub command: str,
+    pub config_path: str,
+    pub count: u64,
+    pub rules: Vec<RuleView>,
+}
+
+@derive(std.Json)
+pub struct ScheduleLogEntry {
+    pub ts: str,
+    pub schedule_run_id: str,
+    pub rule: str,
+    pub dry_run: bool,
+    pub status: str,
+    pub freed_bytes: u64,
+    pub planned_bytes: u64,
+    pub items: u64,
+    pub budget_skipped: u64,
+    pub exit_code: u64,
+    pub errors: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct LogsReport {
+    pub command: str,
+    pub log_path: str,
+    pub count: u64,
+    pub entries: Vec<ScheduleLogEntry>,
+}
+
+pub fn log_path(home: str) -> str needs { std.sys.Env } {
+    app.platform.join(app.platform.host(), schedule_state_dir(home), "schedule-logs.jsonl")
+}
+
+pub fn append_log(home: str, e: ScheduleLogEntry) needs { std.sys.Fs, std.sys.Env } {
+    let path = log_path(home.clone())
+    let parent = app.platform.join(app.platform.host(), schedule_state_dir(home), "".clone())
+    let parent = std.path.parent(path.clone()) catch { _ => parent }
+    if !parent.is_empty() {
+        try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => return }
+    }
+    let existed = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
+    let content = "".clone()
+    if existed {
+        content = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
+    }
+    content.push(std.json.encode(e))
+    content.push("\n")
+    let res = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(content))? } catch { std.sys.IoError { .. } => return }
+    let _ = res
+}
+
+pub fn read_logs(home: str) -> Vec<ScheduleLogEntry> needs { std.sys.Fs, std.sys.Env } {
+    let out = Vec.new<ScheduleLogEntry>()
+    let path = log_path(home)
+    let exists = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
+    if !exists { return out }
+    let text = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => return out, std.Malformed { .. } => return out }
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        let parsed = try { std.json.decode<ScheduleLogEntry>(t.clone())? } catch { std.json.Bad { .. } => continue }
+        out.push(parsed)
+    }
+    out
+}
+
+pub fn build_rule_view(r: Rule, logs: Vec<ScheduleLogEntry>) -> RuleView needs { std.sys.Clock } {
+    let (ok, cron, _) = cron_text(r.when.clone())
+    let last_ts = "".clone()
+    let last_status = "".clone()
+    let last_freed: u64 = 0
+    for e in logs {
+        if e.rule == r.name {
+            last_ts = e.ts.clone()
+            last_status = e.status.clone()
+            last_freed = e.freed_bytes
+        }
+    }
+    RuleView {
+        name: r.name.clone()
+        when: r.when.clone()
+        cron: if ok { cron } else { "".clone() }
+        categories: r.categories.clone()
+        exclude: r.exclude.clone()
+        dry_run: r.dry_run
+        max_bytes: r.max_bytes
+        min_age_days: r.min_age_days
+        notify: r.notify.clone()
+        enabled: r.enabled
+        allow_system: r.allow_system
+        next_run: next_run_label(r.when.clone())
+        last_run_ts: last_ts
+        last_status
+        last_freed_bytes: last_freed
+    }
+}
+
+pub fn rule_views(c: Config, home: str) -> Vec<RuleView> needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let logs = read_logs(home)
+    let out = Vec.new<RuleView>()
+    for r in c.rules { out.push(build_rule_view(r.clone(), logs.clone())) }
+    out
+}
+
+@derive(std.Json)
+pub struct CategoryReport {
+    pub id: str,
+    pub bytes: u64,
+    pub items: u64,
+    pub status: str,
+    pub reason: str,
+}
+
+@derive(std.Json)
+pub struct RunReport {
+    pub command: str,
+    pub rule: str,
+    pub schedule_run_id: str,
+    pub dry_run: bool,
+    pub started_at: str,
+    pub finished_at: str,
+    pub status: str,
+    pub exit_code: u64,
+    pub freed_bytes: u64,
+    pub planned_bytes: u64,
+    pub max_bytes: u64,
+    pub min_age_days: u64,
+    pub budget_skipped: u64,
+    pub items: Vec<app.catalog.ItemResult>,
+    pub categories: Vec<CategoryReport>,
+    pub errors: Vec<str>,
+}
+
+fn now_ts() -> str needs { std.sys.Clock } {
+    std.time.format_rfc3339(std.sys.Clock.wall())
+}
+
+fn schedule_run_id(name: str) -> str needs { std.sys.Clock, std.sys.Process } {
+    let s = "sched-".clone()
+    s.push(name.clone())
+    s.push("-")
+    std.text.push_u64(mut s, std.sys.Clock.now())
+    s.push("-")
+    std.text.push_u64(mut s, std.sys.Process.pid().to_u64())
+    s
+}
+
+fn quiet_command_opts(rule: Rule, dry_run: bool, id: str) -> app.cleaner.CleanOpts {
+    let only = Vec.new<str>()
+    only.push(id.clone())
+    app.cleaner.CleanOpts {
+        dry_run
+        log: true
+        yes: true
+        json: true
+        verbose: false
+        debug: false
+        no_color: true
+        gpu_shaders: false
+        game_media: false
+        system: rule.allow_system
+        docker: rule.allow_system
+        only
+        skip: []
+        categories: []
+        mole_whitelist: true
+        rules: []
+        scopes: []
+    }
+}
+
+/// Executes one rule through the same fail-closed funnel as `dialysis clean`,
+/// applying min-age and max-bytes guards before any removal.
+pub fn execute_rule(rule: Rule, dry_run: bool, home: str, state_dir: str) -> RunReport needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    let started = now_ts()
+    let run_id = schedule_run_id(rule.name.clone())
+    let errors = Vec.new<str>()
+    let items = Vec.new<app.catalog.ItemResult>()
+    let cats_out = Vec.new<CategoryReport>()
+    let resolved = resolve_categories(rule.clone())
+    if !resolved.ok {
+        errors.push(resolved.error.clone())
+        return finish_run(rule, dry_run, run_id, started, "error".clone(), 2u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home, state_dir)
+    }
+    let wl = app.safety.load_whitelist(home.clone())
+    if !wl.ok {
+        errors.push("whitelist file exists but is unreadable; refusing to run".clone())
+        return finish_run(rule, dry_run, run_id, started, "error".clone(), 3u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home, state_dir)
+    }
+    let entries = Vec.new<str>()
+    for e in wl.entries { entries.push(e.clone()) }
+    let mwl = app.mole.load_whitelist(home.clone())
+    if !mwl.ok {
+        errors.push("~/.config/mole/whitelist exists but is unreadable; refusing to run".clone())
+        return finish_run(rule, dry_run, run_id, started, "error".clone(), 3u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home, state_dir)
+    }
+    for e in mwl.entries { entries.push(e.clone()) }
+    let all_cats = app.catalog.categories()
+    let ctx = app.catalog.scan_ctx(home.clone())
+    let now_ns = std.sys.Clock.wall().ns
+    let age_ns = rule.min_age_days * 86400u64 * 1000000000u64
+    let freed: u64 = 0
+    let planned: u64 = 0
+    let budget_skipped: u64 = 0
+    let safety_refused = false
+    let partial = false
+    for id in resolved.ids {
+        let cat_opt = app.catalog.find_category(all_cats.clone(), id.clone())
+        if cat_opt is .None {
+            let em = "unknown category: ".clone()
+            em.push(id.clone())
+            errors.push(em)
+            continue
+        }
+        let cat = match cat_opt { .Some(c) => c, .None => continue }
+        if app.catalog.is_report_only(cat.clone()) {
+            let reps = app.catalog.report_scan(cat.clone(), home.clone())
+            let rbytes: u64 = 0
+            for r in reps.clone() { rbytes += r.bytes; items.push(r.clone()) }
+            let st = if reps.len() > 0u64 { "reported".clone() } else { "empty".clone() }
+            cats_out.push(CategoryReport { id: cat.id.clone(), bytes: rbytes, items: reps.len(), status: st, reason: "report only".clone() })
+            continue
+        }
+        if cat.is_command {
+            let opts = quiet_command_opts(rule.clone(), dry_run, cat.id.clone())
+            let outcome = app.cleaner.perform_clean(opts, home.clone(), state_dir.clone())
+            if outcome.exit_code == 4u8 { partial = true }
+            if outcome.exit_code == 3u8 { safety_refused = true }
+            for it in outcome.report.items { items.push(it.clone()) }
+            for c in outcome.report.categories {
+                cats_out.push(CategoryReport { id: c.id.clone(), bytes: c.bytes, items: c.items, status: c.status.clone(), reason: c.reason.clone() })
+            }
+            planned += outcome.report.total_bytes
+            if !outcome.error.is_empty() { errors.push(outcome.error.clone()) }
+            continue
+        }
+        let scope = Vec.new<str>()
+        let gpu = cat.id == "gpu_shaders"
+        let scan = app.catalog.scan_category_with_ctx(cat.clone(), home.clone(), entries.clone(), gpu, scope, ctx.clone())
+        if !scan.skipped_reason.is_empty() {
+            cats_out.push(CategoryReport { id: cat.id.clone(), bytes: 0u64, items: 0u64, status: "skipped".clone(), reason: scan.skipped_reason.clone() })
+            continue
+        }
+        for r in scan.refused {
+            items.push(r.clone())
+            safety_refused = true
+        }
+        for w in scan.whitelisted { items.push(w.clone()) }
+        let cat_bytes: u64 = 0
+        let cat_items: u64 = 0
+        let cat_failed = false
+        for cand in scan.candidates {
+            if age_ns > 0u64 {
+                let st = try { std.sys.Fs.lstat(cand.path.clone())? } catch { std.sys.IoError { .. } => continue }
+                if now_ns - st.modified.ns < age_ns.to_i64() {
+                    items.push(app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "younger than min_age_days".clone() })
+                    continue
+                }
+            }
+            if rule.max_bytes > 0u64 && (planned + freed + cand.bytes) > rule.max_bytes {
+                budget_skipped += 1u64
+                items.push(app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "max_bytes budget reached".clone() })
+                continue
+            }
+            if dry_run {
+                let it = app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: cand.bytes, status: "dry-run".clone(), reason: "planned (dry-run)".clone() }
+                items.push(it)
+                cat_bytes += cand.bytes
+                cat_items += 1u64
+                planned += cand.bytes
+                continue
+            }
+            let (ok, reason) = app.catalog.remove_path(cand.path.clone(), cand.root.clone(), home.clone())
+            if ok {
+                items.push(app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: cand.bytes, status: "removed".clone(), reason: "".clone() })
+                cat_bytes += cand.bytes
+                cat_items += 1u64
+                freed += cand.bytes
+                if app.history.logging_enabled() {
+                    app.history.append_entry(state_dir.clone(), app.history.HistoryEntry {
+                        ts: started.clone()
+                        run_id: run_id.clone()
+                        command: "schedule".clone()
+                        category: cat.id.clone()
+                        path: cand.path.clone()
+                        bytes: cand.bytes
+                        result: "removed".clone()
+                        reason: "".clone()
+                    })
+                }
+            } else if reason == "remove failed" {
+                items.push(app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
+                cat_failed = true
+                partial = true
+            } else {
+                items.push(app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
+                cat_failed = true
+                safety_refused = true
+            }
+        }
+        let status = if cat_failed {
+            "partial".clone()
+        } else if cat_items == 0u64 {
+            "empty".clone()
+        } else if dry_run {
+            "planned".clone()
+        } else {
+            "removed".clone()
+        }
+        let reason = if cat_items == 0u64 && scan.blocked_reason.is_empty() { "nothing to clean".clone() } else { scan.blocked_reason.clone() }
+        cats_out.push(CategoryReport { id: cat.id.clone(), bytes: cat_bytes, items: cat_items, status, reason })
+    }
+    let code: u64 = if safety_refused { 3u64 } else if partial { 4u64 } else { 0u64 }
+    let status = if safety_refused { "refused".clone() } else if partial { "partial".clone() } else { "ok".clone() }
+    finish_run(rule, dry_run, run_id, started, status, code, freed, planned, budget_skipped, items, cats_out, errors, home, state_dir)
+}
+
+fn finish_run(rule: Rule, dry_run: bool, run_id: str, started: str, status: str, code: u64, freed: u64, planned: u64, budget_skipped: u64, items: Vec<app.catalog.ItemResult>, cats: Vec<CategoryReport>, errors: Vec<str>, home: str, state_dir: str) -> RunReport needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    let finished = now_ts()
+    let report = RunReport {
+        command: "schedule.run".clone()
+        rule: rule.name.clone()
+        schedule_run_id: run_id.clone()
+        dry_run
+        started_at: started.clone()
+        finished_at: finished.clone()
+        status: status.clone()
+        exit_code: code
+        freed_bytes: freed
+        planned_bytes: planned
+        max_bytes: rule.max_bytes
+        min_age_days: rule.min_age_days
+        budget_skipped
+        items: items.clone()
+        categories: cats.clone()
+        errors: errors.clone()
+    }
+    let _ = state_dir
+    if app.history.logging_enabled() {
+        append_log(home.clone(), ScheduleLogEntry {
+            ts: finished.clone()
+            schedule_run_id: run_id.clone()
+            rule: rule.name.clone()
+            dry_run
+            status: status.clone()
+            freed_bytes: freed
+            planned_bytes: planned
+            items: items.len()
+            budget_skipped
+            exit_code: code
+            errors: errors.clone()
+        })
+    }
+    maybe_notify(rule, report.clone())
+    report
+}
+
+fn maybe_notify(rule: Rule, report: RunReport) needs { std.sys.Process, std.sys.Env } {
+    if rule.notify == "none" { return }
+    if rule.notify == "error" && report.exit_code == 0u64 { return }
+    if offline() { return }
+    let title = "Dialysis schedule ".clone()
+    title.push(rule.name.clone())
+    title.push(": ".clone())
+    title.push(report.status.clone())
+    let body = "freed ".clone()
+    std.text.push_u64(mut body, report.freed_bytes)
+    body.push(" bytes, planned ")
+    std.text.push_u64(mut body, report.planned_bytes)
+    body.push(" bytes, items ")
+    std.text.push_u64(mut body, report.items.len())
+    let p = app.platform.host()
+    if p == .Linux {
+        let args = Vec.new<str>()
+        args.push("notify-send".clone())
+        args.push(title)
+        args.push(body)
+        let (_, _) = run_prog(args)
+    } else if p == .MacOs {
+        let script = "display notification \"".clone()
+        script.push(body)
+        script.push("\" with title \"".clone())
+        script.push(title)
+        script.push("\"".clone())
+        let args = Vec.new<str>()
+        args.push("osascript".clone())
+        args.push("-e".clone())
+        args.push(script)
+        let (_, _) = run_prog(args)
+    }
+}
+
+fn print_run_text(r: RunReport) needs { std.sys.Stdio } {
+    let out = "Dialysis schedule run · ".clone()
+    out.push(r.rule.clone())
+    if r.dry_run { out.push(" · dry run") }
+    out.push("\n")
+    app.compat.out_text(out)
+    for c in r.categories.clone() {
+        let line = "  ".clone()
+        if c.status == "removed" || c.status == "planned" || c.status == "empty" || c.status == "reported" { line.push("✓ ") } else { line.push("✗ ") }
+        line.push(c.id.clone())
+        line.push("  ")
+        std.text.push_u64(mut line, c.items)
+        line.push(" items  ")
+        line.push(app.commands.format_bytes(c.bytes))
+        if !c.reason.is_empty() {
+            line.push("  ")
+            line.push(c.reason.clone())
+        }
+        line.push("\n")
+        app.compat.out_text(line)
+    }
+    let footer = "".clone()
+    if r.dry_run { footer.push("Planned: ") } else { footer.push("Freed: ") }
+    footer.push(app.commands.format_bytes(if r.dry_run { r.planned_bytes } else { r.freed_bytes }))
+    footer.push(" across ")
+    std.text.push_u64(mut footer, r.categories.len())
+    footer.push(" categories")
+    if r.budget_skipped > 0u64 {
+        footer.push(" · budget skipped ")
+        std.text.push_u64(mut footer, r.budget_skipped)
+    }
+    footer.push("\n")
+    app.compat.out_text(footer)
+    for e in r.errors {
+        let l = "  ! ".clone()
+        l.push(e.clone())
+        l.push("\n")
+        app.compat.out_text(l)
+    }
+}
+
+// --- plan / apply -------------------------------------------------------
+
+@derive(std.Json)
+pub struct DiffEntry {
+    pub name: str,
+    pub action: str,
+    pub changes: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct NextRun {
+    pub name: str,
+    pub when: str,
+    pub cron: str,
+    pub next_run: str,
+}
+
+@derive(std.Json)
+pub struct PlanReport {
+    pub command: str,
+    pub config_path: str,
+    pub from: str,
+    pub write: bool,
+    pub ok: bool,
+    pub diff: Vec<DiffEntry>,
+    pub next_runs: Vec<NextRun>,
+    pub commands: Vec<str>,
+    pub unit_files: Vec<str>,
+    pub errors: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct ApplyReport {
+    pub command: str,
+    pub config_path: str,
+    pub write: bool,
+    pub ok: bool,
+    pub applied: Vec<str>,
+    pub installed: Vec<str>,
+    pub uninstalled: Vec<str>,
+    pub warnings: Vec<str>,
+    pub errors: Vec<str>,
+}
+
+fn rule_changes(a: Rule, b: Rule) -> Vec<str> {
+    let out = Vec.new<str>()
+    if a.when != b.when { out.push("when".clone()) }
+    if !rule_equal_list(a.categories.clone(), b.categories.clone()) { out.push("categories".clone()) }
+    if !rule_equal_list(a.exclude.clone(), b.exclude.clone()) { out.push("exclude".clone()) }
+    if a.dry_run != b.dry_run { out.push("dry_run".clone()) }
+    if a.max_bytes != b.max_bytes { out.push("max_bytes".clone()) }
+    if a.min_age_days != b.min_age_days { out.push("min_age_days".clone()) }
+    if a.notify != b.notify { out.push("notify".clone()) }
+    if a.enabled != b.enabled { out.push("enabled".clone()) }
+    if a.allow_system != b.allow_system { out.push("allow_system".clone()) }
+    out
+}
+
+fn rule_equal_list(a: Vec<str>, b: Vec<str>) -> bool {
+    if a.len() != b.len() { return false }
+    let i: u64 = 0
+    while i < a.len() {
+        if a[i] != b[i] { return false }
+        i += 1u64
+    }
+    true
+}
+
+fn unit_paths_for(rule: Rule, home: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    if app.platform.host() == .MacOs {
+        let fname = launchd_label(rule.name.clone())
+        fname.push(".plist")
+        out.push(app.platform.join(app.platform.host(), launchd_dir(home.clone()), fname))
+    } else if app.platform.host() == .Windows {
+        // Task Scheduler entries live in the OS task database.
+    } else {
+        let dir = unit_dir(home.clone())
+        out.push(app.platform.join(app.platform.host(), dir.clone(), systemd_service_name(rule.name.clone())))
+        out.push(app.platform.join(app.platform.host(), dir.clone(), systemd_timer_name(rule.name.clone())))
+    }
+    out
+}
+
+pub fn exe_path() -> str needs { std.sys.Process } {
+    let p = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => "".clone() }
+    if !p.is_empty() { return p }
+    "dialysis".clone()
+}
+
+fn preview_install_commands(rule: Rule, exe: str, home: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let backend = backend_name()
+    if backend == "systemd" {
+        let a = Vec.new<str>()
+        a.push("systemctl".clone())
+        a.push("--user".clone())
+        a.push("daemon-reload".clone())
+        out.push(std.text.join(a, " ".clone()))
+        let b = Vec.new<str>()
+        b.push("systemctl".clone())
+        b.push("--user".clone())
+        b.push("enable".clone())
+        b.push("--now".clone())
+        b.push(systemd_timer_name(rule.name.clone()))
+        out.push(std.text.join(b, " ".clone()))
+    } else if backend == "launchd" {
+        let pfname = launchd_label(rule.name.clone())
+        pfname.push(".plist")
+        let plist = app.platform.join(app.platform.host(), launchd_dir(home), pfname)
+        let b = Vec.new<str>()
+        b.push("launchctl".clone())
+        b.push("load".clone())
+        b.push("-w".clone())
+        b.push(plist)
+        out.push(std.text.join(b, " ".clone()))
+    } else {
+        out.push(std.text.join(schtasks_create_args(rule, exe), " ".clone()))
+    }
+    out
+}
+
+fn preview_uninstall_commands(name: str, home: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let backend = backend_name()
+    if backend == "systemd" {
+        let a = Vec.new<str>()
+        a.push("systemctl".clone())
+        a.push("--user".clone())
+        a.push("disable".clone())
+        a.push("--now".clone())
+        a.push(systemd_timer_name(name.clone()))
+        out.push(std.text.join(a, " ".clone()))
+    } else if backend == "launchd" {
+        let pfname = launchd_label(name.clone())
+        pfname.push(".plist")
+        let plist = app.platform.join(app.platform.host(), launchd_dir(home), pfname)
+        let a = Vec.new<str>()
+        a.push("launchctl".clone())
+        a.push("unload".clone())
+        a.push(plist)
+        out.push(std.text.join(a, " ".clone()))
+    } else {
+        out.push(std.text.join(schtasks_delete_args(name), " ".clone()))
+    }
+    out
+}
+
+pub fn plan_report(current: Config, candidate: Config, home: str, exe: str, from: str) -> PlanReport needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    let diff = Vec.new<DiffEntry>()
+    let commands = Vec.new<str>()
+    let files = Vec.new<str>()
+    let nexts = Vec.new<NextRun>()
+    for c in current.rules.clone() {
+        if find_rule(candidate.clone(), c.name.clone()) is .None {
+            let ch = Vec.new<str>()
+            diff.push(DiffEntry { name: c.name.clone(), action: "remove".clone(), changes: ch })
+        }
+    }
+    for r in candidate.rules.clone() {
+        match find_rule(current.clone(), r.name.clone()) {
+            .None => {
+                let ch = Vec.new<str>()
+                diff.push(DiffEntry { name: r.name.clone(), action: "add".clone(), changes: ch })
+            }
+            .Some(old) => {
+                let changes = rule_changes(old, r.clone())
+                if changes.len() > 0u64 {
+                    diff.push(DiffEntry { name: r.name.clone(), action: "change".clone(), changes })
+                } else {
+                    let ch = Vec.new<str>()
+                    diff.push(DiffEntry { name: r.name.clone(), action: "unchanged".clone(), changes: ch })
+                }
+            }
+        }
+        let (okc, cron, _) = cron_text(r.when.clone())
+        nexts.push(NextRun { name: r.name.clone(), when: r.when.clone(), cron: if okc { cron } else { "".clone() }, next_run: next_run_label(r.when.clone()) })
+        if r.enabled {
+            let cmd = exe.clone()
+            cmd.push(" schedule run ")
+            cmd.push(r.name.clone())
+            cmd.push(" --scheduled --no-color")
+            commands.push(cmd.clone())
+            let cronline = emit_cron_line(r.clone(), exe.clone(), log_path(home.clone()))
+            commands.push(cronline)
+            for f in unit_paths_for(r.clone(), home.clone()) { files.push(f.clone()) }
+            for c in preview_install_commands(r.clone(), exe.clone(), home.clone()) { commands.push(c.clone()) }
+        } else {
+            for c in preview_uninstall_commands(r.name.clone(), home.clone()) { commands.push(c.clone()) }
+        }
+    }
+    for c in current.rules.clone() {
+        if find_rule(candidate.clone(), c.name.clone()) is .None {
+            for x in preview_uninstall_commands(c.name.clone(), home.clone()) { commands.push(x.clone()) }
+        }
+    }
+    PlanReport {
+        command: "schedule.plan".clone()
+        config_path: config_path(home)
+        from: from.clone()
+        write: false
+        ok: true
+        diff
+        next_runs: nexts
+        commands
+        unit_files: files
+        errors: []
+    }
+}
+
+pub fn apply_candidate(candidate: Config, current: Config, home: str, exe: str, from: str, install: bool) -> ApplyReport needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
+    let path = config_path(home.clone())
+    let applied = Vec.new<str>()
+    for r in candidate.rules.clone() { applied.push(r.name.clone()) }
+    if !store_config(path.clone(), candidate.clone()) {
+        let errs = Vec.new<str>()
+        errs.push("cannot write config".clone())
+        return ApplyReport { command: "schedule.apply".clone(), config_path: path, write: false, ok: false, applied, installed: [], uninstalled: [], warnings: [], errors: errs }
+    }
+    let installed = Vec.new<str>()
+    let uninstalled = Vec.new<str>()
+    let warnings = Vec.new<str>()
+    if install {
+        for c in current.rules.clone() {
+            if find_rule(candidate.clone(), c.name.clone()) is .None {
+                let ur = uninstall_rule(c.name.clone(), home.clone())
+                uninstalled.push(c.name.clone())
+                for w in ur.warnings { warnings.push(w.clone()) }
+            }
+        }
+        for r in candidate.rules.clone() {
+            if r.enabled {
+                let ir = install_rule(r.clone(), exe.clone(), home.clone())
+                if ir.ok {
+                    installed.push(r.name.clone())
+                } else {
+                    warnings.push(ir.error.clone())
+                }
+                for w in ir.warnings { warnings.push(w.clone()) }
+            } else {
+                let ur = uninstall_rule(r.name.clone(), home.clone())
+                uninstalled.push(r.name.clone())
+                for w in ur.warnings { warnings.push(w.clone()) }
+            }
+        }
+    }
+    ApplyReport {
+        command: "schedule.apply".clone()
+        config_path: path
+        write: true
+        ok: true
+        applied
+        installed
+        uninstalled
+        warnings
+        errors: []
+    }
+}
+
+// --- CLI ----------------------------------------------------------------
+
+pub struct Opts {
+    pub json: bool,
+    pub help: bool,
+    pub when: str,
+    pub categories: Vec<str>,
+    pub exclude: Vec<str>,
+    pub has_categories: bool,
+    pub has_exclude: bool,
+    pub dry_flag: i8,
+    pub max_bytes: u64,
+    pub max_bytes_set: bool,
+    pub min_age_days: u64,
+    pub min_age_set: bool,
+    pub notify: str,
+    pub notify_set: bool,
+    pub allow_flag: i8,
+    pub enabled_flag: i8,
+    pub purge: bool,
+    pub yes: bool,
+    pub from_file: str,
+    pub cron: bool,
+    pub scheduled: bool,
+    pub no_install: bool,
+    pub limit: u64,
+    pub positionals: Vec<str>,
+    pub error: str,
+}
+
+fn empty_opts() -> Opts {
+    Opts {
+        json: false
+        help: false
+        when: "".clone()
+        categories: []
+        exclude: []
+        has_categories: false
+        has_exclude: false
+        dry_flag: -1i8
+        max_bytes: 0u64
+        max_bytes_set: false
+        min_age_days: 0u64
+        min_age_set: false
+        notify: "".clone()
+        notify_set: false
+        allow_flag: -1i8
+        enabled_flag: -1i8
+        purge: false
+        yes: false
+        from_file: "".clone()
+        cron: false
+        scheduled: false
+        no_install: false
+        limit: 0u64
+        positionals: []
+        error: "".clone()
+    }
+}
+
+fn append_csv(mut dst: Vec<str>, raw: str) {
+    for part in raw.split(",") {
+        let p = part.trim()
+        if !p.is_empty() { dst.push(p.clone()) }
+    }
+}
+
+pub fn parse_opts(args: Vec<str>) -> Opts {
+    let o = empty_opts()
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--json" {
+            o.json = true
+        } else if a == "--help" || a == "-h" {
+            o.help = true
+        } else if a == "--purge" {
+            o.purge = true
+        } else if a == "--yes" || a == "-y" {
+            o.yes = true
+        } else if a == "--cron" {
+            o.cron = true
+        } else if a == "--scheduled" {
+            o.scheduled = true
+        } else if a == "--no-install" {
+            o.no_install = true
+        } else if a == "--dry-run" {
+            o.dry_flag = 1i8
+        } else if a == "--live" {
+            o.dry_flag = 0i8
+        } else if a == "--allow-system" {
+            o.allow_flag = 1i8
+        } else if a == "--no-allow-system" {
+            o.allow_flag = 0i8
+        } else if a == "--enabled" {
+            o.enabled_flag = 1i8
+        } else if a == "--disabled" {
+            o.enabled_flag = 0i8
+        } else if a == "--when" || a == "--categories" || a == "--exclude" || a == "--max-bytes" || a == "--min-age-days" || a == "--notify" || a == "--from" || a == "--limit" {
+            if i + 1u64 >= args.len() {
+                o.error = "missing value for ".clone()
+                o.error.push(a.clone())
+                return o
+            }
+            let v = args[i + 1u64].clone()
+            if a == "--when" {
+                o.when = v
+            } else if a == "--categories" {
+                o.has_categories = true
+                append_csv(mut o.categories, v)
+            } else if a == "--exclude" {
+                o.has_exclude = true
+                append_csv(mut o.exclude, v)
+            } else if a == "--max-bytes" {
+                let n = try { std.num.parse_u64(v.trim())? } catch { _ => 0u64 }
+                if n == 0u64 && v.trim() != "0" {
+                    o.error = "invalid --max-bytes: ".clone()
+                    o.error.push(v)
+                    return o
+                }
+                o.max_bytes = n
+                o.max_bytes_set = true
+            } else if a == "--min-age-days" {
+                let n = try { std.num.parse_u64(v.trim())? } catch { _ => 0u64 }
+                if n == 0u64 && v.trim() != "0" {
+                    o.error = "invalid --min-age-days: ".clone()
+                    o.error.push(v)
+                    return o
+                }
+                o.min_age_days = n
+                o.min_age_set = true
+            } else if a == "--notify" {
+                if v != "none" && v != "error" && v != "summary" {
+                    o.error = "--notify must be none|error|summary".clone()
+                    return o
+                }
+                o.notify = v
+                o.notify_set = true
+            } else if a == "--from" {
+                o.from_file = v
+            } else if a == "--limit" {
+                let n = try { std.num.parse_u64(v.trim())? } catch { _ => 0u64 }
+                o.limit = n
+            }
+            i += 1u64
+        } else if a.starts_with("--") {
+            o.error = "unknown option: ".clone()
+            o.error.push(a)
+            return o
+        } else {
+            o.positionals.push(a)
+        }
+        i += 1u64
+    }
+    o
+}
+
+fn cli_fail(cmd: str, msg: str, json: bool, code: u8) -> u8 needs { std.sys.Stdio } {
+    if json {
+        let r = app.commands.ErrorReport { command: cmd.clone(), error: msg.clone() }
+        let s = std.json.encode(r)
+        s.push("\n")
+        app.compat.out_text(s)
+    } else {
+        let l = "dialysis schedule: ".clone()
+        l.push(msg.clone())
+        l.push("\n")
+        std.sys.Stdio.eprintln(l)
+    }
+    code
+}
+
+fn print_json<T: std.Json>(v: T) needs { std.sys.Stdio } {
+    let s = std.json.encode(v)
+    s.push("\n")
+    app.compat.out_text(s)
+}
+
+fn print_views(views: Vec<RuleView>) needs { std.sys.Stdio } {
+    if views.len() == 0u64 {
+        app.compat.out_text("No scheduled cleanup rules. Add one with `dialysis schedule add <name> --when \"daily 03:30\"`.\n")
+        return
+    }
+    for v in views {
+        let line = "".clone()
+        if v.enabled { line.push("✓ ") } else { line.push("- ") }
+        line.push(v.name.clone())
+        line.push("  ")
+        line.push(v.when.clone())
+        line.push("  ")
+        if v.dry_run { line.push("[dry-run] ") } else { line.push("[live] ") }
+        line.push("next: ")
+        if v.next_run.is_empty() { line.push("invalid") } else { line.push(v.next_run.clone()) }
+        if !v.last_status.is_empty() {
+            line.push("  last: ")
+            line.push(v.last_status.clone())
+            line.push(" ")
+            line.push(app.commands.format_bytes(v.last_freed_bytes))
+        }
+        line.push("\n")
+        app.compat.out_text(line)
+        let cats = "    categories: ".clone()
+        if v.categories.len() == 0u64 { cats.push("tier-a") } else { cats.push(std.text.join(v.categories.clone(), ",".clone())) }
+        cats.push("  max_bytes: ")
+        std.text.push_u64(mut cats, v.max_bytes)
+        if v.min_age_days > 0u64 {
+            cats.push("  min_age_days: ")
+            std.text.push_u64(mut cats, v.min_age_days)
+        }
+        cats.push("  notify: ")
+        cats.push(v.notify.clone())
+        if v.allow_system { cats.push("  allow_system") }
+        cats.push("\n")
+        app.compat.out_text(cats)
+    }
+}
+
+fn read_candidate(o: Opts, current: Config, home: str) -> (bool, Config, Vec<str>) needs { std.sys.Fs, std.sys.Env } {
+    let errors = Vec.new<str>()
+    if o.from_file.is_empty() { return (true, current.clone(), errors) }
+    let text = try { std.sys.Fs.read_text(o.from_file.clone())? } catch { std.sys.IoError { .. } => {
+        let m = "cannot read ".clone()
+        m.push(o.from_file.clone())
+        errors.push(m)
+        return (false, Config { rules: [] }, errors)
+    }, std.Malformed { .. } => {
+        errors.push("proposal file is not valid UTF-8".clone())
+        return (false, Config { rules: [] }, errors)
+    } }
+    let loaded = parse_config_text(text, o.from_file.clone())
+    if !loaded.ok { return (false, Config { rules: [] }, loaded.errors) }
+    (true, loaded.config, errors)
+}
+
+fn prompt_confirm(question: str) -> bool needs { std.sys.Stdio } {
+    let res = try { std.sys.Stdio.write_out(std.bytes.of_str(question))? } catch { std.sys.IoError { .. } => return false }
+    let _ = res
+    let buf = std.bytes.Bytes.new()
+    let n = try { std.sys.Stdio.read_in(mut buf)? } catch { std.sys.IoError { .. } => return false }
+    if n == 0u64 { return false }
+    let text = try { buf.to_str()? } catch { std.Malformed { .. } => return false }
+    let t = text.trim()
+    t == "y" || t == "Y" || t == "yes"
+}
+
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    let o = parse_opts(args)
+    if o.help {
+        app.compat.out_text(SCHEDULE_HELP.clone())
+        return 0u8
+    }
+    if !o.error.is_empty() {
+        return cli_fail("schedule".clone(), o.error.clone(), o.json, 2u8)
+    }
+    if o.positionals.len() == 0u64 {
+        app.compat.out_text(SCHEDULE_HELP.clone())
+        return 0u8
+    }
+    let sub = o.positionals[0].clone()
+    let name = if o.positionals.len() > 1u64 { o.positionals[1].clone() } else { "".clone() }
+    let home = app.safety.user_home()
+    if home.is_empty() { return cli_fail("schedule".clone(), "HOME is not set".clone(), o.json, 1u8) }
+    if sub == "list" {
+        let loaded = load_config(home.clone())
+        if !loaded.ok { return cli_fail("schedule.list".clone(), join_errors(loaded.errors), o.json, 2u8) }
+        let views = rule_views(loaded.config.clone(), home.clone())
+        if o.json {
+            print_json(ListReport { command: "schedule.list".clone(), config_path: loaded.path.clone(), count: views.len(), rules: views })
+        } else {
+            print_views(views)
+        }
+        return 0u8
+    }
+    if sub == "status" {
+        let loaded = load_config(home.clone())
+        if !loaded.ok { return cli_fail("schedule.status".clone(), join_errors(loaded.errors), o.json, 2u8) }
+        let views = rule_views(loaded.config.clone(), home.clone())
+        let files = Vec.new<str>()
+        for r in loaded.config.rules.clone() {
+            for f in unit_paths_for(r.clone(), home.clone()) {
+                let ex = try { std.sys.Fs.exists(f.clone())? } catch { std.sys.IoError { .. } => false }
+                if ex { files.push(f.clone()) }
+            }
+        }
+        if o.json {
+            print_json(StatusReport {
+                command: "schedule.status".clone()
+                os: app.platform.name(app.platform.host())
+                backend: backend_name()
+                config_path: loaded.path.clone()
+                log_path: log_path(home.clone())
+                count: views.len()
+                rules: views
+                installed: files
+            })
+        } else {
+            let head = "Dialysis schedule · ".clone()
+            head.push(backend_name())
+            head.push(" · ")
+            head.push(loaded.path.clone())
+            head.push("\n")
+            app.compat.out_text(head)
+            print_views(views)
+            if files.len() > 0u64 {
+                let l = "Installed entries:\n".clone()
+                app.compat.out_text(l)
+                for f in files {
+                    let ll = "  ".clone()
+                    ll.push(f.clone())
+                    ll.push("\n")
+                    app.compat.out_text(ll)
+                }
+            }
+        }
+        return 0u8
+    }
+    if sub == "logs" {
+        let entries = read_logs(home.clone())
+        let kept = Vec.new<ScheduleLogEntry>()
+        let start: u64 = if o.limit > 0u64 && o.limit < entries.len() { entries.len() - o.limit } else { 0u64 }
+        let idx: u64 = 0
+        for e in entries.clone() {
+            if idx >= start { kept.push(e.clone()) }
+            idx += 1u64
+        }
+        if o.json {
+            print_json(LogsReport { command: "schedule.logs".clone(), log_path: log_path(home.clone()), count: kept.len(), entries: kept })
+        } else {
+            if kept.len() == 0u64 { app.compat.out_text("No schedule runs logged yet.\n") }
+            for e in kept {
+                let l = e.ts.clone()
+                l.push("  ")
+                l.push(e.rule.clone())
+                l.push("  ")
+                l.push(e.status.clone())
+                if e.dry_run { l.push(" (dry-run)") }
+                l.push("  freed ")
+                l.push(app.commands.format_bytes(e.freed_bytes))
+                l.push("  run ")
+                l.push(e.schedule_run_id.clone())
+                l.push("\n")
+                app.compat.out_text(l)
+            }
+        }
+        return 0u8
+    }
+    if sub == "emit" {
+        let loaded = load_config(home.clone())
+        if !loaded.ok { return cli_fail("schedule.emit".clone(), join_errors(loaded.errors), o.json, 2u8) }
+        let exe = exe_path()
+        let lp = log_path(home.clone())
+        let entries = Vec.new<EmitEntry>()
+        for r in loaded.config.rules.clone() {
+            if !name.is_empty() && r.name != name { continue }
+            if !r.enabled && name.is_empty() { continue }
+            let (okc, cron, _) = cron_text(r.when.clone())
+            let e = EmitEntry {
+                name: r.name.clone()
+                backend: backend_name()
+                cron: if okc { cron } else { "".clone() }
+                command: emit_cron_line(r.clone(), exe.clone(), lp.clone())
+                cron_line: emit_cron_line(r.clone(), exe.clone(), lp.clone())
+                unit_files: unit_paths_for(r.clone(), home.clone())
+            }
+            entries.push(e)
+        }
+        if o.json {
+            print_json(EmitReport { command: "schedule.emit".clone(), backend: backend_name(), count: entries.len(), entries })
+        } else if o.cron {
+            for e in entries {
+                let c = "# dialysis schedule ".clone()
+                c.push(e.name.clone())
+                c.push("\n")
+                c.push(e.cron_line.clone())
+                c.push("\n")
+                app.compat.out_text(c)
+            }
+        } else {
+            for e in entries {
+                let c = "# ".clone()
+                c.push(e.name.clone())
+                c.push("\n")
+                c.push(e.cron_line.clone())
+                c.push("\n")
+                app.compat.out_text(c)
+                for f in e.unit_files {
+                    let fl = "# unit: ".clone()
+                    fl.push(f.clone())
+                    fl.push("\n")
+                    app.compat.out_text(fl)
+                }
+            }
+        }
+        return 0u8
+    }
+    if sub == "plan" {
+        let current_loaded = load_config(home.clone())
+        if !current_loaded.ok { return cli_fail("schedule.plan".clone(), join_errors(current_loaded.errors), o.json, 2u8) }
+        let (okc, candidate, errs) = read_candidate(o.clone(), current_loaded.config.clone(), home.clone())
+        if !okc {
+            let r = PlanReport { command: "schedule.plan".clone(), config_path: config_path(home.clone()), from: o.from_file.clone(), write: false, ok: false, diff: [], next_runs: [], commands: [], unit_files: [], errors: errs.clone() }
+            if o.json { print_json(r) } else { app.compat.out_text("plan invalid:\n".clone()) }
+            return cli_fail("schedule.plan".clone(), join_errors(errs), o.json, 2u8)
+        }
+        let r = plan_report(current_loaded.config.clone(), candidate, home.clone(), exe_path(), o.from_file.clone())
+        if o.json { print_json(r.clone()) } else { print_plan_text(r) }
+        return 0u8
+    }
+    if sub == "apply" {
+        let current_loaded = load_config(home.clone())
+        if !current_loaded.ok { return cli_fail("schedule.apply".clone(), join_errors(current_loaded.errors), o.json, 2u8) }
+        let (okc, candidate, errs) = read_candidate(o.clone(), current_loaded.config.clone(), home.clone())
+        if !okc { return cli_fail("schedule.apply".clone(), join_errors(errs), o.json, 2u8) }
+        let plan = plan_report(current_loaded.config.clone(), candidate.clone(), home.clone(), exe_path(), o.from_file.clone())
+        if !o.yes {
+            if o.json || !std.sys.Stdio.is_tty(0) {
+                return cli_fail("schedule.apply".clone(), "refusing to apply without --yes".clone(), o.json, 3u8)
+            }
+            print_plan_text(plan.clone())
+            if !prompt_confirm("Apply this schedule? [y/N] ".clone()) {
+                app.compat.out_text("Aborted.\n".clone())
+                return 0u8
+            }
+        }
+        let r = apply_candidate(candidate, current_loaded.config.clone(), home.clone(), exe_path(), o.from_file.clone(), !o.no_install)
+        if o.json { print_json(r.clone()) } else { print_apply_text(r.clone()) }
+        if !r.ok { return 1u8 }
+        return 0u8
+    }
+    if sub == "add" {
+        if name.is_empty() { return cli_fail("schedule.add".clone(), "missing rule name".clone(), o.json, 2u8) }
+        if !valid_name_for_file(name.clone()) { return cli_fail("schedule.add".clone(), "invalid rule name (use letters, digits, . _ -)".clone(), o.json, 2u8) }
+        let loaded = load_config(home.clone())
+        if !loaded.ok { return cli_fail("schedule.add".clone(), join_errors(loaded.errors), o.json, 2u8) }
+        if find_rule(loaded.config.clone(), name.clone()) is .Some(_) {
+            return cli_fail("schedule.add".clone(), cat("rule already exists: ".clone(), name.clone()), o.json, 2u8)
+        }
+        if o.when.is_empty() { return cli_fail("schedule.add".clone(), "missing --when".clone(), o.json, 2u8) }
+        let rule = empty_rule()
+        rule.name = name.clone()
+        rule.when = o.when.clone()
+        if o.has_categories { rule.categories = o.categories.clone() } else { rule.categories.push("tier-a".clone()) }
+        if o.has_exclude { rule.exclude = o.exclude.clone() }
+        if o.dry_flag == 0i8 {
+            if !o.yes { return cli_fail("schedule.add".clone(), "creating a live rule requires --yes (or omit --live for dry-run first)".clone(), o.json, 3u8) }
+            rule.dry_run = false
+        } else {
+            rule.dry_run = true
+        }
+        if o.max_bytes_set { rule.max_bytes = o.max_bytes }
+        if o.min_age_set { rule.min_age_days = o.min_age_days }
+        if o.notify_set { rule.notify = o.notify.clone() }
+        if o.allow_flag == 1i8 { rule.allow_system = true }
+        if o.enabled_flag == 0i8 { rule.enabled = false }
+        let cp = parse_cron(rule.when.clone())
+        if !cp.ok { return cli_fail("schedule.add".clone(), cp.error.clone(), o.json, 2u8) }
+        let res = resolve_categories(rule.clone())
+        if !res.ok { return cli_fail("schedule.add".clone(), res.error.clone(), o.json, 2u8) }
+        let next_cfg = Config { rules: loaded.config.rules.clone() }
+        next_cfg.rules.push(rule.clone())
+        if !store_config(loaded.path.clone(), next_cfg.clone()) {
+            return cli_fail("schedule.add".clone(), "cannot write config".clone(), o.json, 1u8)
+        }
+        let installed = Vec.new<str>()
+        let warnings = Vec.new<str>()
+        if rule.enabled && !o.no_install {
+            let ir = install_rule(rule.clone(), exe_path(), home.clone())
+            for f in ir.files { installed.push(f.clone()) }
+            for w in ir.warnings { warnings.push(w.clone()) }
+            if !ir.ok { warnings.push(ir.error.clone()) }
+        }
+        let view = build_rule_view(rule.clone(), read_logs(home.clone()))
+        if o.json {
+            print_json(AddReport { command: "schedule.add".clone(), config_path: loaded.path.clone(), rule: view, installed, warnings })
+        } else {
+            let l = "Added schedule rule ".clone()
+            l.push(name.clone())
+            l.push(" (")
+            if rule.dry_run { l.push("dry-run") } else { l.push("live") }
+            l.push("). Next run: ")
+            l.push(view.next_run.clone())
+            l.push("\n")
+            app.compat.out_text(l)
+            for w in warnings {
+                let wl = "  ! ".clone()
+                wl.push(w.clone())
+                wl.push("\n")
+                app.compat.out_text(wl)
+            }
+        }
+        return 0u8
+    }
+    if sub == "edit" {
+        if name.is_empty() { return cli_fail("schedule.edit".clone(), "missing rule name".clone(), o.json, 2u8) }
+        let loaded = load_config(home.clone())
+        if !loaded.ok { return cli_fail("schedule.edit".clone(), join_errors(loaded.errors), o.json, 2u8) }
+        if find_rule(loaded.config.clone(), name.clone()) is .None { return cli_fail("schedule.edit".clone(), cat("unknown rule: ".clone(), name.clone()), o.json, 2u8) }
+        let next_cfg = Config { rules: loaded.config.rules.clone() }
+        let updated = empty_rule()
+        let idx: u64 = 0
+        let pos: u64 = 0
+        let found = false
+        for r in loaded.config.rules.clone() {
+            if r.name == name {
+                pos = idx
+                found = true
+            }
+            idx += 1u64
+        }
+        let _ = found
+        let old = loaded.config.rules[pos].clone()
+        updated = old.clone()
+        if !o.when.is_empty() { updated.when = o.when.clone() }
+        if o.has_categories { updated.categories = o.categories.clone() }
+        if o.has_exclude { updated.exclude = o.exclude.clone() }
+        if o.dry_flag == 0i8 { updated.dry_run = false }
+        if o.dry_flag == 1i8 { updated.dry_run = true }
+        if o.max_bytes_set { updated.max_bytes = o.max_bytes }
+        if o.min_age_set { updated.min_age_days = o.min_age_days }
+        if o.notify_set { updated.notify = o.notify.clone() }
+        if o.allow_flag == 1i8 { updated.allow_system = true }
+        if o.allow_flag == 0i8 { updated.allow_system = false }
+        if o.enabled_flag == 1i8 { updated.enabled = true }
+        if o.enabled_flag == 0i8 { updated.enabled = false }
+        let cp = parse_cron(updated.when.clone())
+        if !cp.ok { return cli_fail("schedule.edit".clone(), cp.error.clone(), o.json, 2u8) }
+        let res = resolve_categories(updated.clone())
+        if !res.ok { return cli_fail("schedule.edit".clone(), res.error.clone(), o.json, 2u8) }
+        next_cfg.rules[pos] = updated.clone()
+        if !store_config(loaded.path.clone(), next_cfg.clone()) {
+            return cli_fail("schedule.edit".clone(), "cannot write config".clone(), o.json, 1u8)
+        }
+        let warnings = Vec.new<str>()
+        let installed = Vec.new<str>()
+        if !o.no_install {
+            if updated.enabled {
+                let ir = install_rule(updated.clone(), exe_path(), home.clone())
+                for f in ir.files { installed.push(f.clone()) }
+                for w in ir.warnings { warnings.push(w.clone()) }
+            } else {
+                let ur = uninstall_rule(name.clone(), home.clone())
+                for w in ur.warnings { warnings.push(w.clone()) }
+            }
+        }
+        let view = build_rule_view(updated.clone(), read_logs(home.clone()))
+        if o.json {
+            print_json(AddReport { command: "schedule.edit".clone(), config_path: loaded.path.clone(), rule: view, installed, warnings })
+        } else {
+            let l = "Updated schedule rule ".clone()
+            l.push(name.clone())
+            l.push(".\n")
+            app.compat.out_text(l)
+        }
+        return 0u8
+    }
+    if sub == "enable" || sub == "disable" {
+        if name.is_empty() { return cli_fail(cat("schedule.".clone(), sub.clone()), "missing rule name".clone(), o.json, 2u8) }
+        let loaded = load_config(home.clone())
+        if !loaded.ok { return cli_fail(cat("schedule.".clone(), sub.clone()), join_errors(loaded.errors), o.json, 2u8) }
+        if find_rule(loaded.config.clone(), name.clone()) is .None { return cli_fail(cat("schedule.".clone(), sub.clone()), cat("unknown rule: ".clone(), name.clone()), o.json, 2u8) }
+        let next_cfg = Config { rules: loaded.config.rules.clone() }
+        let pos = rule_index(loaded.config.rules.clone(), name.clone())
+        let on = sub == "enable"
+        next_cfg.rules[pos].enabled = on
+        if !store_config(loaded.path.clone(), next_cfg.clone()) { return cli_fail("schedule.enable".clone(), "cannot write config".clone(), o.json, 1u8) }
+        let warnings = Vec.new<str>()
+        let files = Vec.new<str>()
+        if !o.no_install {
+            if on {
+                let ir = install_rule(next_cfg.rules[pos].clone(), exe_path(), home.clone())
+                for f in ir.files { files.push(f.clone()) }
+                for w in ir.warnings { warnings.push(w.clone()) }
+            } else {
+                let ur = uninstall_rule(name.clone(), home.clone())
+                for w in ur.warnings { warnings.push(w.clone()) }
+            }
+        }
+        let view = build_rule_view(next_cfg.rules[pos].clone(), read_logs(home.clone()))
+        if o.json {
+            print_json(AddReport { command: cat("schedule.".clone(), sub.clone()), config_path: loaded.path.clone(), rule: view, installed: files, warnings })
+        } else {
+            let l = "Schedule rule ".clone()
+            l.push(name.clone())
+            l.push(" ")
+            if on { l.push("enabled.\n") } else { l.push("disabled.\n") }
+            app.compat.out_text(l)
+        }
+        return 0u8
+    }
+    if sub == "remove" {
+        if name.is_empty() { return cli_fail("schedule.remove".clone(), "missing rule name".clone(), o.json, 2u8) }
+        let loaded = load_config(home.clone())
+        if !loaded.ok { return cli_fail("schedule.remove".clone(), join_errors(loaded.errors), o.json, 2u8) }
+        if find_rule(loaded.config.clone(), name.clone()) is .None { return cli_fail("schedule.remove".clone(), cat("unknown rule: ".clone(), name.clone()), o.json, 2u8) }
+        let next_cfg = Config { rules: loaded.config.rules.clone() }
+        let pos = rule_index(next_cfg.rules.clone(), name.clone())
+        next_cfg.rules = drop_rule(next_cfg.rules.clone(), pos)
+        if !store_config(loaded.path.clone(), next_cfg.clone()) { return cli_fail("schedule.remove".clone(), "cannot write config".clone(), o.json, 1u8) }
+        let ur = uninstall_rule(name.clone(), home.clone())
+        let warnings = ur.warnings.clone()
+        let removed_logs: u64 = 0
+        if o.purge { removed_logs = prune_logs(home.clone(), name.clone()) }
+        if o.json {
+            print_json(RemoveReport { command: "schedule.remove".clone(), config_path: loaded.path.clone(), removed: name.clone(), purge: o.purge, removed_logs, files: ur.files.clone(), warnings })
+        } else {
+            let l = "Removed schedule rule ".clone()
+            l.push(name.clone())
+            l.push("\n")
+            app.compat.out_text(l)
+        }
+        return 0u8
+    }
+    if sub == "install" {
+        let loaded = load_config(home.clone())
+        if !loaded.ok { return cli_fail("schedule.install".clone(), join_errors(loaded.errors), o.json, 2u8) }
+        let files = Vec.new<str>()
+        let warnings = Vec.new<str>()
+        let commands = Vec.new<str>()
+        let any = false
+        for r in loaded.config.rules.clone() {
+            if !name.is_empty() && r.name != name { continue }
+            if !r.enabled { continue }
+            any = true
+            let ir = install_rule(r.clone(), exe_path(), home.clone())
+            for f in ir.files { files.push(f.clone()) }
+            for c in ir.commands { commands.push(c.clone()) }
+            for w in ir.warnings { warnings.push(w.clone()) }
+            if !ir.ok { warnings.push(ir.error.clone()) }
+        }
+        if !name.is_empty() && !any { return cli_fail("schedule.install".clone(), cat("unknown or disabled rule: ".clone(), name.clone()), o.json, 2u8) }
+        if o.json {
+            print_json(InstallReport { command: "schedule.install".clone(), backend: backend_name(), files, commands, warnings })
+        } else {
+            let l = "Installed scheduler entries (".clone()
+            l.push(backend_name())
+            l.push("): ")
+            std.text.push_u64(mut l, files.len())
+            l.push(" files\n")
+            app.compat.out_text(l)
+            for w in warnings {
+                let wl = "  ! ".clone()
+                wl.push(w.clone())
+                wl.push("\n")
+                app.compat.out_text(wl)
+            }
+        }
+        return 0u8
+    }
+    if sub == "uninstall" {
+        let loaded = load_config(home.clone())
+        if !loaded.ok { return cli_fail("schedule.uninstall".clone(), join_errors(loaded.errors), o.json, 2u8) }
+        let files = Vec.new<str>()
+        let commands = Vec.new<str>()
+        let warnings = Vec.new<str>()
+        let names = Vec.new<str>()
+        for r in loaded.config.rules.clone() {
+            if !name.is_empty() && r.name != name { continue }
+            names.push(r.name.clone())
+        }
+        if !name.is_empty() && names.len() == 0u64 { return cli_fail("schedule.uninstall".clone(), cat("unknown rule: ".clone(), name.clone()), o.json, 2u8) }
+        for n in names.clone() {
+            let ur = uninstall_rule(n.clone(), home.clone())
+            for f in ur.files { files.push(f.clone()) }
+            for c in ur.commands { commands.push(c.clone()) }
+            for w in ur.warnings { warnings.push(w.clone()) }
+        }
+        let removed_rules: u64 = 0
+        let removed_logs: u64 = 0
+        if o.purge {
+            let next_cfg = Config { rules: loaded.config.rules.clone() }
+            let kept = Vec.new<Rule>()
+            for r in loaded.config.rules.clone() {
+                let drop = name.is_empty() || r.name == name
+                if drop {
+                    removed_rules += 1u64
+                    removed_logs += prune_logs(home.clone(), r.name.clone())
+                } else {
+                    kept.push(r.clone())
+                }
+            }
+            let final_cfg = Config { rules: kept }
+            let _ = store_config(loaded.path.clone(), final_cfg.clone())
+            let _ = next_cfg
+        }
+        if o.json {
+            print_json(UninstallReport { command: "schedule.uninstall".clone(), backend: backend_name(), rules: names, files, commands, warnings, purge: o.purge, removed_rules, removed_logs })
+        } else {
+            let l = "Uninstalled scheduler entries; config ".clone()
+            if o.purge { l.push("purged.\n") } else { l.push("left intact.\n") }
+            app.compat.out_text(l)
+        }
+        return 0u8
+    }
+    if sub == "run-now" || sub == "run" {
+        if name.is_empty() { return cli_fail("schedule.run".clone(), "missing rule name".clone(), o.json, 2u8) }
+        let loaded = load_config(home.clone())
+        if !loaded.ok { return cli_fail("schedule.run".clone(), join_errors(loaded.errors), o.json, 2u8) }
+        let found = find_rule(loaded.config.clone(), name.clone())
+        if found is .None { return cli_fail("schedule.run".clone(), cat("unknown rule: ".clone(), name.clone()), o.json, 2u8) }
+        let rule = match found { .Some(r) => r, .None => empty_rule() }
+        let dry = if o.dry_flag == 0i8 {
+            false
+        } else if o.dry_flag == 1i8 {
+            true
+        } else if o.scheduled {
+            rule.dry_run
+        } else {
+            true
+        }
+        let state_dir = app.safety.user_state_dir(home.clone())
+        let report = execute_rule(rule.clone(), dry, home.clone(), state_dir)
+        if o.json { print_json(report.clone()) } else { print_run_text(report.clone()) }
+        return report.exit_code.to_u8()
+    }
+    cli_fail("schedule".clone(), cat("unknown subcommand: ".clone(), sub.clone()), o.json, 2u8)
+}
+
+fn cat(a: str, b: str) -> str {
+    let out = a.clone()
+    out.push(b.clone())
+    out
+}
+
+fn join_errors(errors: Vec<str>) -> str {
+    let msg = "".clone()
+    let first = true
+    for e in errors {
+        if !first { msg.push("; ") }
+        msg.push(e.clone())
+        first = false
+    }
+    msg
+}
+
+fn drop_rule(rules: Vec<Rule>, pos: u64) -> Vec<Rule> {
+    let out = Vec.new<Rule>()
+    let i: u64 = 0
+    for r in rules {
+        if i != pos { out.push(r.clone()) }
+        i += 1u64
+    }
+    out
+}
+
+fn rule_index(rules: Vec<Rule>, name: str) -> u64 {
+    let i: u64 = 0
+    for r in rules {
+        if r.name == name { return i }
+        i += 1u64
+    }
+    0u64
+}
+
+fn prune_logs(home: str, name: str) -> u64 needs { std.sys.Fs, std.sys.Env } {
+    let all = read_logs(home.clone())
+    let kept = Vec.new<ScheduleLogEntry>()
+    let removed: u64 = 0
+    for e in all {
+        if e.rule == name { removed += 1u64 } else { kept.push(e.clone()) }
+    }
+    if removed == 0u64 { return 0u64 }
+    let path = log_path(home.clone())
+    let content = "".clone()
+    for e in kept {
+        content.push(std.json.encode(e))
+        content.push("\n")
+    }
+    let res = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(content))? } catch { std.sys.IoError { .. } => return 0u64 }
+    let _ = res
+    removed
+}
+
+@derive(std.Json)
+pub struct StatusReport {
+    pub command: str,
+    pub os: str,
+    pub backend: str,
+    pub config_path: str,
+    pub log_path: str,
+    pub count: u64,
+    pub rules: Vec<RuleView>,
+    pub installed: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct AddReport {
+    pub command: str,
+    pub config_path: str,
+    pub rule: RuleView,
+    pub installed: Vec<str>,
+    pub warnings: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct RemoveReport {
+    pub command: str,
+    pub config_path: str,
+    pub removed: str,
+    pub purge: bool,
+    pub removed_logs: u64,
+    pub files: Vec<str>,
+    pub warnings: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct InstallReport {
+    pub command: str,
+    pub backend: str,
+    pub files: Vec<str>,
+    pub commands: Vec<str>,
+    pub warnings: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct UninstallReport {
+    pub command: str,
+    pub backend: str,
+    pub rules: Vec<str>,
+    pub files: Vec<str>,
+    pub commands: Vec<str>,
+    pub warnings: Vec<str>,
+    pub purge: bool,
+    pub removed_rules: u64,
+    pub removed_logs: u64,
+}
+
+@derive(std.Json)
+pub struct EmitEntry {
+    pub name: str,
+    pub backend: str,
+    pub cron: str,
+    pub command: str,
+    pub cron_line: str,
+    pub unit_files: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct EmitReport {
+    pub command: str,
+    pub backend: str,
+    pub count: u64,
+    pub entries: Vec<EmitEntry>,
+}
+
+fn print_plan_text(r: PlanReport) needs { std.sys.Stdio } {
+    let head = "Dialysis schedule plan · no files written\n".clone()
+    app.compat.out_text(head)
+    for d in r.diff {
+        let l = "  ".clone()
+        if d.action == "add" { l.push("+ ") } else if d.action == "remove" { l.push("- ") } else if d.action == "change" { l.push("~ ") } else { l.push("= ") }
+        l.push(d.name.clone())
+        l.push("  ")
+        l.push(d.action.clone())
+        if d.changes.len() > 0u64 {
+            l.push(" (")
+            l.push(std.text.join(d.changes.clone(), ",".clone()))
+            l.push(")")
+        }
+        l.push("\n")
+        app.compat.out_text(l)
+    }
+    for n in r.next_runs {
+        let l = "  next ".clone()
+        l.push(n.name.clone())
+        l.push(": ")
+        l.push(n.next_run.clone())
+        l.push("  [")
+        l.push(n.cron.clone())
+        l.push("]\n")
+        app.compat.out_text(l)
+    }
+}
+
+fn print_apply_text(r: ApplyReport) needs { std.sys.Stdio } {
+    let l = "Applied schedule config (".clone()
+    l.push(r.config_path.clone())
+    l.push("): ")
+    std.text.push_u64(mut l, r.applied.len())
+    l.push(" rules, ")
+    std.text.push_u64(mut l, r.installed.len())
+    l.push(" installed, ")
+    std.text.push_u64(mut l, r.uninstalled.len())
+    l.push(" uninstalled\n")
+    app.compat.out_text(l)
+    for w in r.warnings {
+        let wl = "  ! ".clone()
+        wl.push(w.clone())
+        wl.push("\n")
+        app.compat.out_text(wl)
+    }
+}
+
+// --- TUI helpers --------------------------------------------------------
+
+pub struct AutoRow {
+    pub name: str,
+    pub when: str,
+    pub enabled: bool,
+    pub dry_run: bool,
+    pub next_run: str,
+    pub last_status: str,
+    pub last_freed: u64,
+}
+
+pub fn automation_rows(home: str) -> Vec<AutoRow> needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let out = Vec.new<AutoRow>()
+    let loaded = load_config(home.clone())
+    if !loaded.ok { return out }
+    let views = rule_views(loaded.config, home)
+    for v in views {
+        out.push(AutoRow { name: v.name.clone(), when: v.when.clone(), enabled: v.enabled, dry_run: v.dry_run, next_run: v.next_run.clone(), last_status: v.last_status.clone(), last_freed: v.last_freed_bytes })
+    }
+    out
+}
+
+pub fn toggle_enabled_quiet(home: str, name: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let loaded = load_config(home.clone())
+    if !loaded.ok { return false }
+    if find_rule(loaded.config.clone(), name.clone()) is .None { return false }
+    let pos = rule_index(loaded.config.rules.clone(), name.clone())
+    let next_cfg = Config { rules: loaded.config.rules.clone() }
+    next_cfg.rules[pos].enabled = !next_cfg.rules[pos].enabled
+    store_config(loaded.path.clone(), next_cfg.clone())
+}
+
+pub fn run_dry_quiet(home: str, name: str) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    let loaded = load_config(home.clone())
+    if !loaded.ok { return false }
+    match find_rule(loaded.config, name) {
+        .Some(r) => {
+            let state_dir = app.safety.user_state_dir(home.clone())
+            let report = execute_rule(r, true, home, state_dir)
+            report.exit_code == 0u64
+        }
+        .None => false,
+    }
+}
+
+pub fn run_agent_doc() -> u8 needs { std.sys.Stdio } {
+    app.compat.out_text(AGENT_DOC.clone())
+    0u8
+}
