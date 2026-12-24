@@ -51,6 +51,18 @@ jobs:
           sh /tmp/blood-install.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
+      - name: Install Clang 18 (Ubuntu 22.04)
+        if: matrix.runner == 'ubuntu-22.04' || matrix.runner == 'ubuntu-22.04-arm'
+        shell: bash
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+          echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] https://apt.llvm.org/${UBUNTU_CODENAME}/ llvm-toolchain-${UBUNTU_CODENAME}-18 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update -qq
+          sudo apt-get install -y clang-18 lld-18
+          echo "BLOOD_CC=/usr/bin/clang-18" >> "$GITHUB_ENV"
+
       - name: Prepare Windows cross-link toolchain
         if: matrix.archive == 'zip'
         shell: bash
