@@ -31,7 +31,7 @@ jobs:
             asset: dialysis-linux-arm64.tar.gz
             archive: tar
           - target: windows-x64
-            runner: windows-latest
+            runner: ubuntu-latest
             binary: dialysis.exe
             asset: dialysis-windows-x64.zip
             archive: zip
@@ -39,11 +39,6 @@ jobs:
             runner: macos-latest
             binary: dialysis
             asset: dialysis-macos-arm64.tar.gz
-            archive: tar
-          - target: macos-x64
-            runner: macos-13
-            binary: dialysis
-            asset: dialysis-macos-x64.tar.gz
             archive: tar
     runs-on: ${{ matrix.runner }}
     steps:
@@ -56,19 +51,47 @@ jobs:
           sh /tmp/blood-install.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
+      - name: Prepare Windows cross-link toolchain
+        if: matrix.archive == 'zip'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y lld
+          cargo install xwin --locked
+          printf 'yes\n' | xwin splat --output "$RUNNER_TEMP/xwin"
+          cat > "$RUNNER_TEMP/win-clang" <<'EOF'
+          #!/bin/bash
+          is_compile=0
+          for a in "$@"; do [ "$a" = "-c" ] && is_compile=1; done
+          if [ "$is_compile" = 1 ]; then exec /usr/bin/clang "$@"; fi
+          exec /usr/bin/clang "$@" \
+            -L"$XWIN_DIR/crt/lib/x86_64" \
+            -L"$XWIN_DIR/sdk/lib/um/x86_64" \
+            -L"$XWIN_DIR/sdk/lib/ucrt/x86_64"
+          EOF
+          chmod +x "$RUNNER_TEMP/win-clang"
+
       - name: Fetch Blood dependencies
         shell: bash
         run: blood pkg fetch
 
       - name: Build ${{ matrix.target }}
         shell: bash
+        env:
+          XWIN_DIR: ${{ runner.temp }}/xwin
         run: |
           set -euo pipefail
-          blood build -o "${{ matrix.binary }}"
-          chmod +x "${{ matrix.binary }}" || true
           if [ "${{ matrix.archive }}" = "zip" ]; then
+            export BLOOD_CC="$RUNNER_TEMP/win-clang"
+          fi
+          blood build --target "${{ matrix.target }}" -o "${{ matrix.binary }}"
+          file "${{ matrix.binary }}"
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            file "${{ matrix.binary }}" | grep -q "PE32+"
             python3 -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); z.write(sys.argv[2], arcname='dialysis.exe'); z.close()" "${{ matrix.asset }}" "${{ matrix.binary }}"
           else
+            chmod +x "${{ matrix.binary }}"
             tar -czf "${{ matrix.asset }}" "${{ matrix.binary }}"
           fi
           sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256" 2>/dev/null || shasum -a 256 "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
@@ -94,7 +117,8 @@ jobs:
       - name: Build checksums
         run: |
           cd dist
-          sha256sum * > SHA256SUMS.txt
+          sha256sum dialysis-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
           ls -la
 
       - name: Publish GitHub Release

@@ -27,9 +27,11 @@ Releases are versioned with [Changesets](https://github.com/changesets/changeset
 - Quality layers: Blood unit/property tests, seeded fuzz sweeps, end-to-end
   tests against the fixture binary, PTY TUI smoke test, a TLA+ safety state
   machine checked by everystate, and Lean 4 containment proofs.
-- Distribution: `install.sh`, GitHub release workflow building Linux x64/arm64,
-  Windows x64, and macOS binaries, Homebrew formula template, Scoop manifest,
-  and an AUR PKGBUILD note.
+- Distribution: `install.sh`, GitHub release workflow building Linux x64/arm64
+  (native), Windows x64 (cross-linked from Linux with `lld` + `xwin`), and
+  macOS arm64 (native `macos-latest`), with `SHA256SUMS.txt`; Homebrew formula
+  template (Apple Silicon + Linux), Scoop manifest, and an AUR PKGBUILD note.
+  Intel macOS (`macos-x64`) is not shipped in v0.0.1.
 - Failure reporting: `scripts/report-failure.mjs` files or updates deduplicated
   GitHub issues with reproduction data from CI and scheduled fuzz runs.
 
