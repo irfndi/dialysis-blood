@@ -55,6 +55,7 @@ def write(path, size):
     with open(path, "wb") as f:
         f.write(b"x" * size)
 old = time.time() - 10 * 24 * 3600
+old_media = time.time() - 100 * 24 * 3600
 p = os.path.join(temp, "old.tmp")
 write(p, 4096)
 os.utime(p, (old, old))
@@ -67,6 +68,15 @@ write(os.path.join(home, "scoop/cache/app#1#url"), 1024)
 write(os.path.join(local, "Google/Chrome/User Data/Default/Cache/cache.bin"), 4096)
 write(os.path.join(appdata, "Code/Cache/code.bin"), 2048)
 write(os.path.join(local, "other/keep.bin"), 333)
+# WIN-04 game media (90-day age guard) and WIN-11 report-only privacy paths
+old_game = os.path.join(home, "Videos/Captures/old-game.mp4")
+write(old_game, 3072)
+os.utime(old_game, (old_media, old_media))
+write(os.path.join(home, "Videos/Captures/recent-game.mp4"), 2048)
+write(os.path.join(appdata, "Microsoft/Windows/Recent/recent-doc.lnk"), 777)
+# WIN-09 leftover scan/backup/undo fixture
+write(os.path.join(local, "ExampleApp/cache.bin"), 1500)
+write(os.path.join(local, "ExampleApp/nested/profile.dat"), 222)
 PY
 
 run_win() {
@@ -86,7 +96,7 @@ import json, sys
 c = json.load(open(sys.argv[1]))
 assert c["command"] == "config" and c["os"] == "windows", c
 ids = [x["id"] for x in c["categories"]]
-for want in ["tmp.user", "cache.inet", "cache.explorer", "cache.browsers", "cache.electron", "cache.devtools", "cache.scoop", "cache.winget", "cache.choco", "recycle_bin"]:
+for want in ["tmp.user", "cache.inet", "cache.explorer", "cache.browsers", "cache.electron", "cache.devtools", "cache.scoop", "cache.winget", "cache.choco", "cache.games", "cache.game_media", "report.privacy", "recycle_bin"]:
     assert want in ids, (want, ids)
 assert "trash" not in ids and "system.journal" not in ids
 PY
@@ -101,6 +111,53 @@ assert d["total_bytes"] == 4096 + 2048 + 2048 + 512 + 256 + 1024, d["total_bytes
 paths = [i["path"] for i in d["items"] if i["status"] == "dry-run"]
 assert not any("fresh.tmp" in p for p in paths), paths
 PY
+
+run_win clean --dry-run --json --game-media --only cache.game_media > "$TMP/gamemedia.json"
+python3 - "$TMP/gamemedia.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["total_bytes"] == 3072, d["total_bytes"]
+paths = [i["path"] for i in d["items"] if i["status"] == "dry-run"]
+assert any("old-game.mp4" in p for p in paths), paths
+assert not any("recent-game.mp4" in p for p in paths), paths
+PY
+
+run_win clean --dry-run --json --only report.privacy > "$TMP/privacy.json"
+python3 - "$TMP/privacy.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert sum(i["bytes"] for i in d["items"]) >= 777, d["items"]
+assert all(i["status"] == "report" for i in d["items"]), d["items"]
+PY
+
+run_win windows inventory --json > "$TMP/inventory.json"
+python3 - "$TMP/inventory.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["command"] == "inventory" and d["os"] == "windows", d
+assert isinstance(d["apps"], list), d
+PY
+
+run_win windows leftovers "Example App" --yes --json > "$TMP/leftovers.json"
+python3 - "$TMP/leftovers.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["command"] == "leftovers" and d["dry_run"] is False, d
+assert d["backup_id"].startswith("winleft-"), d
+assert any(i["status"] == "backed-up" for i in d["items"]), d["items"]
+assert d["total_bytes"] == 1722, d["total_bytes"]
+PY
+WIN_BACKUP="$STATE_DIR/backups"
+ls "$WIN_BACKUP"/*.jsonl >/dev/null 2>&1 || fail "leftover backup manifest missing"
+
+run_win windows undo --json > "$TMP/undo.json"
+python3 - "$TMP/undo.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["command"] == "undo" and d["restored"] == 1, d
+assert d["failed"] == 0, d
+PY
+[ -f "$LOCAL_DIR/ExampleApp/cache.bin" ] || fail "leftover backup was not restored"
 
 run_win clean --dry-run --json --only cache.browsers cache.electron > "$TMP/dry2.json"
 python3 - "$TMP/dry2.json" <<'PY'

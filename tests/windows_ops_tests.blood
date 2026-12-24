@@ -1,0 +1,125 @@
+namespace app.windows_ops_tests
+
+fn seed_next(x: u64) -> u64 {
+    let a = std.u64.wrapping_mul(x, 6364136223846793005u64)
+    std.u64.wrapping_add(a, 1442695040888963407u64)
+}
+
+test "windows catalog exposes residual dev, app, game-media and privacy categories" {
+    let w = app.catalog.categories_for(.Windows)
+    let dev = app.catalog.find_category(w.clone(), "cache.devtools".clone()).unwrap_or(app.catalog.Category { id: "".clone(), title: "".clone(), tier: 0u8, default_on: false, privilege: "".clone(), description: "".clone(), roots: [], procs: [], is_command: false, command: "".clone() })
+    assert dev.roots.len() >= 20u64
+    assert app.catalog.find_category(w.clone(), "cache.apps".clone()).is_some()
+    assert app.catalog.find_category(w.clone(), "cache.games".clone()).is_some()
+    assert app.catalog.find_category(w.clone(), "cache.game_media".clone()).is_some()
+    let privacy = app.catalog.find_category(w.clone(), "report.privacy".clone())
+    assert privacy.is_some()
+    assert app.catalog.find_category(w.clone(), "cache.devtools".clone()).is_some()
+    let linux = app.catalog.categories_for(.Linux)
+    assert app.catalog.find_category(linux, "report.privacy".clone()).is_some()
+}
+
+test "windows inventory parsers classify registry, Store and Steam entries" {
+    let reg = "Example App|Example Corp|1.2.3|C:\\Program Files\\Example|MsiExec.exe /I{11111111-2222-3333-4444-555555555555}|ExampleKey\nTiny Tool|Tiny|2.0|C:\\Users\\me\\AppData\\Local\\Programs\\Tiny|\"C:\\Users\\me\\AppData\\Local\\Programs\\Tiny\\unins000.exe\" /SILENT|TinyKey\n"
+    let apps = app.windows_ops.parse_registry_inventory(reg.clone())
+    assert apps.len() == 2u64
+    assert apps[0].name == "Example App"
+    assert apps[0].uninstaller_kind == "msi"
+    assert apps[0].uninstaller_path == "MsiExec.exe"
+    assert apps[1].uninstaller_kind == "inno"
+    assert apps[1].uninstaller_path == "C:\\Users\\me\\AppData\\Local\\Programs\\Tiny\\unins000.exe"
+    let store = app.windows_ops.parse_store_inventory("Microsoft.Example|Microsoft.Example_1.0_x64__abc|C:\\Program Files\\WindowsApps\\Microsoft.Example\n")
+    assert store.len() == 1u64 && store[0].source == "store"
+    assert store[0].id == "Microsoft.Example_1.0_x64__abc"
+    let steam = app.windows_ops.parse_steam_inventory("440|Team Fortress 2|Team Fortress 2|C:\\Program Files (x86)\\Steam\n228980|Steamworks Common Redistributables|Steamworks Shared|C:\\Program Files (x86)\\Steam\n")
+    assert steam.len() == 1u64
+    assert steam[0].id == "steam:440"
+    assert steam[0].install_location == "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Team Fortress 2"
+    assert steam[0].uninstaller_kind == "steam"
+}
+
+test "windows steam library folders vdf parser" {
+    let vdf = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"C:\\\\Program Files (x86)\\\\Steam\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\SteamLibrary\"\n\t}\n}\n"
+    let libs = app.windows_ops.parse_steam_libraries_vdf(vdf)
+    assert libs.len() == 2u64
+    assert libs[0] == "C:\\Program Files (x86)\\Steam"
+    assert libs[1] == "D:\\SteamLibrary"
+}
+
+test "windows vendor command builder never relies on a raw shell string for MSI or Inno" {
+    let msi = app.windows_ops.parse_registry_inventory("App|Pub|1|C:\\App|MsiExec.exe /I{ABCDEF01-2345-6789-ABCD-EF0123456789}|K1\n")
+    let msi_tokens = app.windows_ops.build_vendor_command(msi[0].clone())
+    assert msi_tokens.len() == 4u64
+    assert msi_tokens[0] == "MsiExec.exe"
+    assert msi_tokens[1] == "/X"
+    assert msi_tokens[2] == "{ABCDEF01-2345-6789-ABCD-EF0123456789}"
+    assert msi_tokens[3] == "/qn"
+    let inno = app.windows_ops.parse_registry_inventory("App2|Pub|1|C:\\App2|\"C:\\App2\\unins000.exe\" /NORESTART|K2\n")
+    let tokens = app.windows_ops.build_vendor_command(inno[0].clone())
+    assert tokens[0] == "C:\\App2\\unins000.exe"
+    assert tokens[1] == "/VERYSILENT"
+    let tokens2 = app.windows_ops.build_vendor_command(app.windows_ops.InstalledApp { id: "steam:440".clone(), name: "TF2".clone(), publisher: "Valve".clone(), version: "".clone(), install_location: "".clone(), uninstall_string: "".clone(), source: "steam".clone(), orphan: false, uninstaller_kind: "steam".clone(), uninstaller_path: "".clone() })
+    assert tokens2.len() == 5u64 && tokens2[4] == "steam://uninstall/440"
+}
+
+test "windows leftover matcher uses app and publisher slugs without generic collisions" {
+    let entry = app.windows_ops.InstalledApp { id: "Adobe.CreativeCloud".clone(), name: "Creative Cloud".clone(), publisher: "Adobe Inc.".clone(), version: "1".clone(), install_location: "C:\\Users\\me\\AppData\\Local\\Programs\\CreativeCloud".clone(), uninstall_string: "".clone(), source: "registry".clone(), orphan: false, uninstaller_kind: "none".clone(), uninstaller_path: "".clone() }
+    let slugs = app.windows_ops.app_slugs(entry)
+    assert app.windows_ops.leftover_matches("CreativeCloud".clone(), slugs.clone())
+    assert app.windows_ops.leftover_matches("Creative Cloud Cache".clone(), slugs.clone())
+    assert !app.windows_ops.leftover_matches("Google".clone(), slugs.clone())
+    assert !app.windows_ops.leftover_matches("Other".clone(), slugs)
+}
+
+test "windows command-line splitter preserves quoted paths" {
+    let t = app.windows_ops.split_command_line("\"C:\\Program Files\\App\\uninstall.exe\" /S /quiet".clone())
+    assert t.len() == 3u64
+    assert t[0] == "C:\\Program Files\\App\\uninstall.exe"
+    assert t[1] == "/S"
+    assert t[2] == "/quiet"
+}
+
+test "windows privacy report is read-only and lists privacy locations" {
+    provide { std.sys.Host } {
+        let r = app.windows_ops.privacy_report("/home/nonexistent".clone())
+        assert r.command == "privacy"
+        assert r.entries.len() == 0u64
+    }
+}
+
+test "windows inventory parser fuzz" (seed: u64) {
+    let parts = ["", "App", "Pub", "1.0", "C:\\Program Files\\X", "MsiExec.exe /I{GUID}", "unins000.exe", "uninstall.exe", "steam://uninstall/440", "\"C:\\APath With Space\\uninstall.exe\" /S", "|", "\t", "CON", "..\\Windows", "缓存"]
+    let s = seed + 7u64
+    let n: u64 = 0
+    while n < 200u64 {
+        s = seed_next(s)
+        let p0 = (s % 15u64)
+        s = seed_next(s)
+        let p1 = (s % 15u64)
+        s = seed_next(s)
+        let p2 = (s % 15u64)
+        let line = parts[p0].clone()
+        line.push("|")
+        line.push(parts[p1].clone())
+        line.push("|")
+        line.push(parts[p2].clone())
+        line.push("|")
+        line.push(parts[p0].clone())
+        line.push("|")
+        line.push(parts[p1].clone())
+        line.push("|")
+        line.push(parts[p2].clone())
+        let apps = app.windows_ops.parse_registry_inventory(line.clone())
+        for a in apps {
+            let kind = a.uninstaller_kind.clone()
+            assert kind == "msi" || kind == "inno" || kind == "nsis" || kind == "steam" || kind == "other" || kind == "none"
+            assert !a.name.is_empty()
+        }
+        let store = app.windows_ops.parse_store_inventory(line.clone())
+        for a in store {
+            assert a.source == "store"
+            assert !a.id.is_empty()
+        }
+        n += 1u64
+    }
+}

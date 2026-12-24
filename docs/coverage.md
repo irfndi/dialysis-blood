@@ -39,9 +39,9 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 |---|---:|---:|---:|---:|---:|---:|---:|
 | mole-macOS (main) | 23 | 14 | 2 | 6 | 1 | 70.0% | 68.2% |
 | mole-Linux | 39 | 37 | 2 | 0 | 0 | 100.0% | 97.4% |
-| mole-Windows | 22 | 13 | 3 | 6 | 0 | 68.4% | 65.9% |
+| mole-Windows | 22 | 16 | 2 | 4 | 0 | 80.0% | 77.3% |
 | BleachBit (109 cleaners) | 109 | 15 | 23 | 69 | 2 | 17.9% | 24.8% |
-| BCUninstaller / Revo leftover rules | 31 | 1 | 1 | 24 | 5 | 4.0% | 5.8% |
+| BCUninstaller / Revo leftover rules | 31 | 12 | 9 | 5 | 5 | 70.6% | 63.5% |
 | cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 100.0% | 75.0% |
 | CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 100.0% | 66.7% |
 | Czkawka / Krokiet | 19 | 11 | 1 | 7 | 0 | 61.1% | 60.5% |
@@ -49,9 +49,9 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | gdu / dust / dua-cli | 8 | 2 | 3 | 3 | 0 | 40.0% | 43.8% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
 | Pearcleaner / AppCleaner | 6 | 0 | 0 | 6 | 0 | 0.0% | 0.0% |
-| **Overall** | **290** | **112** | **45** | **122** | **11** | **47.9%** | **48.2%** |
+| **Overall** | **290** | **126** | **52** | **101** | **11** | **55.5%** | **54.5%** |
 
-Headline actionable coverage: overall **47.9%**; mole-macOS **70.0%**; mole-Linux **100.0%**; mole-Windows **68.4%**; BleachBit **17.9%**; BCUninstaller / Revo leftover rules **4.0%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **61.1%**; Stacer **75.0%**; gdu / dust / dua-cli **40.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **0.0%**.
+Headline actionable coverage: overall **55.5%**; mole-macOS **70.0%**; mole-Linux **100.0%**; mole-Windows **80.0%**; BleachBit **17.9%**; BCUninstaller / Revo leftover rules **70.6%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **61.1%**; Stacer **75.0%**; gdu / dust / dua-cli **40.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **0.0%**.
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -171,17 +171,17 @@ Windows-only; the count is the Windows-host funnel result.
 | Browser caches | Covered | cache.browsers | M3 |
 | Application caches | Covered | cache.apps | opt-in |
 | GPU shader caches | Covered | cache.windows | DirectX/NVIDIA/AMD/Intel |
-| Office / OneDrive / Google Drive / Adobe / Autodesk | Covered | cache.apps | opt-in |
+| Office / OneDrive / Google Drive / Adobe / Autodesk | Covered | cache.apps | WIN-04; opt-in, expanded Office/Adobe/Drive leaves |
 | Gaming platform caches | Covered | cache.games | opt-in |
-| Game media (opt-in, age guard) | Missing | — | M3 WIN-04 |
-| Developer tool caches | Partial | cache.devtools | pnpm/bun/deno/dotnet/mise missing |
+| Game media (opt-in, age guard) | Covered | cache.game_media | WIN-04; --game-media, 90-day age guard, media extensions only |
+| Developer tool caches | Covered | cache.devtools | WIN-06; pnpm/bun/deno/dotnet/NuGet/mise/Corepack added |
 | System Windows logs | Partial | report.windows | report-only; admin-gated |
 | Installer cache | Missing | — | M3 WIN-03 |
 | NVIDIA driver installers | Missing | — | M3 WIN-03 |
 | cleanmgr / Storage Sense native set | Partial | tmp.user, cache.windows, recycle_bin, downloads, report.windows | admin items report-only |
 | Scoop / Winget / Chocolatey caches | Covered | cache.scoop, cache.winget, cache.choco | M3 |
 | installers + purge | Missing | — | M5 |
-| uninstall + leftovers | Missing | — | M5 WIN-08/09 |
+| uninstall + leftovers | Covered | windows inventory, windows uninstall, windows leftovers, windows undo | WIN-08/09 |
 | status / history / config (read-only) | Covered | status, history, config | read-only commands |
 | analyze | Covered | analyze | directory breakdown + largest |
 | optimize | Missing | — | M5 |
@@ -304,37 +304,37 @@ Windows-only; the count is the Windows-host funnel result.
 
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
-| Inventory: HKCU/HKLM Uninstall + WOW6432Node | Missing | — | M3 WIN-08 |
-| Inventory: Store apps | Missing | — | M3 WIN-08 |
-| Inventory: Steam games | Missing | — | M3 WIN-08 |
-| Run vendor uninstaller unattended | Missing | — | M3 WIN-08 |
-| Orphaned entry detection | Missing | — | M3 WIN-09 |
-| Leftover matching by install location + publisher | Missing | — | M3 WIN-09 |
-| Leftover backup / undo | Missing | — | M3 WIN-09 |
-| InstallLocationScanner | Missing | — | M3 WIN-09 |
-| UninstallerLocationScanner | Missing | — | M3 WIN-09 |
-| UninstallerKeySearcher | Missing | — | M3 WIN-09 |
-| ProgramFilesOrphans | Missing | — | M3 WIN-09 |
-| InstallerFoldersScanner | Missing | — | M3 WIN-09 |
-| CommonDriveJunkScanner | Missing | — | M3 WIN-09 |
-| SpecificUninstallerKindScanner | Missing | — | M3 WIN-09 |
+| Inventory: HKCU/HKLM Uninstall + WOW6432Node | Covered | windows inventory | WIN-08; registry hives including WOW6432Node, read-only |
+| Inventory: Store apps | Covered | windows inventory | WIN-08; Get-AppxPackage read-only |
+| Inventory: Steam games | Covered | windows inventory | WIN-08; libraryfolders.vdf + appmanifest parser |
+| Run vendor uninstaller unattended | Covered | windows uninstall --yes | WIN-08; MSI/Inno/NSIS/Store/Steam unattended args, explicit --yes only |
+| Orphaned entry detection | Covered | windows inventory | WIN-09; flags entries whose install location is gone |
+| Leftover matching by install location + publisher | Covered | windows leftovers | WIN-09; app/publisher/install-dir slugs |
+| Leftover backup / undo | Covered | windows leftovers, windows undo | WIN-09; backup under state dir with manifest, undo restores |
+| InstallLocationScanner | Covered | windows leftovers | WIN-09; `--install-location` honored |
+| UninstallerLocationScanner | Covered | windows inventory | WIN-09; uninstaller_path parsed from UninstallString |
+| UninstallerKeySearcher | Covered | windows inventory | WIN-09; registry uninstall key ids surfaced |
+| ProgramFilesOrphans | Partial | windows leftovers | WIN-09; reported through funnel but protected paths are refused (no admin) |
+| InstallerFoldersScanner | Partial | report.windows | installer cache is report-only, admin-gated |
+| CommonDriveJunkScanner | Partial | tmp.user, cache.windows | known temp/cache roots only; no whole-drive scan |
+| SpecificUninstallerKindScanner | Covered | windows inventory | WIN-08; msi/inno/nsis/steam classification drives unattended command building |
 | PrefetchScanner | Partial | report.windows | report-only |
 | WerScanner | Covered | cache.windows, report.windows | user WER caches |
-| ShortcutJunk | Missing | — | M3 WIN-09 |
-| StartupJunk | Missing | — | M3 |
+| ShortcutJunk | Partial | windows leftovers | Start Menu/Desktop entries matched by slug and backed up; .lnk targets not parsed |
+| StartupJunk | Partial | windows privacy | startup/Run keys report-only; matched shortcut folders backed up by leftovers |
 | RegistryKeyJunk deletion | Excluded | — | registry deletion is out of scope; report-only |
 | RegistryValueJunk deletion | Excluded | — | registry deletion is out of scope; report-only |
 | UserAssistScanner deletion | Excluded | — | privacy data; report-only at most |
 | SoftwareRegKeyScanner | Excluded | — | registry junk; report-only |
 | ComScanner | Excluded | — | registry junk; report-only |
 | FirewallRuleScanner | Missing | — | M3 WIN-09 report-only |
-| EventLogScanner | Missing | — | M3 WIN-09 |
-| AppCompatFlagScanner | Missing | — | M3 WIN-09 |
+| EventLogScanner | Partial | report.windows | event log files measured report-only, admin-gated |
+| AppCompatFlagScanner | Partial | windows privacy | AppCompatFlags registry layers report-only |
 | AudioPolicyConfigScanner | Missing | — | M3 WIN-09 |
 | DebugTracingScanner | Missing | — | M3 WIN-09 |
 | HeapLeakDetectionScanner | Missing | — | M3 WIN-09 |
 | TracingScanner | Missing | — | M3 WIN-09 |
-| RegisteredApplicationsFinder | Missing | — | M3 WIN-09 |
+| RegisteredApplicationsFinder | Partial | windows privacy | RegisteredApplications key listed report-only |
 
 ## cleanmgr / Storage Sense
 

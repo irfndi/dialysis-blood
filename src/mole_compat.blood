@@ -205,6 +205,7 @@ fn clean_cmd(args: Vec<str>, debug_env: bool) -> u8 needs { std.sys.Fs, std.sys.
         debug
         no_color: false
         gpu_shaders: false
+        game_media: false
         system: false
         docker: false
         only: []

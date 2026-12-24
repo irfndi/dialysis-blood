@@ -749,15 +749,41 @@ fn windows_categories() -> Vec<Category> {
         tier: 1u8
         default_on: true
         privilege: "user"
-        description: "pip, npm, Yarn, uv, Go, Cargo and Gradle caches"
+        description: "pip, npm, pnpm, Yarn, bun, Deno, uv, .NET/NuGet, Go, Cargo, Gradle, Corepack and mise caches"
         roots: [
             env_root("LOCALAPPDATA", "pip/cache"),
             env_root("LOCALAPPDATA", "npm-cache"),
+            env_root("LOCALAPPDATA", "npm-cache/_npx"),
+            home_root(".npm/_cacache"),
+            home_root(".npm/_npx"),
             env_root("LOCALAPPDATA", "Yarn/Cache"),
+            home_root(".yarn/cache"),
+            env_root("LOCALAPPDATA", "pnpm/store"),
+            env_root("LOCALAPPDATA", "pnpm-cache"),
+            env_root("LOCALAPPDATA", "pnpm-state"),
+            env_root("APPDATA", "pnpm/store"),
+            home_root(".bun/install/cache"),
+            env_root("LOCALAPPDATA", "bun/install/cache"),
+            env_root("LOCALAPPDATA", "deno/deps"),
+            env_root("LOCALAPPDATA", "deno/gen"),
+            env_root("LOCALAPPDATA", "deno/npm"),
+            env_root("LOCALAPPDATA", "deno/registries"),
+            env_root("LOCALAPPDATA", "deno/remote"),
             env_root("LOCALAPPDATA", "uv/cache"),
+            env_root("LOCALAPPDATA", "NuGet/v3-cache"),
+            env_root("LOCALAPPDATA", "NuGet/plugins-cache"),
+            home_root(".nuget/packages"),
             env_root("LOCALAPPDATA", "go-build"),
+            home_root("go/pkg/mod/cache/download"),
             home_root(".cargo/registry/cache"),
+            home_root(".cargo/registry/index"),
             home_root(".gradle/caches"),
+            env_root("LOCALAPPDATA", "node/corepack"),
+            home_root(".cache/node/corepack"),
+            env_root("LOCALAPPDATA", "ms-playwright"),
+            env_root("LOCALAPPDATA", "electron/Cache"),
+            env_root("LOCALAPPDATA", "mise/cache"),
+            home_root(".cache/mise"),
         ]
         procs: []
         is_command: false
@@ -834,18 +860,29 @@ fn windows_categories() -> Vec<Category> {
         roots: [
             env_root("LOCALAPPDATA", "Microsoft/Office/16.0/OfficeFileCache"),
             env_root("LOCALAPPDATA", "Microsoft/Office/16.0/Wef"),
+            env_root("LOCALAPPDATA", "Microsoft/Office/15.0/OfficeFileCache"),
+            env_root("LOCALAPPDATA", "Microsoft/Office/15.0/Wef"),
+            env_root("LOCALAPPDATA", "Microsoft/Outlook/Offline Address Books"),
             env_root("LOCALAPPDATA", "Microsoft/OneDrive/StandaloneUpdate"),
+            env_root("LOCALAPPDATA", "Microsoft/OneDrive/setup/logs"),
             env_root("LOCALAPPDATA", "Google/DriveFS/Logs"),
+            env_root("LOCALAPPDATA", "Google/DriveFS/Cache"),
+            env_root("APPDATA", "Adobe/Common/Media Cache Files"),
+            env_root("APPDATA", "Adobe/Common/Media Cache"),
+            env_root("APPDATA", "Adobe/Common/Peak Files"),
             env_root("LOCALAPPDATA", "Adobe/Common/Media Cache Files"),
             env_root("LOCALAPPDATA", "Adobe/Common/Media Cache"),
+            env_root("LOCALAPPDATA", "Adobe/Premiere/Cache"),
+            env_root("LOCALAPPDATA", "Adobe/After Effects/Cache"),
             env_root("LOCALAPPDATA", "Autodesk/Web Services/Log"),
+            env_root("LOCALAPPDATA", "Temp/Adobe"),
             env_root("APPDATA", "Feishu/Cache"),
             env_root("APPDATA", "Feishu/Code Cache"),
             env_root("APPDATA", "Feishu/GPUCache"),
             env_root("APPDATA", "Zoom/data/Cache"),
             env_root("APPDATA", "Zoom/bin/Cache"),
         ]
-        procs: ["Feishu", "feishu", "Zoom", "zoom", "OneDrive", "Creative Cloud"]
+        procs: ["Feishu", "feishu", "Zoom", "zoom", "OneDrive", "Creative Cloud", "Adobe Premiere Pro", "AfterFX", "Adobe Media Encoder", "acad", "Revit", "maya", "3dsmax", "Inventor", "Fusion360"]
         is_command: false
         command: ""
     })
@@ -856,16 +893,58 @@ fn windows_categories() -> Vec<Category> {
         tier: 2u8
         default_on: false
         privilege: "user"
-        description: "Steam, Epic and Lutris launcher caches, shader caches and logs (opt-in)"
+        description: "Steam, Epic, EA, Ubisoft, Battle.net and Lutris launcher caches, shader caches and logs (opt-in)"
         roots: [
             env_root("LOCALAPPDATA", "Steam/htmlcache"),
             env_root("LOCALAPPDATA", "Steam/appcache"),
             env_root("LOCALAPPDATA", "Steam/logs"),
             env_root("LOCALAPPDATA", "EpicGamesLauncher/Saved/webcache"),
+            env_root("LOCALAPPDATA", "EpicGamesLauncher/Saved/webcache_4147"),
+            env_root("LOCALAPPDATA", "EpicGamesLauncher/Saved/webcache_4430"),
             env_root("LOCALAPPDATA", "EpicGamesLauncher/Saved/Logs"),
+            env_root("LOCALAPPDATA", "Battle.net/Cache"),
+            env_root("LOCALAPPDATA", "Battle.net/Logs"),
+            env_root("LOCALAPPDATA", "Ubisoft Game Launcher/cache/http2/Cache"),
+            env_root("LOCALAPPDATA", "Ubisoft Game Launcher/cache/http2/Code Cache"),
+            env_root("LOCALAPPDATA", "Ubisoft Game Launcher/cache/http2/GPUCache"),
+            env_root("LOCALAPPDATA", "Ubisoft Game Launcher/cache/http2/ShaderCache"),
+            env_root("LOCALAPPDATA", "Ubisoft Game Launcher/cache/http2/GrShaderCache"),
+            env_root("LOCALAPPDATA", "Ubisoft Game Launcher/cache/http2/GraphiteDawnCache"),
+            env_root("LOCALAPPDATA", "Ubisoft Game Launcher/logs"),
             home_root(".cache/lutris/shaders"),
         ]
-        procs: ["steam", "steamwebhelper", "EpicGamesLauncher", "lutris"]
+        procs: ["steam", "steamwebhelper", "EpicGamesLauncher", "lutris", "Battle.net", "upc", "UbisoftConnect"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.game_media"
+        title: "Cache · old game media"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Game recordings, replays and screenshots older than 90 days (opt-in: --game-media)"
+        roots: [
+            home_root("Videos/NVIDIA"),
+            home_root("Videos/ShadowPlay"),
+            home_root("Videos/GeForce Experience"),
+            home_root("Videos/Radeon ReLive"),
+            home_root("Videos/AMD"),
+            home_root("Videos/Radeon"),
+            home_root("Videos/Captures"),
+            home_root("Videos/OBS"),
+            home_root("Videos/Medal"),
+            home_root("Videos/Overwolf"),
+            home_root("Videos/Outplayed"),
+            home_root("Pictures/Steam Screenshots"),
+            home_root("Documents/League of Legends/Replays"),
+            home_root("Documents/My Games/Rocket League/TAGame/Demos"),
+            home_root("Documents/Call of Duty/players/theatre"),
+            env_root("LOCALAPPDATA", "FortniteGame/Saved/Demos"),
+            env_root("LOCALAPPDATA", "VALORANT/Saved/Logs"),
+        ]
+        procs: []
         is_command: false
         command: ""
     })
@@ -923,6 +1002,26 @@ fn windows_categories() -> Vec<Category> {
             env_root("ProgramData", "NVIDIA Corporation/Downloader"),
             env_root("LOCALAPPDATA", "NVIDIA Corporation/Installer2"),
             env_root("LOCALAPPDATA", "Package Cache"),
+            env_root("SystemRoot", "System32/winevt/Logs"),
+        ]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "report.privacy"
+        title: "Report · Windows privacy traces"
+        tier: 2u8
+        default_on: false
+        privilege: "report"
+        description: "Report-only recent documents, jump lists and shell history (never deleted)"
+        roots: [
+            env_root("APPDATA", "Microsoft/Windows/Recent"),
+            env_root("APPDATA", "Microsoft/Windows/Recent/AutomaticDestinations"),
+            env_root("APPDATA", "Microsoft/Windows/Recent/CustomDestinations"),
+            env_root("APPDATA", "Microsoft/Office/Recent"),
+            env_root("APPDATA", "Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt"),
         ]
         procs: []
         is_command: false
@@ -1888,6 +1987,50 @@ pub fn scan_category_scoped(cat: Category, home: str, whitelist: Vec<str>, gpu: 
     scan_category_with_ctx(cat, home, whitelist, gpu, scope, ctx)
 }
 
+fn is_game_media_name(name: str) -> bool {
+    let low = std.text.lower(name.clone())
+    let exts = [".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".flv", ".ts", ".png", ".jpg", ".jpeg", ".bmp", ".gif"]
+    for ext in exts {
+        if low.ends_with(ext.clone()) { return true }
+    }
+    false
+}
+
+fn collect_game_media(root: str, cur: str, depth: u64, home: str, now_ns: i64, whitelist: Vec<str>, cat_id: str, mut candidates: Vec<Candidate>, mut refused: Vec<ItemResult>, mut whitelisted: Vec<ItemResult>) needs { std.sys.Fs } {
+    if depth > 32u64 { return }
+    let entries = try { std.sys.Fs.list(cur.clone())? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        let path = app.platform.join(app.platform.host(), cur.clone(), e.name.clone())
+        let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => continue }
+        if st.kind == .Symlink { continue }
+        if st.kind == .Dir {
+            let dv = app.safety.validate_candidate(path.clone(), root.clone(), home.clone())
+            if !dv.allowed { continue }
+            collect_game_media(root.clone(), path, depth + 1u64, home.clone(), now_ns, whitelist.clone(), cat_id.clone(), mut candidates, mut refused, mut whitelisted)
+            continue
+        }
+        if st.kind != .File { continue }
+        if !is_game_media_name(e.name.clone()) { continue }
+        let age_ns = now_ns - st.modified.ns
+        if age_ns < 7776000000000000i64 { continue }
+        if app.safety.is_whitelisted(path.clone(), whitelist.clone()) {
+            whitelisted.push(ItemResult { category: cat_id.clone(), path, bytes: 0u64, status: "skipped", reason: "whitelisted".clone() })
+            continue
+        }
+        let verdict = app.safety.validate_candidate(path.clone(), root.clone(), home.clone())
+        if !verdict.allowed {
+            if verdict.reason == "candidate is a symlink" {
+                whitelisted.push(ItemResult { category: cat_id.clone(), path, bytes: 0u64, status: "skipped", reason: "symlink (not followed)".clone() })
+            } else {
+                refused.push(ItemResult { category: cat_id.clone(), path, bytes: 0u64, status: "refused", reason: verdict.reason.clone() })
+            }
+            continue
+        }
+        let bytes = measure_path(path.clone())
+        candidates.push(Candidate { category: cat_id.clone(), path, root: root.clone(), bytes, kind: "file".clone() })
+    }
+}
+
 /// Scoped scan reusing prebuilt root-ownership/running-app tables.
 pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu: bool, scope: Vec<str>, ctx: ScanCtx) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let candidates = Vec.new<Candidate>()
@@ -1915,6 +2058,10 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
             continue
         }
         if !path_exists(root.clone()) { continue }
+        if cat.id == "cache.game_media" {
+            collect_game_media(root.clone(), root.clone(), 0u64, home.clone(), now_ns, whitelist.clone(), cat.id.clone(), mut candidates, mut refused, mut whitelisted)
+            continue
+        }
         let entries = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => continue }
         for e in entries {
             if p == .MacOs && cat.id == "cache.user" {
