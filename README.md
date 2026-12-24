@@ -164,6 +164,7 @@ repository change — revert `package.lock` unless you intend to update the pin.
 dialysis                       # interactive TUI (requires a TTY; otherwise help)
 dialysis clean [category ...]  # clean selected categories (default: tier A)
 dialysis analyze [path]        # read-only disk usage breakdown
+dialysis find <tool> -d DIR    # read-only Czkawka-compatible finders (dup, big, temp, ...)
 dialysis status                # read-only snapshot (disk, top consumers, last cleanup)
 dialysis history               # show the operations log
 dialysis config                # show roots, allow-list and whitelist
@@ -175,6 +176,7 @@ dialysis config                # show roots, allow-list and whitelist
 |---|---|---|---|
 | `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--system`, `--docker`, `--json`, `--verbose/-v`, `--debug`, `--no-color`, `--mole-whitelist`, `--rules-path FILE` | Yes, permanently, after confirmation |
 | `analyze [path]` | Directory tree sizes and largest files | `--depth N`, `--top N`, `--largest N`, `--json`, `--no-color` | No |
+| `find <tool> -d DIR ...` | Czkawka-compatible finders (`dup`, `empty-folders`, `big`, `disk-usage`, `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`, `similar`, `recent`) | `-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `--days`, `--depth`, `--json` | No (delete flags refused) |
 | `status` | Disk free/total, top cache consumers, last cleanup total (`bytes · items · time` of the last run) | `--json`, `--watch`, `--interval 2s` | No |
 | `history` | Operations log from `history.jsonl` (real removals only) | `--json`, `--limit N` | No |
 | `config` | Declared roots, allow-list categories, whitelist status | `--json` | No |
@@ -248,6 +250,20 @@ Alias exit codes follow each tool's contract: `0` success; `1`
 usage/validation/refusal (Dialysis' 2/3/4 collapse to 1); `124` when a child
 command times out; `130`/`143` on SIGINT/SIGTERM. The native `dialysis` CLI
 keeps its own codes above.
+
+### Read-only finders (Czkawka-compatible)
+
+`dialysis find <tool> -d DIR [DIR ...] [flags]` provides a read-only subset of
+`czkawka_cli`: `dup` (size + BLAKE3 hash), `empty-folders`, `big`, `disk-usage`,
+`empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`, `similar`
+(files with digit-insensitive similar names) and `recent` (`--days N`). It
+accepts Czkawka's common flags: `-d/--directories`, `-e/--excluded-directories`,
+`-E/--excluded-items` (globs; `DEFAULT` and `$TRASH` macros),
+`-x/--allowed-extensions`, `-P/--excluded-extensions`, `-T/--thread-number`,
+`-R/--not-recursive`, `-f/--file-to-save FILE`, plus `-m/--minimal-file-size`,
+`-n/--number-of-files`, `-A/--allow-hardlinks` and `--json`. Nothing is ever
+deleted: `-D/--delete-files` exits 1 with a clear message. Exit codes are `0`
+ok, `1` refused/runtime error, `2` usage error.
 
 ### Rule corpora
 

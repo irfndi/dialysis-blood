@@ -1,0 +1,225 @@
+namespace app.find_tests
+
+test "find parser accepts czkawka-compatible flags" {
+    provide { std.sys.Host } {
+        let dup = app.find.parse_args(["dup".clone(), "-d".clone(), "/tmp/find-a".clone(), "/tmp/find-b".clone(), "-e".clone(), "/tmp/find-skip".clone(), "-E".clone(), "DEFAULT".clone(), r"$TRASH".clone(), "-x".clone(), ".png,jpg".clone(), "-P".clone(), "log".clone(), "-T".clone(), "4".clone(), "-R".clone(), "-m".clone(), "1K".clone(), "-f".clone(), "/tmp/find-out.json".clone(), "--json".clone()])
+        assert dup.ok
+        assert dup.opts.tool == "dup"
+        assert dup.opts.directories.len() == 2u64
+        assert dup.opts.excluded_dirs.len() == 1u64
+        assert dup.opts.excluded_items.len() == 10u64
+        assert dup.opts.allowed_ext.len() == 2u64 && dup.opts.allowed_ext[0] == "png" && dup.opts.allowed_ext[1] == "jpg"
+        assert dup.opts.excluded_ext.len() == 1u64 && dup.opts.excluded_ext[0] == "log"
+        assert dup.opts.threads == 4u64
+        assert dup.opts.not_recursive
+        assert dup.opts.minimal_size == 1024u64
+        assert dup.opts.output_file == "/tmp/find-out.json"
+        assert dup.opts.json
+
+        let big = app.find.parse_args(["big".clone(), "-d".clone(), "/tmp/find-a".clone(), "-n".clone(), "10".clone()])
+        assert big.ok
+        assert big.opts.minimal_size == 10u64 * 1024u64 * 1024u64
+        assert big.opts.number_of_files == 10u64
+
+        let recent = app.find.parse_args(["recent".clone(), "--directories=/tmp/find-a".clone(), "--days".clone(), "3".clone(), "--depth".clone(), "1".clone()])
+        assert recent.ok
+        assert recent.opts.days == 3u64 && recent.opts.depth == 1u64
+
+        let missing = app.find.parse_args(["dup".clone()])
+        assert !missing.ok && missing.code == 2u8
+        let bad_tool = app.find.parse_args(["nope".clone(), "-d".clone(), "/tmp".clone()])
+        assert !bad_tool.ok && bad_tool.code == 2u8
+        let bad_flag = app.find.parse_args(["dup".clone(), "-d".clone(), "/tmp".clone(), "--bogus".clone()])
+        assert !bad_flag.ok && bad_flag.code == 2u8
+        let missing_val = app.find.parse_args(["dup".clone(), "-d".clone(), "/tmp".clone(), "-m".clone()])
+        assert !missing_val.ok && missing_val.code == 2u8
+        let bad_method = app.find.parse_args(["dup".clone(), "-d".clone(), "/tmp".clone(), "-s".clone(), "magic".clone()])
+        assert !bad_method.ok
+        let help = app.find.parse_args(["--help".clone()])
+        assert help.help
+    }
+}
+
+test "find refuses delete flags and never deletes" {
+    provide { std.sys.Host } {
+        for flag in ["-D".clone(), "--delete-files".clone()] {
+            let r = app.find.parse_args(["dup".clone(), "-d".clone(), "/tmp".clone(), flag.clone()])
+            assert !r.ok
+            assert r.refused
+            assert r.code == 1u8
+        }
+        let ca = app.find.parse_args(["dup".clone(), "-d".clone(), "/tmp".clone(), "-D".clone(), "aeo".clone()])
+        assert ca.refused && ca.code == 1u8
+    }
+}
+
+test "find naming helpers classify temp, similar and bad names" {
+    assert app.find.ext_of("Photo.JPG".clone()) == "jpg"
+    assert app.find.ext_of("archive.tar.gz".clone()) == "gz"
+    assert app.find.ext_of(".bashrc".clone()) == ""
+    assert app.find.ext_of("plain".clone()) == ""
+    assert app.find.is_temp_name("file.tmp".clone())
+    assert app.find.is_temp_name("file.TEMP".clone())
+    assert app.find.is_temp_name("~$$report.docx".clone())
+    assert app.find.is_temp_name(".#lock".clone())
+    assert app.find.is_temp_name("notes.txt~".clone())
+    assert !app.find.is_temp_name("report.pdf".clone())
+    assert app.find.similar_stem("IMG_001.JPG".clone()) == "img"
+    assert app.find.similar_stem("img-002.jpg".clone()) == "img"
+    assert app.find.similar_stem("photo.png".clone()) == "photo"
+    assert app.find.bad_name_reason("ok.txt".clone()) == ""
+    assert !app.find.bad_name_reason("a:b.txt".clone()).is_empty()
+    assert !app.find.bad_name_reason(r"CON.txt".clone()).is_empty()
+    assert !app.find.bad_name_reason("trailing.".clone()).is_empty()
+    assert !app.find.bad_name_reason("space name.txt".clone()).is_empty()
+}
+
+test "find tools scan a fixture tree read-only" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-find")?
+        defer t.close()?
+        let root = t.join("root")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let empty_dir = app.catalog.join2(root.clone(), "empty".clone())
+        std.sys.Fs.make_dir_all(empty_dir.clone())?
+        let sub = app.catalog.join2(app.catalog.join2(root.clone(), "sub".clone()), "deep".clone())
+        std.sys.Fs.make_dir_all(sub.clone())?
+        let nm = app.catalog.join2(root.clone(), "node_modules".clone())
+        std.sys.Fs.make_dir_all(nm.clone())?
+        let f_dup1 = app.catalog.join2(root.clone(), "dup1.txt".clone())
+        let f_dup2 = app.catalog.join2(sub.clone(), "dup2.txt".clone())
+        let f_empty = app.catalog.join2(root.clone(), "empty.txt".clone())
+        let f_temp = app.catalog.join2(sub.clone(), "work.tmp".clone())
+        let f_big = app.catalog.join2(root.clone(), "big.bin".clone())
+        let f_p1 = app.catalog.join2(root.clone(), "photo_1.jpg".clone())
+        let f_p2 = app.catalog.join2(sub.clone(), "photo_2.jpg".clone())
+        let f_bad = app.catalog.join2(root.clone(), "bad name.txt".clone())
+        let f_nm = app.catalog.join2(nm.clone(), "skip.tmp".clone())
+        std.sys.write_text(f_dup1.clone(), "same content here")?
+        std.sys.write_text(f_dup2.clone(), "same content here")?
+        std.sys.write_text(f_empty.clone(), "")?
+        std.sys.write_text(f_temp.clone(), "temp")?
+        std.sys.write_text(f_big.clone(), "0123456789abcdefghijklmnopqrstuvwxyzABCD")?
+        std.sys.write_text(f_p1.clone(), "abc")?
+        std.sys.write_text(f_p2.clone(), "def")?
+        std.sys.write_text(f_bad.clone(), "x")?
+        std.sys.write_text(f_nm.clone(), "y")?
+        let broken = app.catalog.join2(root.clone(), "broken-link".clone())
+        let good = app.catalog.join2(root.clone(), "good-link".clone())
+        std.sys.Fs.symlink("/nonexistent/target".clone(), broken.clone())?
+        std.sys.Fs.symlink(f_dup1.clone(), good.clone())?
+
+        let dup_opts = app.find.parse_args(["dup".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        assert dup_opts.ok
+        let dup = app.find.run_report(dup_opts.opts)
+        assert dup.scan_status == "complete"
+        assert dup.groups.len() == 1u64
+        assert dup.groups[0].files.len() == 2u64
+        assert dup.total_bytes == 34u64
+        assert !dup.groups[0].hash.is_empty()
+
+        let empty_files = app.find.parse_args(["empty-files".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        let ef = app.find.run_report(empty_files.opts)
+        assert ef.total_files == 1u64 && ef.items[0].path == f_empty
+
+        let empty_folders = app.find.parse_args(["empty-folders".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        let efo = app.find.run_report(empty_folders.opts)
+        assert efo.total_files == 1u64 && efo.items[0].path == empty_dir
+
+        let temp = app.find.parse_args(["temp".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        let tp = app.find.run_report(temp.opts)
+        assert tp.total_files == 2u64
+        let temp_def = app.find.parse_args(["temp".clone(), "-d".clone(), root.clone(), "-E".clone(), "DEFAULT".clone(), "--json".clone()])
+        let tpd = app.find.run_report(temp_def.opts)
+        assert tpd.total_files == 1u64 && tpd.items[0].path == f_temp
+
+        let links = app.find.parse_args(["symlinks".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        let lk = app.find.run_report(links.opts)
+        assert lk.total_files == 2u64
+        let broken_r = app.find.parse_args(["broken".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        let br = app.find.run_report(broken_r.opts)
+        assert br.total_files == 1u64 && br.items[0].path == broken
+
+        let similar = app.find.parse_args(["similar".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        let sim = app.find.run_report(similar.opts)
+        assert sim.groups.len() == 2u64
+
+        let bad = app.find.parse_args(["bad-names".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        let bn = app.find.run_report(bad.opts)
+        assert bn.total_files == 1u64 && bn.items[0].path == f_bad
+
+        let ext = app.find.parse_args(["ext".clone(), "-d".clone(), root.clone(), "-x".clone(), "jpg".clone(), "--json".clone()])
+        let ex = app.find.run_report(ext.opts)
+        assert ex.groups.len() == 1u64 && ex.groups[0].files.len() == 2u64
+
+        let big = app.find.parse_args(["big".clone(), "-d".clone(), root.clone(), "-m".clone(), "5".clone(), "-n".clone(), "1".clone(), "--json".clone()])
+        let bg = app.find.run_report(big.opts)
+        assert bg.total_files == 1u64 && bg.items[0].path == f_big
+
+        let no_rec = app.find.parse_args(["dup".clone(), "-d".clone(), root.clone(), "-R".clone(), "--json".clone()])
+        let nr = app.find.run_report(no_rec.opts)
+        assert nr.groups.len() == 0u64
+
+        let excluded = app.find.parse_args(["temp".clone(), "-d".clone(), root.clone(), "-e".clone(), sub.clone(), "--json".clone()])
+        let xe = app.find.run_report(excluded.opts)
+        assert xe.total_files == 1u64 && xe.items[0].path == f_nm
+
+        let usage = app.find.parse_args(["disk-usage".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        let du = app.find.run_report(usage.opts)
+        let root_seen = false
+        for it in du.items.clone() {
+            if it.path == root {
+                root_seen = true
+                assert it.size >= 34u64 + 1u64 + 1u64 + 2u64
+            }
+        }
+        assert root_seen
+
+        // Nothing was removed by any read-only tool.
+        assert std.sys.Fs.exists(f_dup1)?
+        assert std.sys.Fs.exists(f_temp)?
+        assert std.sys.Fs.exists(f_nm)?
+        assert std.sys.Fs.exists(broken)?
+        assert std.sys.Fs.exists(good)?
+    }
+}
+
+test "find policy fuzz never accepts delete actions" (seed: u64) {
+    provide { std.sys.Host } {
+        let tools = ["dup".clone(), "empty-folders".clone(), "big".clone(), "empty-files".clone(), "temp".clone(), "symlinks".clone(), "broken".clone(), "ext".clone(), "bad-names".clone(), "similar".clone(), "recent".clone()]
+        let pool = ["-d".clone(), "/tmp/find-fuzz".clone(), "-E".clone(), "DEFAULT".clone(), "-x".clone(), "txt".clone(), "-m".clone(), "1K".clone(), "-n".clone(), "5".clone(), "--json".clone(), "-R".clone(), "-T".clone(), "2".clone(), "-A".clone(), "-e".clone(), "/tmp/find-skip".clone(), "-D".clone(), "--delete-files".clone(), "--bogus".clone()]
+        let s = seed + 77u64
+        let n: u64 = 0
+        while n < 120u64 {
+            let args = Vec.new<str>()
+            s = std.u64.wrapping_add(std.u64.wrapping_mul(s, 6364136223846793005u64), 1442695040888963407u64)
+            let tool = tools[s % tools.len()].clone()
+            args.push(tool.clone())
+            args.push("-d".clone())
+            args.push("/tmp/find-fuzz".clone())
+            let k: u64 = 0
+            let count = 1u64 + (s % 4u64)
+            let has_delete = false
+            while k < count {
+                s = std.u64.wrapping_add(std.u64.wrapping_mul(s, 6364136223846793005u64), 1442695040888963407u64)
+                let tok = pool[s % pool.len()].clone()
+                if tok == "-D" || tok == "--delete-files" { has_delete = true }
+                args.push(tok)
+                k += 1u64
+            }
+            let r = app.find.parse_args(args)
+            if has_delete {
+                assert !r.ok
+                assert r.refused
+                assert r.code == 1u8
+            } else {
+                assert r.ok || r.code == 2u8
+                if r.ok {
+                    assert app.find.is_tool(r.opts.tool.clone())
+                    assert r.opts.directories.len() >= 1u64
+                }
+            }
+            n += 1u64
+        }
+    }
+}

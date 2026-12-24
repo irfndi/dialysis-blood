@@ -1,6 +1,6 @@
 # Dialysis coverage matrix
 
-Snapshot: 2026-12-24, measured against `main` after PRs #17 and #23 (`d831abb`). Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note).
+Snapshot: 2026-12-24, measured against `main` after the wave-1 PRs and the read-only `find` family. Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note).
 
 Coverage metrics (computed by `python3 scripts/measure-coverage.py`):
 
@@ -44,15 +44,15 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | BCUninstaller / Revo leftover rules | 31 | 1 | 1 | 24 | 5 | 4.0% | 5.8% |
 | cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 100.0% | 75.0% |
 | CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 100.0% | 66.7% |
-| Czkawka / Krokiet | 16 | 1 | 1 | 14 | 0 | 6.7% | 9.4% |
+| Czkawka / Krokiet | 19 | 11 | 1 | 7 | 0 | 61.1% | 60.5% |
 | Stacer | 6 | 3 | 2 | 1 | 0 | 75.0% | 66.7% |
 | gdu / dust / dua-cli | 8 | 2 | 3 | 3 | 0 | 40.0% | 43.8% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
 | Pearcleaner / AppCleaner | 6 | 0 | 0 | 6 | 0 | 0.0% | 0.0% |
 | CLI compatibility — mole (mo / mole) | 13 | 9 | 1 | 0 | 3 | 100.0% | 95.0% |
-| **Overall** | **300** | **114** | **50** | **122** | **14** | **48.3%** | **48.6%** |
+| **Overall** | **303** | **124** | **50** | **115** | **14** | **51.9%** | **51.6%** |
 
-Headline actionable coverage: overall **48.3%**; mole-macOS **88.9%**; mole-Linux **100.0%**; mole-Windows **82.4%**; BleachBit **17.9%**; BCUninstaller / Revo leftover rules **4.0%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **6.7%**; Stacer **75.0%**; gdu / dust / dua-cli **40.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **0.0%**; CLI compatibility — mole **100.0%**.
+Headline actionable coverage: overall **51.9%**; mole-macOS **88.9%**; mole-Linux **100.0%**; mole-Windows **82.4%**; BleachBit **17.9%**; BCUninstaller / Revo leftover rules **4.0%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **61.1%**; Stacer **75.0%**; gdu / dust / dua-cli **40.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **0.0%**; CLI compatibility — mole **100.0%**.
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -367,22 +367,25 @@ Windows-only; the count is the Windows-host funnel result.
 
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
-| Duplicates | Missing | — | M5 AN-03 |
-| EmptyFolders | Missing | — | M5 AN-03 |
-| BiggestFiles | Partial | analyze --largest | basic only |
-| DiskUsage | Covered | analyze | directory breakdown |
-| EmptyFiles | Missing | — | M5 AN-03 |
-| Temporary | Missing | — | M5 AN-03 |
-| SimilarImages | Missing | — | M5 AN-03 |
-| SimilarVideos | Missing | — | M5 AN-03 |
-| SameMusic | Missing | — | M5 AN-03 |
-| InvalidSymlinks | Missing | — | M5 AN-03 |
-| BrokenFiles | Missing | — | M5 AN-03 |
-| BadExtensions | Missing | — | M5 AN-03 |
-| BadNames | Missing | — | M5 AN-03 |
-| VideoOptimizer | Missing | — | M5 AN-03 |
-| ExifRemover | Missing | — | M5 AN-03 |
+| Duplicates | Covered | find dup | `-d`, `-m`, `-A`, `--json`, `-f`; size + BLAKE3 content hash, hardlinks skipped by default |
+| EmptyFolders | Covered | find empty-folders | `--json`, `-f` |
+| BiggestFiles | Covered | find big | `-m/--minimal-file-size`, `-n/--number-of-files`, `--json` |
+| DiskUsage | Covered | analyze, find disk-usage | recursive directory sizes with `--depth`, `--json` |
+| EmptyFiles | Covered | find empty-files | `--json`, `-f` |
+| Temporary | Covered | find temp | temp/backup/swap extensions and name patterns, `--json` |
+| SimilarImages | Missing | — | AN-04 (perceptual algorithms not implemented) |
+| SimilarVideos | Missing | — | AN-04 |
+| SameMusic | Missing | — | AN-04 |
+| InvalidSymlinks | Covered | find symlinks, find broken | dangling/cyclic symlinks detected via path resolution |
+| BrokenFiles | Partial | find broken | dangling symlinks covered; file-format header validation remains AN-04 |
+| BadExtensions | Missing | — | AN-04 (extension vs content mismatch not implemented) |
+| BadNames | Covered | find bad-names | control chars, filesystem-unsafe chars, whitespace, reserved Windows names |
+| VideoOptimizer | Missing | — | AN-04 |
+| ExifRemover | Missing | — | AN-04 |
 | Scan-result cache for fast rescans | Missing | — | M5 AN-02 |
+| Files by extension (`ext`) | Covered | find ext | grouped extension totals; `-x`/`-P` extension filters |
+| Similar file names | Covered | find similar | digit/separator-insensitive stem groups (not image similarity) |
+| Recent files | Covered | find recent | `--days N` window, sorted by modification time |
 
 ## Stacer
 
