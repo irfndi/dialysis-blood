@@ -39,6 +39,8 @@ pub struct CleanCmd {
 pub struct AnalyzeCmd {
     @cli.Command(long: "json", help: "Machine-readable JSON output")
     pub json: bool,
+    @cli.Command(long: "no-color", help: "Disable color output")
+    pub no_color: bool,
     @cli.Command(long: "depth", default: "4", help: "Depth for largest-file scan")
     depth: u64,
     @cli.Command(long: "top", default: "15", help: "Top-level entries to show")

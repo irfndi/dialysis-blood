@@ -71,6 +71,13 @@ engine. Checkbox items are independent unless marked "depends on".
 - [x] **LX-16** Negative tests: assert `~/.ollama`, `~/.cache/huggingface`,
       `~/.cache/lm-studio`, `~/.ssh`, `~/.gnupg`, keychains and browser
       credentials never become candidates. (mole linux, Dialysis safety model)
+- [x] **LX-17** Dogfooding coverage additions (issue #15): alternate/XDG bun
+      install caches (`~/.cache/.bun/install/cache`, `~/.cache/bun`),
+      `~/.npm/_npx`, ffmpeg-sys/fframes crate caches, `~/.cache/gotmp`,
+      `~/.cache/golangci-lint`, `~/.cache/blood`, `~/.cache/gh`,
+      `~/.cache/omarchy` in `cache.devtools` (tier A, hardlink-safe delete);
+      opt-in `cache.headless_chrome` for headless Chrome/Chrome for Testing
+      caches with process guard.
 
 ## P1 — Windows catalog (M3)
 
@@ -113,8 +120,9 @@ engine. Checkbox items are independent unless marked "depends on".
       Electron app-support caches, saved state, Trash and user temp are
       covered; generic Application Support caches and containers remain.
 - [x] **MAC-02** Browsers + Electron apps.
-- [x] **MAC-03** Homebrew cache, npm/pnpm/yarn/pip/uv/Go/Rust, Xcode
-      DerivedData/Archives/Simulator/DeviceSupport, AI CLI old versions.
+- [x] **MAC-03** Homebrew cache, npm/pnpm/yarn/pip/uv/bun/Go/Rust,
+      `~/.cache` allow-list, Xcode DerivedData/Archives/Simulator/DeviceSupport,
+      AI CLI old versions and opt-in old rustup toolchains.
 - [ ] **MAC-04** Installers + project `purge`.
 - [x] **MAC-05** APFS/TM snapshot advisory.
 - [ ] **MAC-06** Pearcleaner leftover map under `uninstall`.

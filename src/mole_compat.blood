@@ -240,7 +240,7 @@ fn analyze_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.
     }
     let paths = Vec.new<str>()
     if !path.is_empty() { paths.push(path) }
-    let ac = app.AnalyzeCmd { json, depth: 4u64, top: 15u64, largest: 10u64, paths }
+    let ac = app.AnalyzeCmd { json, no_color: true, depth: 4u64, top: 15u64, largest: 10u64, paths }
     app.compat.compat_exit(app.run_analyze_cmd(ac))
 }
 

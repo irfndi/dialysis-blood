@@ -377,6 +377,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
     let run_id = app.history.new_run_id()
     let ts = app.history.now_rfc3339()
     let results = Vec.new<CategoryResult>()
+    let scan_ctx = app.catalog.scan_ctx(home.clone())
     let items = Vec.new<app.catalog.ItemResult>()
     let not_cleaned = Vec.new<app.catalog.ItemResult>()
     let total: u64 = 0
@@ -406,7 +407,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
             results.push(cr)
             continue
         }
-        let scan = app.catalog.scan_category_scoped(cat.clone(), home, entries.clone(), opts.gpu_shaders, scope_markers(opts.scopes.clone(), cat.id.clone()))
+        let scan = app.catalog.scan_category_with_ctx(cat.clone(), home, entries.clone(), opts.gpu_shaders, scope_markers(opts.scopes.clone(), cat.id.clone()), scan_ctx.clone())
         if !scan.skipped_reason.is_empty() {
             let reason = scan.skipped_reason.clone()
             results.push(CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason: reason.clone() })

@@ -21,6 +21,7 @@ test "catalog selection matches each OS tier-A set" {
     assert app.catalog.find_category(m.clone(), "tmp.user".clone()).is_some()
     assert app.catalog.find_category(m.clone(), "trash".clone()).is_some()
     assert app.catalog.find_category(m.clone(), "saved_state".clone()).is_some()
+    assert app.catalog.find_category(m.clone(), "rustup_toolchains".clone()).is_some()
     assert app.catalog.find_category(m.clone(), "recycle_bin".clone()).is_none()
 
     let l = app.catalog.categories_for(.Linux)

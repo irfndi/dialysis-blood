@@ -73,7 +73,7 @@ fn linux_categories() -> Vec<Category> {
         tier: 1u8
         default_on: true
         privilege: "user"
-        description: "npm, pip, uv, yarn, pnpm, bun, deno, Go, Cargo, Gradle, Terraform, kubectl, cloud CLIs, Playwright, puppeteer and JetBrains caches"
+        description: "npm, pip, uv, yarn, pnpm, bun, deno, Go, Cargo, Gradle, Terraform, kubectl, cloud CLIs, Playwright, puppeteer, GitHub CLI, gcc/ffmpeg crate and JetBrains caches"
         roots: [
             home_root(".cache/pip"),
             home_root(".cache/uv"),
@@ -143,6 +143,16 @@ fn linux_categories() -> Vec<Category> {
             home_root(".oh-my-zsh/cache"),
             home_root(".cache/bazel"),
             home_root(".cache/Homebrew/downloads"),
+            home_root(".cache/.bun/install/cache"),
+            home_root(".cache/bun"),
+            home_root(".npm/_npx"),
+            home_root(".cache/fframes-tmp"),
+            home_root(".cache/ffmpeg-sys-fframes"),
+            home_root(".cache/gotmp"),
+            home_root(".cache/golangci-lint"),
+            home_root(".cache/blood"),
+            home_root(".cache/gh"),
+            home_root(".cache/omarchy"),
         ]
         procs: []
         is_command: false
@@ -178,6 +188,22 @@ fn linux_categories() -> Vec<Category> {
             browser_root(".config/vivaldi"),
         ]
         procs: ["firefox", "firefox-esr", "chrome", "chromium", "brave", "msedge", "vivaldi-bin", "zen", "zen-bin"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.headless_chrome"
+        title: "Cache · headless Chrome"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Headless Chrome and Chrome-for-Testing profile caches (opt-in; skipped while a headless browser runs)"
+        roots: [
+            home_root(".cache/google-chrome-headless"),
+            home_root(".cache/google-chrome-for-testing-headless"),
+        ]
+        procs: ["chrome-headless-shell", "headless_shell", "chrome-headless", "google-chrome-headless"]
         is_command: false
         command: ""
     })
@@ -949,7 +975,10 @@ fn macos_categories() -> Vec<Category> {
             home_root("Library/Caches/com.apple.Safari"),
             home_root("Library/Caches/Google/Chrome"),
             home_root("Library/Caches/org.mozilla.firefox"),
+            home_root("Library/Caches/Firefox"),
             home_root("Library/Caches/BraveSoftware"),
+            home_root("Library/Caches/com.brave.Browser"),
+            home_root("Library/Caches/com.google.Chrome"),
             home_root("Library/Caches/com.microsoft.edgemac"),
             home_root("Library/Application Support/Google/Chrome/Default/Cache"),
             home_root("Library/Application Support/Google/Chrome/Default/Code Cache"),
@@ -986,8 +1015,20 @@ fn macos_categories() -> Vec<Category> {
             home_root("Library/Application Support/Obsidian/Cache"),
             home_root("Library/Application Support/Obsidian/Code Cache"),
             home_root("Library/Application Support/Obsidian/GPUCache"),
+            home_root("Library/Application Support/t3code-v2/Cache"),
+            home_root("Library/Application Support/t3code-v2/Code Cache"),
+            home_root("Library/Application Support/t3code-v2/GPUCache"),
+            home_root("Library/Application Support/LM Studio/Cache"),
+            home_root("Library/Application Support/LM Studio/Code Cache"),
+            home_root("Library/Application Support/LM Studio/GPUCache"),
+            home_root("Library/Application Support/Trae/Cache"),
+            home_root("Library/Application Support/Trae/Code Cache"),
+            home_root("Library/Application Support/Trae/GPUCache"),
+            home_root("Library/Application Support/opencode/Cache"),
+            home_root("Library/Application Support/opencode/Code Cache"),
+            home_root("Library/Application Support/opencode/GPUCache"),
         ]
-        procs: ["Slack", "Code", "Cursor", "Discord", "Obsidian"]
+        procs: ["Slack", "Code", "Cursor", "Discord", "Obsidian", "T3 Code", "t3code-v2", "LM Studio", "Trae", "opencode"]
         is_command: false
         command: ""
     })
@@ -998,23 +1039,41 @@ fn macos_categories() -> Vec<Category> {
         tier: 1u8
         default_on: true
         privilege: "user"
-        description: "Homebrew, npm, pip, Xcode DerivedData, CoreSimulator, Go, Cargo and JetBrains caches"
+        description: "Homebrew, npm/bun, pip/uv, Xcode DerivedData, CoreSimulator, Go, Cargo, Rust and JetBrains caches"
         roots: [
             home_root("Library/Caches/Homebrew"),
             home_root(".npm"),
             home_root("Library/Caches/pip"),
             home_root("Library/Caches/go-build"),
             home_root("Library/Caches/ms-playwright"),
+            home_root("Library/Caches/ms-playwright-mcp"),
             home_root("Library/Caches/puppeteer"),
             home_root("Library/Caches/JetBrains"),
+            home_root("Library/Caches/deno"),
+            home_root("Library/Caches/uv"),
+            home_root("Library/Caches/bun"),
+            home_root("Library/Caches/Yarn"),
+            home_root(".bun/install/cache"),
             home_root(".cargo/registry/cache"),
             home_root(".gradle/caches"),
+            home_root(".rustup/downloads"),
             home_root("Library/Developer/Xcode/DerivedData"),
             home_root("Library/Developer/CoreSimulator/Caches"),
             home_root("Library/pnpm/store"),
-            home_root("Library/Caches/Yarn"),
-            home_root("Library/Caches/uv"),
-            home_root("Library/Caches/bun"),
+            home_root(".cache/opencode"),
+            home_root(".cache/pip"),
+            home_root(".cache/uv"),
+            home_root(".cache/yarn"),
+            home_root(".cache/pnpm"),
+            home_root(".cache/go-build"),
+            home_root(".cache/ms-playwright"),
+            home_root(".cache/ms-playwright-mcp"),
+            home_root(".cache/puppeteer"),
+            home_root(".cache/JetBrains"),
+            home_root(".cache/deno"),
+            home_root(".cache/node-gyp"),
+            home_root(".cache/electron"),
+            home_root(".cache/Homebrew/downloads"),
         ]
         procs: []
         is_command: false
@@ -1113,6 +1172,19 @@ fn macos_categories() -> Vec<Category> {
         description: "Claude Code and Cursor Agent old version dirs, keeping the active symlink target and newest version (opt-in)"
         roots: [home_root(".local/share/claude/versions"), home_root(".local/share/cursor-agent/versions")]
         procs: ["claude", "cursor-agent"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "rustup_toolchains"
+        title: "Toolchains · old Rust"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Old ~/.rustup/toolchains versions, keeping the active default and newest (opt-in)"
+        roots: [home_root(".rustup/toolchains")]
+        procs: []
         is_command: false
         command: ""
     })
@@ -1623,6 +1695,132 @@ fn ai_version_candidate_ok(root: str, home: str, name: str) -> bool needs { std.
     active != name
 }
 
+fn rustup_candidate_ok(home: str, name: str) -> bool needs { std.sys.Fs } {
+    let root = join2(join2(home.clone(), ".rustup".clone()), "toolchains".clone())
+    let entries = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => return false }
+    let newest = "".clone()
+    let newest_ns: i64 = -9223372036854775807i64
+    for e in entries {
+        if e.kind != .Dir { continue }
+        let p = join2(root.clone(), e.name.clone())
+        let st = try { std.sys.Fs.lstat(p)? } catch { std.sys.IoError { .. } => continue }
+        if st.modified.ns > newest_ns {
+            newest_ns = st.modified.ns
+            newest = e.name.clone()
+        }
+    }
+    if name == newest { return false }
+    let settings = join2(join2(home.clone(), ".rustup".clone()), "settings.toml".clone())
+    let text = try { std.sys.Fs.read_text(settings)? } catch { std.sys.IoError { .. } => return true, std.Malformed { .. } => return true }
+    let active = "".clone()
+    for line in text.lines() {
+        let t = line.trim()
+        if t.starts_with("default_toolchain") {
+            let parts = t.split("\"")
+            let idx: u64 = 0
+            for part in parts {
+                if idx == 1u64 { active = part.clone() }
+                idx += 1u64
+            }
+        }
+    }
+    active != name
+}
+
+pub struct OwnerRoot {
+    cat_idx: u64,
+    cat_id: str,
+    root: str,
+}
+
+pub struct BlockedRoot {
+    root: str,
+    reason: str,
+}
+
+fn path_related(a: str, b: str) -> bool {
+    if a == b { return true }
+    app.safety.is_strict_descendant(a.clone(), b.clone()) || app.safety.is_strict_descendant(b.clone(), a.clone())
+}
+
+/// Root ownership table for the current platform. The most specific
+/// (deepest) root wins, so narrow per-tool categories own their paths and
+/// broad catch-all categories like macOS cache.user never double-count or
+/// bypass their running-app guards.
+fn build_owner_roots(home: str) -> Vec<OwnerRoot> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let out = Vec.new<OwnerRoot>()
+    let cats = categories()
+    let idx: u64 = 0
+    for c in cats {
+        if !c.is_command {
+            for r in expand_roots(c.clone(), home.clone()) {
+                out.push(OwnerRoot { cat_idx: idx, cat_id: c.id.clone(), root: r.clone() })
+            }
+        }
+        idx += 1u64
+    }
+    out
+}
+
+fn category_idx(id: str) -> u64 {
+    let idx: u64 = 0
+    for c in categories() {
+        if c.id == id { return idx }
+        idx += 1u64
+    }
+    0u64
+}
+
+fn owner_of(roots: Vec<OwnerRoot>, path: str, self_idx: u64) -> u64 {
+    let best_idx = self_idx
+    let best_len: u64 = 0
+    for o in roots {
+        if !path_related(path.clone(), o.root.clone()) { continue }
+        let l = o.root.len()
+        if l > best_len || (l == best_len && o.cat_idx < best_idx) {
+            best_len = l
+            best_idx = o.cat_idx
+        }
+    }
+    best_idx
+}
+
+fn build_blocked_roots(home: str) -> Vec<BlockedRoot> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let out = Vec.new<BlockedRoot>()
+    for c in categories() {
+        if c.is_command || c.procs.len() == 0u64 { continue }
+        let running = Vec.new<str>()
+        for p in c.procs.clone() {
+            if process_running(p) {
+                let same = false
+                for r in running.clone() { if r == p { same = true } }
+                if !same { running.push(p.clone()) }
+            }
+        }
+        if running.len() == 0u64 { continue }
+        for r in expand_roots(c.clone(), home.clone()) {
+            for p in browser_guard_procs(r.clone(), c.procs.clone()) {
+                let is_up = false
+                for up in running.clone() { if up == p { is_up = true } }
+                if is_up {
+                    let reason = p.clone()
+                    reason.push(" is running")
+                    out.push(BlockedRoot { root: r.clone(), reason: reason.clone() })
+                    break
+                }
+            }
+        }
+    }
+    out
+}
+
+fn blocked_reason(roots: Vec<BlockedRoot>, path: str) -> str {
+    for b in roots {
+        if path_related(path.clone(), b.root.clone()) { return b.reason.clone() }
+    }
+    "".clone()
+}
+
 fn root_matches_scope(root: str, scope: Vec<str>) -> bool {
     if scope.len() == 0u64 { return true }
     let low = std.text.lower(root.clone())
@@ -1664,11 +1862,15 @@ pub fn browser_guard_procs(root: str, all: Vec<str>) -> Vec<str> {
     out
 }
 
-fn browser_root_running(cat: Category, root: str) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
-    for p in browser_guard_procs(root, cat.procs.clone()) {
-        if process_running(p) { return .Some(p.clone()) }
-    }
-    .None
+pub struct ScanCtx {
+    pub owner_roots: Vec<OwnerRoot>,
+    pub blocked_roots: Vec<BlockedRoot>,
+}
+
+/// Builds the root-ownership and running-app tables once per batch so a
+/// multi-category scan does not rebuild them for every category.
+pub fn scan_ctx(home: str) -> ScanCtx needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    ScanCtx { owner_roots: build_owner_roots(home.clone()), blocked_roots: build_blocked_roots(home.clone()) }
 }
 
 /// Enumerates and validates deletion candidates for one category.
@@ -1682,20 +1884,18 @@ pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -
 /// of `scope`'s path markers (an empty scope scans every root). Used by the
 /// BleachBit cleaner aliases so `npm.cache` only touches npm's cache.
 pub fn scan_category_scoped(cat: Category, home: str, whitelist: Vec<str>, gpu: bool, scope: Vec<str>) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    let ctx = scan_ctx(home.clone())
+    scan_category_with_ctx(cat, home, whitelist, gpu, scope, ctx)
+}
+
+/// Scoped scan reusing prebuilt root-ownership/running-app tables.
+pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu: bool, scope: Vec<str>, ctx: ScanCtx) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let candidates = Vec.new<Candidate>()
     let refused = Vec.new<ItemResult>()
     let whitelisted = Vec.new<ItemResult>()
     let skipped = ""
-    let blocked_reason = ""
     if cat.is_command {
-        return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: skipped, blocked_reason, refused, whitelisted }
-    }
-    if cat.id != "cache.browsers" {
-        if running_process(cat.clone()) is .Some(proc_name) {
-            let reason = proc_name.clone()
-            reason.push(" is running")
-            return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: reason, blocked_reason, refused, whitelisted }
-        }
+        return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: skipped, blocked_reason: "", refused, whitelisted }
     }
     let p = app.platform.host()
     let all_roots = expand_roots(cat.clone(), home.clone())
@@ -1703,25 +1903,12 @@ pub fn scan_category_scoped(cat: Category, home: str, whitelist: Vec<str>, gpu: 
     for r in all_roots {
         if root_matches_scope(r.clone(), scope.clone()) { push_unique(mut roots, r.clone()) }
     }
-    let scan_roots = Vec.new<str>()
-    for root in roots.clone() {
-        if cat.id == "cache.browsers" {
-            if browser_root_running(cat.clone(), root.clone()) is .Some(proc_name) {
-                let reason = proc_name.clone()
-                reason.push(" is running")
-                if blocked_reason.is_empty() { blocked_reason = reason.clone() }
-                whitelisted.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "skipped", reason })
-                continue
-            }
-        }
-        scan_roots.push(root.clone())
-    }
-    if scan_roots.len() == 0u64 && !blocked_reason.is_empty() {
-        let reason = blocked_reason.clone()
-        return Scan { category: cat.clone(), roots, candidates, skipped_reason: reason, blocked_reason, refused, whitelisted }
-    }
+    let self_idx = category_idx(cat.id.clone())
+    let owner_roots = ctx.owner_roots.clone()
+    let blocked_roots = ctx.blocked_roots.clone()
     let now_ns = std.sys.Clock.wall().ns
-    for root in scan_roots {
+    let blocked_seen = ""
+    for root in roots {
         let rv = app.safety.validate_root(root.clone(), home.clone())
         if !rv.allowed {
             refused.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "refused", reason: rv.reason.clone() })
@@ -1738,6 +1925,13 @@ pub fn scan_category_scoped(cat: Category, home: str, whitelist: Vec<str>, gpu: 
                 }
             }
             let path = app.platform.join(p, root.clone(), e.name.clone())
+            if owner_of(owner_roots.clone(), path.clone(), self_idx) != self_idx { continue }
+            let blocked = blocked_reason(blocked_roots.clone(), path.clone())
+            if !blocked.is_empty() {
+                if blocked_seen.is_empty() { blocked_seen = blocked.clone() }
+                whitelisted.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "skipped", reason: blocked })
+                continue
+            }
             if cat.id == "cache.wine" {
                 if !e.name.ends_with(".msi") { continue }
             }
@@ -1746,6 +1940,9 @@ pub fn scan_category_scoped(cat: Category, home: str, whitelist: Vec<str>, gpu: 
             }
             if cat.id == "cache.ai_versions" {
                 if !ai_version_candidate_ok(root.clone(), home.clone(), e.name.clone()) { continue }
+            }
+            if cat.id == "rustup_toolchains" {
+                if !rustup_candidate_ok(home.clone(), e.name.clone()) { continue }
             }
             if cat.id == "tmp.user" {
                 if !tmp_candidate_ok(path.clone(), now_ns) { continue }
@@ -1787,7 +1984,7 @@ pub fn scan_category_scoped(cat: Category, home: str, whitelist: Vec<str>, gpu: 
             })
         }
     }
-    Scan { category: cat.clone(), roots, candidates, skipped_reason: skipped, blocked_reason, refused, whitelisted }
+    Scan { category: cat.clone(), roots, candidates, skipped_reason: skipped, blocked_reason: blocked_seen, refused, whitelisted }
 }
 
 /// The single removal funnel. Re-validates immediately before deleting.
