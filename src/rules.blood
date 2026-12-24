@@ -16,6 +16,7 @@ pub enum RuleFormat {
     Mcdu,
     FreeMyDisk,
     Winapp2,
+    CleanerMl,
 }
 
 pub fn format_name(f: RuleFormat) -> str {
@@ -23,6 +24,7 @@ pub fn format_name(f: RuleFormat) -> str {
         .Mcdu => "mcdu",
         .FreeMyDisk => "freemydisk",
         .Winapp2 => "winapp2",
+        .CleanerMl => "cleanerml",
     }
 }
 
@@ -283,6 +285,7 @@ fn parse_u64_or(v: str, fallback: u64) -> u64 {
 pub fn detect_format(path: str, text: str) -> RuleFormat {
     let low = std.text.lower(path.clone())
     if low.ends_with(".ini") { return .Winapp2 }
+    if low.ends_with(".xml") || text.contains("<cleaner") { return .CleanerMl }
     if text.contains("[[rules]]") { return .Mcdu }
     if text.contains("[rule]") || text.contains("[targets]") || text.contains("[disposal]") { return .FreeMyDisk }
     if text.contains("FileKey") || text.contains("DetectFile=") || text.contains("ExcludeKey") { return .Winapp2 }
@@ -416,6 +419,17 @@ fn parse_freemydisk(text: str, source: str) -> Vec<Rule> {
     out
 }
 
+fn is_private_target(path: str, pattern: str) -> bool {
+    let joined = std.text.lower(path.clone())
+    joined.push(" ".clone())
+    joined.push(std.text.lower(pattern.clone()))
+    let tokens = ["cookie", "history", "logins.json", "login data", "key4.db", "cert9.db", "formhistory", "session", "signons", "bookmark", "web data", "webappsstore", "autofill", "shellbag", "jump list", "mru", "userassist", "recent", "downloads", "places.sqlite", "content-prefs", "permissions", "favicons", "id_rsa", "id_ed25519", ".ssh", ".gnupg"]
+    for t in tokens {
+        if joined.contains(t) { return true }
+    }
+    false
+}
+
 fn parse_winapp2(text: str, source: str) -> Vec<Rule> {
     let out = Vec.new<Rule>()
     let cur = empty_rule(.Winapp2, source.clone())
@@ -456,17 +470,358 @@ fn parse_winapp2(text: str, source: str) -> Vec<Rule> {
                 let expanded_pat = if pat.is_empty() || pat == "*.*" || pat == "*" { "".clone() } else { pat.clone() }
                 let matcher = if flags.contains("recurse") { "recurse".clone() } else { "glob".clone() }
                 if !path.is_empty() {
-                    cur.targets.push(RuleTarget { path: path.clone(), pattern: expanded_pat, matcher })
+                    if is_private_target(path.clone(), expanded_pat.clone()) {
+                        cur.skipped_keys += 1u64
+                    } else {
+                        cur.targets.push(RuleTarget { path: path.clone(), pattern: expanded_pat, matcher })
+                    }
                 }
-            } else if kl.starts_with("regkey") || kl.starts_with("excludekey") || kl == "warning" {
+            } else if kl.starts_with("regkey") || kl.starts_with("excludekey") || kl == "warning" || kl == "specialdetect" {
                 cur.skipped_keys += 1u64
             }
+            // LangSecRef, Detect*, DetectFile* and Default are metadata/detection
+            // hints: they are ignored, never interpreted for deletion.
         }
     }
     if in_section {
         let finished = cur.clone()
         if finished.id.is_empty() { finished.id = section_name.clone() }
         if finished.name.is_empty() { finished.name = section_name.clone() }
+        if finished.risk.is_empty() { finished.risk = "safe".clone() }
+        out.push(finished)
+    }
+    out
+}
+
+struct XmlTag {
+    name: str,
+    closing: bool,
+    attrs: Vec<(str, str)>,
+    text: str,
+}
+
+fn byte_lower(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { return b + 32u8 }
+    b
+}
+
+fn starts_at(text: str, i: u64, lit: str) -> bool {
+    if i + lit.len() > text.len() { return false }
+    let j: u64 = 0
+    while j < lit.len() {
+        if text.byte(i + j) != lit.byte(j) { return false }
+        j += 1u64
+    }
+    true
+}
+
+fn find_sub_ci(text: str, start: u64, lit: str) -> u64 {
+    if lit.is_empty() { return start }
+    let i = start
+    while i + lit.len() <= text.len() {
+        let ok = true
+        let j: u64 = 0
+        while j < lit.len() {
+            if byte_lower(text.byte(i + j)) != byte_lower(lit.byte(j)) {
+                ok = false
+                break
+            }
+            j += 1u64
+        }
+        if ok { return i }
+        i += 1u64
+    }
+    std.u64.MAX
+}
+
+fn xml_unescape(s: str) -> str {
+    let out = s.clone()
+    out = out.replace("&lt;", "<".clone())
+    out = out.replace("&gt;", ">".clone())
+    out = out.replace("&quot;", "\"".clone())
+    out = out.replace("&apos;", "'".clone())
+    out = out.replace("&amp;", "&".clone())
+    out
+}
+
+fn xml_attr(attrs: Vec<(str, str)>, key: str) -> str {
+    for kv in attrs {
+        if kv.0 == key { return kv.1.clone() }
+    }
+    "".clone()
+}
+
+fn parse_attrs(body: str) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    let i: u64 = 0
+    let n = body.len()
+    while i < n {
+        while i < n && (body.byte(i) == 32u8 || body.byte(i) == 9u8 || body.byte(i) == 10u8 || body.byte(i) == 13u8) { i += 1u64 }
+        if i >= n { break }
+        let ks = i
+        while i < n && body.byte(i) != 61u8 && body.byte(i) != 32u8 && body.byte(i) != 9u8 && body.byte(i) != 10u8 && body.byte(i) != 13u8 { i += 1u64 }
+        let key = std.text.lower(body[ks..i].trim().clone())
+        while i < n && (body.byte(i) == 32u8 || body.byte(i) == 9u8 || body.byte(i) == 10u8 || body.byte(i) == 13u8) { i += 1u64 }
+        if i >= n || body.byte(i) != 61u8 {
+            if !key.is_empty() { out.push((key, "".clone())) }
+            continue
+        }
+        i += 1u64
+        while i < n && (body.byte(i) == 32u8 || body.byte(i) == 9u8 || body.byte(i) == 10u8 || body.byte(i) == 13u8) { i += 1u64 }
+        if i >= n { break }
+        let q = body.byte(i)
+        let val = "".clone()
+        if q == 34u8 || q == 39u8 {
+            i += 1u64
+            let vs = i
+            while i < n && body.byte(i) != q { i += 1u64 }
+            val = body[vs..i].clone()
+            if i < n { i += 1u64 }
+        } else {
+            let vs = i
+            while i < n && body.byte(i) != 32u8 && body.byte(i) != 9u8 && body.byte(i) != 10u8 && body.byte(i) != 13u8 { i += 1u64 }
+            val = body[vs..i].clone()
+        }
+        if !key.is_empty() { out.push((key, xml_unescape(val))) }
+    }
+    out
+}
+
+fn parse_xml_tags(text: str) -> Vec<XmlTag> {
+    let out = Vec.new<XmlTag>()
+    let i: u64 = 0
+    let n = text.len()
+    while i < n {
+        while i < n && text.byte(i) != 60u8 { i += 1u64 }
+        if i >= n { break }
+        if starts_at(text, i, "<!--") {
+            let end = find_sub_ci(text, i + 4u64, "-->")
+            if end == std.u64.MAX { break }
+            i = end + 3u64
+            continue
+        }
+        if starts_at(text, i, "<?") || starts_at(text, i, "<!") {
+            let j = i + 2u64
+            while j < n && text.byte(j) != 62u8 { j += 1u64 }
+            if j >= n { break }
+            i = j + 1u64
+            continue
+        }
+        let closing = i + 1u64 < n && text.byte(i + 1u64) == 47u8
+        let start = if closing { i + 2u64 } else { i + 1u64 }
+        let j = start
+        let quote: u8 = 0u8
+        while j < n {
+            let b = text.byte(j)
+            if quote != 0u8 {
+                if b == quote { quote = 0u8 }
+            } else if b == 34u8 || b == 39u8 {
+                quote = b
+            } else if b == 62u8 {
+                break
+            }
+            j += 1u64
+        }
+        if j >= n { break }
+        let inner = text[start..j].trim().clone()
+        let self_closing = inner.ends_with("/")
+        let body = if self_closing && inner.len() > 0u64 { inner[0u64..inner.len() - 1u64].trim().clone() } else { inner }
+        let kpos: u64 = 0
+        while kpos < body.len() && body.byte(kpos) != 32u8 && body.byte(kpos) != 9u8 && body.byte(kpos) != 10u8 && body.byte(kpos) != 13u8 { kpos += 1u64 }
+        let name = std.text.lower(body[0u64..kpos].clone())
+        let attrs = parse_attrs(body[kpos..body.len()].clone())
+        let after = j + 1u64
+        let content = "".clone()
+        let next = after
+        if name == "value" && !closing && !self_closing {
+            let e1 = find_sub_ci(text, after, "</value>")
+            if e1 == std.u64.MAX {
+                content = text[after..n].clone()
+                next = n
+            } else {
+                content = text[after..e1].clone()
+                next = e1 + 8u64
+            }
+        }
+        out.push(XmlTag { name: name.clone(), closing, attrs, text: xml_unescape(content.trim().clone()) })
+        i = next
+    }
+    out
+}
+
+fn os_token_matches(name: str, host: app.platform.Platform) -> bool {
+    let l = std.text.lower(name.trim())
+    if l == "windows" { return host == .Windows }
+    if l == "linux" { return host == .Linux }
+    if l == "macos" || l == "darwin" || l == "osx" { return host == .MacOs }
+    if l == "unix" { return host == .Linux || host == .MacOs }
+    false
+}
+
+fn os_matches(expr: str, host: app.platform.Platform) -> bool {
+    let t = expr.trim()
+    if t.is_empty() { return true }
+    let any_positive = false
+    let matched = false
+    for raw in t.split(",") {
+        let tok = raw.trim()
+        if tok.is_empty() { continue }
+        let neg = tok.starts_with("!")
+        let name = if neg { tok[1u64..tok.len()].clone() } else { tok.clone() }
+        let m = os_token_matches(name.clone(), host)
+        if neg {
+            if m { return false }
+        } else {
+            any_positive = true
+            if m { matched = true }
+        }
+    }
+    if any_positive { matched } else { true }
+}
+
+fn substitute_vars(path: str, entries: Vec<(str, str, str, str)>, host: app.platform.Platform, depth: u64) -> (str, bool) {
+    if depth > 4u64 { return ("".clone(), false) }
+    let out = "".clone()
+    let i: u64 = 0
+    let n = path.len()
+    while i < n {
+        if i + 1u64 < n && path.byte(i) == 36u8 && path.byte(i + 1u64) == 36u8 {
+            let j = find_sub_ci(path, i + 2u64, "$$$$")
+            if j == std.u64.MAX { return ("".clone(), false) }
+            let name = std.text.lower(path[i + 2u64..j].clone())
+            let found = false
+            let val = "".clone()
+            for e in entries.clone() {
+                if e.0 == name && !found {
+                    if os_matches(e.1.clone(), host) && e.2 != "winreg" && !e.3.is_empty() {
+                        found = true
+                        val = e.3.clone()
+                    }
+                }
+            }
+            if !found { return ("".clone(), false) }
+            let (sub, ok) = substitute_vars(val, entries.clone(), host, depth + 1u64)
+            if !ok { return ("".clone(), false) }
+            out.push(sub)
+            i = j + 2u64
+        } else {
+            let start = i
+            i += 1u64
+            while i < n {
+                if i + 1u64 < n && path.byte(i) == 36u8 && path.byte(i + 1u64) == 36u8 { break }
+                i += 1u64
+            }
+            out.push(path[start..i].clone())
+        }
+    }
+    (out, true)
+}
+
+fn strip_trailing_seps(s: str) -> str {
+    let out = s.clone()
+    while out.len() > 1u64 && (out.byte(out.len() - 1u64) == 47u8 || out.byte(out.len() - 1u64) == 92u8) {
+        out = out[0u64..out.len() - 1u64].clone()
+    }
+    out
+}
+
+fn parse_cleanerml(text: str, source: str) -> Vec<Rule> {
+    let out = Vec.new<Rule>()
+    let cur = empty_rule(.CleanerMl, source.clone())
+    let in_cleaner = false
+    let vars = Vec.new<(str, str, str, str)>()
+    let current_var = "".clone()
+    let host = app.platform.host()
+    for tag in parse_xml_tags(text.clone()) {
+        if tag.name == "cleaner" {
+            if tag.closing {
+                if in_cleaner {
+                    let finished = cur.clone()
+                    if finished.id.is_empty() { finished.id = "cleaner".clone() }
+                    if finished.name.is_empty() { finished.name = finished.id.clone() }
+                    if finished.risk.is_empty() { finished.risk = "safe".clone() }
+                    out.push(finished)
+                }
+                in_cleaner = false
+            } else {
+                cur = empty_rule(.CleanerMl, source.clone())
+                cur.platform = "any".clone()
+                let cid = xml_attr(tag.attrs.clone(), "id".clone())
+                cur.id = cid.clone()
+                cur.name = cid.clone()
+                cur.risk = "safe".clone()
+                in_cleaner = true
+                vars = Vec.new<(str, str, str, str)>()
+                current_var = "".clone()
+            }
+            continue
+        }
+        if !in_cleaner { continue }
+        if tag.name == "var" {
+            if tag.closing {
+                current_var = "".clone()
+            } else {
+                current_var = std.text.lower(xml_attr(tag.attrs.clone(), "name".clone()))
+            }
+            continue
+        }
+        if tag.name == "value" && !tag.closing {
+            if !current_var.is_empty() && !tag.text.is_empty() {
+                let osv = xml_attr(tag.attrs.clone(), "os".clone())
+                let search = std.text.lower(xml_attr(tag.attrs.clone(), "search".clone()))
+                vars.push((current_var.clone(), osv, search, tag.text.clone()))
+            }
+            continue
+        }
+        if tag.name == "action" && !tag.closing {
+            let act_os = xml_attr(tag.attrs.clone(), "os".clone())
+            if !os_matches(act_os.clone(), host) { continue }
+            let command = std.text.lower(xml_attr(tag.attrs.clone(), "command".clone()))
+            if command != "delete" {
+                cur.skipped_keys += 1u64
+                continue
+            }
+            if !xml_attr(tag.attrs.clone(), "regex".clone()).is_empty()
+                || !xml_attr(tag.attrs.clone(), "wholeregex".clone()).is_empty()
+                || !xml_attr(tag.attrs.clone(), "nregex".clone()).is_empty()
+                || !xml_attr(tag.attrs.clone(), "nwholeregex".clone()).is_empty()
+                || !xml_attr(tag.attrs.clone(), "skip_open".clone()).is_empty()
+                || !xml_attr(tag.attrs.clone(), "type".clone()).is_empty() {
+                cur.skipped_keys += 1u64
+                continue
+            }
+            let raw_path = xml_attr(tag.attrs.clone(), "path".clone())
+            if raw_path.is_empty() {
+                cur.skipped_keys += 1u64
+                continue
+            }
+            let search = std.text.lower(xml_attr(tag.attrs.clone(), "search".clone()))
+            let (resolved, ok) = substitute_vars(raw_path.clone(), vars.clone(), host, 0u64)
+            if !ok {
+                cur.skipped_keys += 1u64
+                continue
+            }
+            if is_private_target(resolved.clone(), "".clone()) {
+                cur.skipped_keys += 1u64
+                continue
+            }
+            if search == "file" || search == "glob" {
+                let matcher = if search == "glob" || has_wildcard(resolved.clone()) { "glob".clone() } else { "exact".clone() }
+                cur.targets.push(RuleTarget { path: resolved.clone(), pattern: "".clone(), matcher })
+            } else if search == "walk.all" || search == "walk.files" || search == "deep" || search == "walk.top" {
+                let base = strip_trailing_seps(resolved.clone())
+                let pattern = if search == "walk.top" { "*".clone() } else { "**/*".clone() }
+                let matcher = if search == "walk.files" { "walk_files".clone() } else { "glob".clone() }
+                cur.targets.push(RuleTarget { path: base.clone(), pattern, matcher })
+            } else {
+                cur.skipped_keys += 1u64
+            }
+        }
+    }
+    if in_cleaner {
+        let finished = cur.clone()
+        if finished.id.is_empty() { finished.id = "cleaner".clone() }
+        if finished.name.is_empty() { finished.name = finished.id.clone() }
         if finished.risk.is_empty() { finished.risk = "safe".clone() }
         out.push(finished)
     }
@@ -506,6 +861,7 @@ pub fn load_file(path: str) -> RuleFile needs { std.sys.Fs } {
         .Mcdu => parse_mcdu(text.clone(), path.clone()),
         .FreeMyDisk => parse_freemydisk(text.clone(), path.clone()),
         .Winapp2 => parse_winapp2(text.clone(), path.clone()),
+        .CleanerMl => parse_cleanerml(text.clone(), path.clone()),
     }
     RuleFile { path: path.clone(), format: fmt, rules, error: "".clone() }
 }
@@ -557,44 +913,128 @@ fn program_data_value(home: str, p: app.platform.Platform) -> str needs { std.sy
     env_or("PROGRAMDATA".clone(), fb)
 }
 
-/// Expands ${macro} / %MACRO% placeholders. Returns ("", reason) when a macro
-/// is unknown or not available on this platform (fail closed).
-pub fn expand_macros(raw: str, home: str, p: app.platform.Platform) -> (str, str) needs { std.sys.Env } {
+fn macro_error(name: str) -> (str, str) {
+    let m = "macro not available on this platform: ".clone()
+    m.push(name.clone())
+    ("".clone(), m)
+}
+
+fn macro_lookup(name: str, home: str, p: app.platform.Platform) -> (str, str) needs { std.sys.Env } {
+    let n = std.text.lower(name.trim())
+    if n == "home" || n == "userprofile" || n == "user_profile" || n == "profile" {
+        return (home.clone(), "".clone())
+    }
+    if n == "appdata" || n == "app_data" {
+        let v = app_data_value(home.clone(), p)
+        if v.is_empty() { return macro_error(name) }
+        return (v, "".clone())
+    }
+    if n == "localappdata" || n == "local_app_data" || n == "localapp" {
+        let v = local_app_data_value(home.clone(), p)
+        if v.is_empty() { return macro_error(name) }
+        return (v, "".clone())
+    }
+    if n == "temp" || n == "tmp" {
+        let v = temp_value(home.clone(), p)
+        if v.is_empty() { return macro_error(name) }
+        return (v, "".clone())
+    }
+    if n == "programdata" || n == "program_data" || n == "commonappdata" {
+        let v = program_data_value(home.clone(), p)
+        if v.is_empty() { return macro_error(name) }
+        return (v, "".clone())
+    }
+    if n == "locallowappdata" || n == "local_low_app_data" || n == "localappdatalow" {
+        if p != .Windows { return macro_error(name) }
+        return (app.platform.join(p, home.clone(), "AppData/LocalLow".clone()), "".clone())
+    }
+    if n == "xdg_config_home" || n == "config" {
+        if p == .Windows { return macro_error(name) }
+        return (env_or("XDG_CONFIG_HOME".clone(), app.platform.join(p, home.clone(), ".config".clone())), "".clone())
+    }
+    if n == "xdg_cache_home" || n == "cache" {
+        if p == .Windows { return macro_error(name) }
+        return (env_or("XDG_CACHE_HOME".clone(), app.platform.join(p, home.clone(), ".cache".clone())), "".clone())
+    }
+    if n == "xdg_data_home" {
+        if p == .Windows { return macro_error(name) }
+        return (env_or("XDG_DATA_HOME".clone(), app.platform.join(p, home.clone(), ".local/share".clone())), "".clone())
+    }
+    if n == "xdg_state_home" {
+        if p == .Windows { return macro_error(name) }
+        return (env_or("XDG_STATE_HOME".clone(), app.platform.join(p, home.clone(), ".local/state".clone())), "".clone())
+    }
+    macro_error(name)
+}
+
+fn expand_tilde(raw: str, home: str, p: app.platform.Platform) -> str {
     let s = raw.clone()
-    let ad = app_data_value(home.clone(), p)
-    let lad = local_app_data_value(home.clone(), p)
-    let tmp = temp_value(home.clone(), p)
-    let pd = program_data_value(home.clone(), p)
-    let pairs = [
-        (r"${HOME}", home.clone()),
-        (r"${home}", home.clone()),
-        (r"${user_profile}", home.clone()),
-        ("%USERPROFILE%", home.clone()),
-        (r"${app_data}", ad.clone()),
-        ("%APPDATA%", ad.clone()),
-        (r"${local_app_data}", lad.clone()),
-        ("%LOCALAPPDATA%", lad.clone()),
-        (r"${temp}", tmp.clone()),
-        (r"${tmp}", tmp.clone()),
-        ("%TEMP%", tmp.clone()),
-        ("%TMP%", tmp.clone()),
-        (r"${program_data}", pd.clone()),
-        ("%PROGRAMDATA%", pd.clone()),
-    ]
-    for pr in pairs {
-        if s.contains(pr.0) {
-            if pr.1.is_empty() {
-                let m = "macro not available on this platform: ".clone()
-                m.push(pr.0.clone())
-                return ("".clone(), m)
+    if s == "~" { return home.clone() }
+    if p == .Windows {
+        if s.starts_with("~/") || s.starts_with("~\\") {
+            return app.platform.join(p, home.clone(), s[2u64..s.len()].clone())
+        }
+    } else if s.starts_with("~/") {
+        return app.platform.join(p, home.clone(), s[2u64..s.len()].clone())
+    }
+    s
+}
+
+/// Expands %NAME%, $NAME, $NAME$, ${name} and ~/ placeholders
+/// case-insensitively. Returns ("", reason) when a macro is unknown or not
+/// available on this platform (fail closed).
+pub fn expand_macros(raw: str, home: str, p: app.platform.Platform) -> (str, str) needs { std.sys.Env } {
+    let s = expand_tilde(raw, home.clone(), p)
+    let out = "".clone()
+    let i: u64 = 0
+    let n = s.len()
+    while i < n {
+        let b = s.byte(i)
+        if b == 37u8 {
+            let j = i + 1u64
+            while j < n && s.byte(j) != 37u8 { j += 1u64 }
+            if j >= n { return ("".clone(), "unterminated macro in rule path".clone()) }
+            let name = s[i + 1u64..j].clone()
+            if name.is_empty() { return ("".clone(), "empty macro in rule path".clone()) }
+            let (val, err) = macro_lookup(name, home.clone(), p)
+            if !err.is_empty() { return ("".clone(), err) }
+            out.push(val)
+            i = j + 1u64
+        } else if b == 36u8 {
+            if i + 1u64 < n && s.byte(i + 1u64) == 36u8 {
+                return ("".clone(), "unresolved corpus variable in rule path".clone())
             }
-            s = s.replace(pr.0, pr.1.clone())
+            if i + 1u64 < n && s.byte(i + 1u64) == 123u8 {
+                let j = i + 2u64
+                while j < n && s.byte(j) != 125u8 { j += 1u64 }
+                if j >= n { return ("".clone(), "unterminated macro in rule path".clone()) }
+                let name = s[i + 2u64..j].clone()
+                let (val, err) = macro_lookup(name, home.clone(), p)
+                if !err.is_empty() { return ("".clone(), err) }
+                out.push(val)
+                i = j + 1u64
+            } else {
+                let j = i + 1u64
+                while j < n && (is_alnum(s.byte(j)) || s.byte(j) == 95u8) { j += 1u64 }
+                if j == i + 1u64 {
+                    out.push("$$".clone())
+                    i += 1u64
+                    continue
+                }
+                let name = s[i + 1u64..j].clone()
+                if j < n && s.byte(j) == 36u8 { j += 1u64 }
+                let (val, err) = macro_lookup(name, home.clone(), p)
+                if !err.is_empty() { return ("".clone(), err) }
+                out.push(val)
+                i = j
+            }
+        } else {
+            let start = i
+            while i < n && s.byte(i) != 37u8 && s.byte(i) != 36u8 { i += 1u64 }
+            out.push(s[start..i].clone())
         }
     }
-    if s.contains(r"${") || s.contains("%") {
-        return ("".clone(), "unsupported macro in rule path".clone())
-    }
-    (app.platform.native_rel(p, s), "".clone())
+    (app.platform.native_rel(p, out), "".clone())
 }
 
 fn has_wildcard(s: str) -> bool {
@@ -627,25 +1067,40 @@ fn prefix_before_wildcard(path: str, p: app.platform.Platform) -> str {
     path[0u64..end].clone()
 }
 
-fn user_scope_roots(home: str) -> Vec<str> needs { std.sys.Env } {
-    let p = app.platform.host()
+fn under_home_on(p: app.platform.Platform, path: str, home: str) -> bool {
+    let n = app.safety.normalize_on(p, path)
+    let h = app.safety.normalize_on(p, home)
+    return app.safety.is_strict_descendant_in(p, n, h)
+}
+
+fn push_if_under_home(mut out: Vec<str>, p: app.platform.Platform, path: str, home: str) {
+    if path.is_empty() { return }
+    if under_home_on(p, path.clone(), home) { out.push(path.clone()) }
+}
+
+fn user_scope_roots_on(p: app.platform.Platform, home: str) -> Vec<str> needs { std.sys.Env } {
     let out = Vec.new<str>()
     out.push(home.clone())
-    let xdg_cache = env_or("XDG_CACHE_HOME".clone(), app.platform.join(p, home.clone(), ".cache".clone()))
-    out.push(xdg_cache)
-    let xdg_config = env_or("XDG_CONFIG_HOME".clone(), app.platform.join(p, home.clone(), ".config".clone()))
-    out.push(xdg_config)
-    let xdg_data = env_or("XDG_DATA_HOME".clone(), app.platform.join(p, home.clone(), ".local/share".clone()))
-    out.push(xdg_data)
-    let xdg_state = env_or("XDG_STATE_HOME".clone(), app.platform.join(p, home.clone(), ".local/state".clone()))
-    out.push(xdg_state)
+    if p != .Windows {
+        let fallback_cache = app.platform.join(p, home.clone(), ".cache".clone())
+        push_if_under_home(mut out, p, env_or("XDG_CACHE_HOME".clone(), fallback_cache), home.clone())
+        let fallback_config = app.platform.join(p, home.clone(), ".config".clone())
+        push_if_under_home(mut out, p, env_or("XDG_CONFIG_HOME".clone(), fallback_config), home.clone())
+        let fallback_data = app.platform.join(p, home.clone(), ".local/share".clone())
+        push_if_under_home(mut out, p, env_or("XDG_DATA_HOME".clone(), fallback_data), home.clone())
+        let fallback_state = app.platform.join(p, home.clone(), ".local/state".clone())
+        push_if_under_home(mut out, p, env_or("XDG_STATE_HOME".clone(), fallback_state), home.clone())
+    }
     let tmp = temp_value(home.clone(), p)
-    if !tmp.is_empty() { out.push(tmp) }
+    if !tmp.is_empty() && under_home_on(p, tmp.clone(), home.clone()) {
+        out.push(tmp)
+    }
     if p == .Windows {
         let lad = local_app_data_value(home.clone(), p)
-        if !lad.is_empty() { out.push(lad) }
+        push_if_under_home(mut out, p, lad, home.clone())
         let ad = app_data_value(home.clone(), p)
-        if !ad.is_empty() { out.push(ad) }
+        push_if_under_home(mut out, p, ad, home.clone())
+        push_if_under_home(mut out, p, app.platform.join(p, home.clone(), "AppData/LocalLow".clone()), home.clone())
     } else {
         out.push("/tmp".clone())
         out.push("/var/tmp".clone())
@@ -653,18 +1108,21 @@ fn user_scope_roots(home: str) -> Vec<str> needs { std.sys.Env } {
     out
 }
 
-fn in_user_scope(path: str, home: str) -> bool needs { std.sys.Env } {
-    let p = app.platform.host()
+fn in_user_scope_on(p: app.platform.Platform, path: str, home: str) -> bool needs { std.sys.Env } {
     let n = app.safety.normalize_on(p, path)
-    for r in user_scope_roots(home) {
+    for r in user_scope_roots_on(p, home) {
         let nr = app.safety.normalize_on(p, r)
         if app.safety.is_strict_descendant_in(p, n.clone(), nr.clone()) { return true }
     }
     false
 }
 
+fn parent_dir_on(p: app.platform.Platform, path: str) -> str {
+    try { std.path.parent_in(app.platform.flavor(p), path)? } catch { std.NotFound { .. } => "" }
+}
+
 fn parent_dir(path: str) -> str {
-    try { std.path.parent_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "" }
+    parent_dir_on(app.platform.host(), path)
 }
 
 fn pattern_shape_ok(pattern: str) -> bool {
@@ -690,6 +1148,7 @@ pub struct RuleCheck {
     pub targets: Vec<str>,
     pub protect_subpaths: Vec<str>,
     pub skipped_keys: u64,
+    pub skipped_targets: u64,
 }
 
 fn refuse_check(c: RuleCheck, reason: str) -> RuleCheck {
@@ -706,14 +1165,20 @@ fn refuse_check(c: RuleCheck, reason: str) -> RuleCheck {
         targets: c.targets.clone()
         protect_subpaths: c.protect_subpaths.clone()
         skipped_keys: c.skipped_keys
+        skipped_targets: c.skipped_targets
     }
 }
 
 /// Runs a rule through the fail-closed funnel before any path is scanned.
 pub fn validate_rule(rule: Rule, home: str) -> RuleCheck needs { std.sys.Fs, std.sys.Env } {
-    let p = app.platform.host()
+    validate_rule_on(rule, home, app.platform.host())
+}
+
+/// Same funnel for an explicit platform (used by corpus coverage tests).
+pub fn validate_rule_on(rule: Rule, home: str, p: app.platform.Platform) -> RuleCheck needs { std.sys.Fs, std.sys.Env } {
     let host = app.platform.name(p)
     let targets_out = Vec.new<str>()
+    let skipped_targets: u64 = 0
     let check = RuleCheck {
         id: if rule.id.is_empty() { rule.name.clone() } else { rule.id.clone() }
         name: rule.name.clone()
@@ -727,6 +1192,7 @@ pub fn validate_rule(rule: Rule, home: str) -> RuleCheck needs { std.sys.Fs, std
         targets: []
         protect_subpaths: rule.protect_subpaths.clone()
         skipped_keys: rule.skipped_keys
+        skipped_targets: 0u64
     }
     let rp = std.text.lower(rule.platform.clone())
     if !rp.is_empty() && rp != "any" && rp != host {
@@ -750,7 +1216,10 @@ pub fn validate_rule(rule: Rule, home: str) -> RuleCheck needs { std.sys.Fs, std
             return refuse_check(check, "malformed or traversal pattern in rule target".clone())
         }
         let (expanded, err) = expand_macros(t.path.clone(), home.clone(), p)
-        if !err.is_empty() { return refuse_check(check, err) }
+        if !err.is_empty() {
+            skipped_targets += 1u64
+            continue
+        }
         if expanded.is_empty() || app.safety.has_control(expanded.clone()) {
             return refuse_check(check, "empty or control-character path in rule target".clone())
         }
@@ -759,42 +1228,56 @@ pub fn validate_rule(rule: Rule, home: str) -> RuleCheck needs { std.sys.Fs, std
         }
         let root_candidate = expanded.clone()
         if t.matcher == "exact" {
-            let parent = parent_dir(expanded.clone())
+            let parent = parent_dir_on(p, expanded.clone())
             if parent.is_empty() {
-                return refuse_check(check, "exact target has no parent directory".clone())
+                skipped_targets += 1u64
+                continue
             }
-            let lex = app.safety.lexical_candidate(expanded.clone(), parent.clone(), home.clone())
-            if !lex.allowed { return refuse_check(check, lex.reason.clone()) }
-            if !in_user_scope(parent.clone(), home.clone()) {
-                return refuse_check(check, "target is outside the user-scope allow-list".clone())
+            let lex = app.safety.lexical_candidate_in(p, expanded.clone(), parent.clone(), home.clone())
+            if !lex.allowed {
+                skipped_targets += 1u64
+                continue
+            }
+            if !in_user_scope_on(p, parent.clone(), home.clone()) {
+                skipped_targets += 1u64
+                continue
             }
             root_candidate = parent.clone()
         } else {
             if has_wildcard(expanded.clone()) {
                 root_candidate = prefix_before_wildcard(expanded.clone(), p)
                 if root_candidate.is_empty() {
-                    return refuse_check(check, "glob target has no static root".clone())
+                    skipped_targets += 1u64
+                    continue
                 }
             }
-            if !in_user_scope(root_candidate.clone(), home.clone()) {
-                return refuse_check(check, "target is outside the user-scope allow-list".clone())
+            if !in_user_scope_on(p, root_candidate.clone(), home.clone()) {
+                skipped_targets += 1u64
+                continue
             }
         }
-        let vr = app.safety.validate_root(root_candidate.clone(), home.clone())
-        if !vr.allowed { return refuse_check(check, vr.reason.clone()) }
-        let dr = app.safety.denied_reason(root_candidate.clone(), home.clone())
-        if dr is .Some(r) { return refuse_check(check, r) }
+        let vr = app.safety.validate_root_in(p, root_candidate.clone(), home.clone())
+        if !vr.allowed {
+            skipped_targets += 1u64
+            continue
+        }
+        let dr = app.safety.denied_reason_on(p, root_candidate.clone(), home.clone())
+        if dr is .Some(r) {
+            skipped_targets += 1u64
+            continue
+        }
         let preview = if t.pattern.is_empty() {
             expanded.clone()
         } else {
-            let s = expanded.clone()
-            s.push("/".clone())
-            s.push(t.pattern.clone())
-            s
+            app.platform.join(p, expanded.clone(), t.pattern.clone())
         }
         targets_out.push(preview)
     }
+    if targets_out.len() == 0u64 {
+        return refuse_check(check, "no in-scope file targets passed the safety funnel".clone())
+    }
     check.targets = targets_out
+    check.skipped_targets = skipped_targets
     check
 }
 
@@ -1028,7 +1511,24 @@ fn add_recursive(c: Collector, dir: str, root: str, pattern: str, depth: u64, ma
     }
 }
 
+fn add_files_recursive(c: Collector, dir: str, root: str, depth: u64, max_depth: u64, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs } {
+    if depth > max_depth { return }
+    let p = app.platform.host()
+    for e in list_dir(dir.clone()) {
+        let path = app.platform.join(p, dir.clone(), e.name.clone())
+        if e.kind == .Dir {
+            add_files_recursive(c.clone(), path, root.clone(), depth + 1u64, max_depth, mut cands, mut refused, mut whitelisted)
+        } else if e.kind == .File {
+            add_candidate(c.clone(), path, root.clone(), mut cands, mut refused, mut whitelisted)
+        }
+    }
+}
+
 fn scan_pattern(c: Collector, base: str, root: str, pattern: str, matcher: str, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs } {
+    if matcher == "walk_files" {
+        add_files_recursive(c.clone(), base.clone(), root, 0u64, 6u64, mut cands, mut refused, mut whitelisted)
+        return
+    }
     if pattern.is_empty() {
         add_candidate(c.clone(), base.clone(), root, mut cands, mut refused, mut whitelisted)
         return
