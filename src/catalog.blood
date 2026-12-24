@@ -1551,6 +1551,7 @@ pub struct Scan {
     pub roots: Vec<str>
     pub candidates: Vec<Candidate>
     pub skipped_reason: str
+    pub blocked_reason: str
     pub refused: Vec<ItemResult>
     pub whitelisted: Vec<ItemResult>
 }
@@ -1622,26 +1623,105 @@ fn ai_version_candidate_ok(root: str, home: str, name: str) -> bool needs { std.
     active != name
 }
 
+fn root_matches_scope(root: str, scope: Vec<str>) -> bool {
+    if scope.len() == 0u64 { return true }
+    let low = std.text.lower(root.clone())
+    for marker in scope {
+        if low.contains(std.text.lower(marker.clone())) { return true }
+    }
+    false
+}
+
+/// Narrows cache.browsers' category-wide guard to the browser owning `root`:
+/// a running Brave never blocks Firefox/Chrome caches and vice versa.
+pub fn browser_guard_procs(root: str, all: Vec<str>) -> Vec<str> {
+    let low = std.text.lower(root.clone())
+    let wanted = Vec.new<str>()
+    if low.contains("mozilla") || low.contains("firefox") {
+        wanted.push("firefox".clone())
+        wanted.push("firefox-esr".clone())
+    } else if low.contains("brave") {
+        wanted.push("brave".clone())
+    } else if low.contains("chromium") {
+        wanted.push("chromium".clone())
+    } else if low.contains("chrome") {
+        wanted.push("chrome".clone())
+    } else if low.contains("edge") {
+        wanted.push("msedge".clone())
+    } else if low.contains("vivaldi") {
+        wanted.push("vivaldi-bin".clone())
+    } else if low.contains("/zen") || low.contains("\\zen") {
+        wanted.push("zen".clone())
+        wanted.push("zen-bin".clone())
+    }
+    let out = Vec.new<str>()
+    for p in all.clone() {
+        for w in wanted.clone() {
+            if p == w { out.push(p.clone()) }
+        }
+    }
+    if out.len() == 0u64 { return all.clone() }
+    out
+}
+
+fn browser_root_running(cat: Category, root: str) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    for p in browser_guard_procs(root, cat.procs.clone()) {
+        if process_running(p) { return .Some(p.clone()) }
+    }
+    .None
+}
+
 /// Enumerates and validates deletion candidates for one category.
 /// No filesystem mutation happens here: the same scan feeds both the
 /// dry-run preview and the real deletion pass.
 pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    scan_category_scoped(cat, home, whitelist, gpu, Vec.new<str>())
+}
+
+/// Like `scan_category`, but restricted to the declared roots containing one
+/// of `scope`'s path markers (an empty scope scans every root). Used by the
+/// BleachBit cleaner aliases so `npm.cache` only touches npm's cache.
+pub fn scan_category_scoped(cat: Category, home: str, whitelist: Vec<str>, gpu: bool, scope: Vec<str>) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let candidates = Vec.new<Candidate>()
     let refused = Vec.new<ItemResult>()
     let whitelisted = Vec.new<ItemResult>()
     let skipped = ""
+    let blocked_reason = ""
     if cat.is_command {
-        return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: skipped, refused, whitelisted }
+        return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: skipped, blocked_reason, refused, whitelisted }
     }
-    if running_process(cat.clone()) is .Some(proc_name) {
-        let reason = proc_name.clone()
-        reason.push(" is running")
-        return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: reason, refused, whitelisted }
+    if cat.id != "cache.browsers" {
+        if running_process(cat.clone()) is .Some(proc_name) {
+            let reason = proc_name.clone()
+            reason.push(" is running")
+            return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: reason, blocked_reason, refused, whitelisted }
+        }
     }
     let p = app.platform.host()
-    let roots = expand_roots(cat.clone(), home.clone())
+    let all_roots = expand_roots(cat.clone(), home.clone())
+    let roots = Vec.new<str>()
+    for r in all_roots {
+        if root_matches_scope(r.clone(), scope.clone()) { push_unique(mut roots, r.clone()) }
+    }
+    let scan_roots = Vec.new<str>()
+    for root in roots.clone() {
+        if cat.id == "cache.browsers" {
+            if browser_root_running(cat.clone(), root.clone()) is .Some(proc_name) {
+                let reason = proc_name.clone()
+                reason.push(" is running")
+                if blocked_reason.is_empty() { blocked_reason = reason.clone() }
+                whitelisted.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "skipped", reason })
+                continue
+            }
+        }
+        scan_roots.push(root.clone())
+    }
+    if scan_roots.len() == 0u64 && !blocked_reason.is_empty() {
+        let reason = blocked_reason.clone()
+        return Scan { category: cat.clone(), roots, candidates, skipped_reason: reason, blocked_reason, refused, whitelisted }
+    }
     let now_ns = std.sys.Clock.wall().ns
-    for root in roots {
+    for root in scan_roots {
         let rv = app.safety.validate_root(root.clone(), home.clone())
         if !rv.allowed {
             refused.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "refused", reason: rv.reason.clone() })
@@ -1685,7 +1765,11 @@ pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -
             }
             let verdict = app.safety.validate_candidate(path.clone(), root.clone(), home.clone())
             if !verdict.allowed {
-                refused.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "refused", reason: verdict.reason.clone() })
+                if verdict.reason == "candidate is a symlink" {
+                    whitelisted.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "skipped", reason: "symlink (not followed)".clone() })
+                } else {
+                    refused.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "refused", reason: verdict.reason.clone() })
+                }
                 continue
             }
             let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => continue }
@@ -1703,7 +1787,7 @@ pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -
             })
         }
     }
-    Scan { category: cat.clone(), roots, candidates, skipped_reason: skipped, refused, whitelisted }
+    Scan { category: cat.clone(), roots, candidates, skipped_reason: skipped, blocked_reason, refused, whitelisted }
 }
 
 /// The single removal funnel. Re-validates immediately before deleting.

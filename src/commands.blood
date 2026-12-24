@@ -122,7 +122,7 @@ pub struct StatusReport {
     pub top_consumers: Vec<CacheUsage>,
     pub last_cleanup_at: str,
     pub last_cleanup_bytes: u64,
-    pub last_cleanup_path: str,
+    pub last_cleanup_items: u64,
     pub history_entries: u64,
 }
 
@@ -195,11 +195,11 @@ pub fn status_snapshot(home: str, state_dir: str) -> StatusReport needs { std.sy
     }
     let last_at = "".clone()
     let last_bytes: u64 = 0
-    let last_path = "".clone()
-    if app.history.last_clean(state_dir.clone()) is .Some(e) {
-        last_at = e.ts.clone()
-        last_bytes = e.bytes
-        last_path = e.path.clone()
+    let last_items: u64 = 0
+    if app.history.last_clean_run(state_dir.clone()) is .Some(run) {
+        last_at = run.ts.clone()
+        last_bytes = run.bytes
+        last_items = run.items
     }
     let entries = app.history.read_entries(state_dir)
     StatusReport {
@@ -213,7 +213,7 @@ pub fn status_snapshot(home: str, state_dir: str) -> StatusReport needs { std.sy
         top_consumers: top,
         last_cleanup_at: last_at,
         last_cleanup_bytes: last_bytes,
-        last_cleanup_path: last_path,
+        last_cleanup_items: last_items,
         history_entries: entries.len(),
     }
 }
@@ -433,11 +433,11 @@ pub fn print_status(r: StatusReport) needs { std.sys.Stdio } {
     if r.last_cleanup_at.is_empty() {
         last.push("never\n")
     } else {
-        last.push(r.last_cleanup_at.clone())
-        last.push(" · ")
         last.push(format_bytes(r.last_cleanup_bytes))
         last.push(" · ")
-        last.push(r.last_cleanup_path.clone())
+        std.text.push_u64(mut last, r.last_cleanup_items)
+        last.push(" items · ")
+        last.push(r.last_cleanup_at.clone())
         last.push("\n")
     }
     out(last)

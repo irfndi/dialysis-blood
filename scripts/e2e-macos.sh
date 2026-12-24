@@ -113,7 +113,8 @@ PY
 python3 - "$TMP/history.json" "$STATE_DIR" <<'PY'
 import json, os, sys
 h = json.load(open(sys.argv[1]))
-assert h["command"] == "history" and h["count"] >= 8, h["count"]
+assert h["command"] == "history" and h["count"] >= 5, h["count"]
+assert {e["result"] for e in h["entries"]} == {"removed"}, h["entries"]
 assert os.path.exists(os.path.join(sys.argv[2], "history.jsonl"))
 PY
 
@@ -122,7 +123,8 @@ python3 - "$TMP/status.json" <<'PY'
 import json, sys
 s = json.load(open(sys.argv[1]))
 assert s["command"] == "status" and s["os"] == "macos", s
-assert s["history_entries"] >= 8
+assert s["history_entries"] >= 5
+assert s["last_cleanup_items"] >= 1 and s["last_cleanup_bytes"] > 0
 PY
 
 echo "e2e-macos: PASS"

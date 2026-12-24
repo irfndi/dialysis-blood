@@ -1,5 +1,10 @@
 namespace app.cleaner
 
+pub struct Scope {
+    pub category: str,
+    pub markers: Vec<str>,
+}
+
 pub struct CleanOpts {
     pub dry_run: bool,
     pub log: bool,
@@ -16,6 +21,17 @@ pub struct CleanOpts {
     pub categories: Vec<str>,
     pub mole_whitelist: bool,
     pub rules: Vec<app.rules.Rule>,
+    pub scopes: Vec<Scope>,
+}
+
+fn scope_markers(scopes: Vec<Scope>, category: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for s in scopes {
+        if s.category == category {
+            for m in s.markers { out.push(m.clone()) }
+        }
+    }
+    out
 }
 
 @derive(std.Json)
@@ -122,6 +138,7 @@ pub fn select_categories(opts: CleanOpts, cats: Vec<app.catalog.Category>) -> Se
 
 fn log_entry(enabled: bool, state_dir: str, run_id: str, ts: str, cat: str, path: str, bytes: u64, result: str, reason: str) needs { std.sys.Fs, std.sys.Env } {
     if !enabled { return }
+    if result != "removed" { return }
     if !app.history.logging_enabled() { return }
     let entry = app.history.HistoryEntry {
         ts: ts.clone()
@@ -383,13 +400,13 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
             continue
         }
         if cat.is_command {
-            let (cr, code) = run_command_category(cat.clone(), CleanOpts { dry_run: opts.dry_run, log: opts.log, yes: opts.yes, json: opts.json, verbose: opts.verbose, debug: opts.debug, no_color: opts.no_color, gpu_shaders: opts.gpu_shaders, system: opts.system, docker: opts.docker, only: [], skip: [], categories: [], mole_whitelist: false, rules: [] }, home, state_dir, run_id.clone(), ts.clone(), mut items)
+            let (cr, code) = run_command_category(cat.clone(), CleanOpts { dry_run: opts.dry_run, log: opts.log, yes: opts.yes, json: opts.json, verbose: opts.verbose, debug: opts.debug, no_color: opts.no_color, gpu_shaders: opts.gpu_shaders, system: opts.system, docker: opts.docker, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }, home, state_dir, run_id.clone(), ts.clone(), mut items)
             if code == 4u8 { partial = true }
             if code == 124u8 { timed_out = true }
             results.push(cr)
             continue
         }
-        let scan = app.catalog.scan_category(cat.clone(), home, entries.clone(), opts.gpu_shaders)
+        let scan = app.catalog.scan_category_scoped(cat.clone(), home, entries.clone(), opts.gpu_shaders, scope_markers(opts.scopes.clone(), cat.id.clone()))
         if !scan.skipped_reason.is_empty() {
             let reason = scan.skipped_reason.clone()
             results.push(CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason: reason.clone() })
@@ -397,7 +414,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
             not_cleaned.push(skip_item.clone())
             items.push(skip_item)
             log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), "", 0u64, "skipped", reason)
-            partial = true
+            if !opts.dry_run { partial = true }
             continue
         }
         for r in scan.refused {
@@ -458,6 +475,12 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
             "removed"
         }
         let reason = if cat_items == 0u64 && status == "empty" { "nothing to clean".clone() } else { "".clone() }
+        if !scan.blocked_reason.is_empty() {
+            if !reason.is_empty() { reason.push("; ") }
+            reason.push("skipped: ".clone())
+            reason.push(scan.blocked_reason.clone())
+            if !opts.dry_run { partial = true }
+        }
         results.push(CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: cat_bytes, items: cat_items, status, reason })
         total += cat_bytes
     }
