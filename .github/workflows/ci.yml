@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood
+        run: |
+          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Install Lean 4
+        run: |
+          if ! command -v lean >/dev/null 2>&1; then
+            curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh
+            sh /tmp/elan-init.sh -y --default-toolchain leanprover/lean4:v4.20.0
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Blood unit and property tests
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          blood test 2>&1 | tee ci-logs/blood-test.log
+
+      - name: Build dialysis binary
+        shell: bash
+        run: |
+          set -o pipefail
+          blood build -o dialysis 2>&1 | tee ci-logs/build.log
+
+      - name: Seeded fuzz sweep
+        shell: bash
+        run: |
+          set -o pipefail
+          ./scripts/fuzz.sh 2>&1 | tee ci-logs/fuzz.log
+
+      - name: End-to-end tests and PTY TUI smoke
+        shell: bash
+        run: |
+          set -o pipefail
+          DIALYSIS_BIN="$PWD/dialysis" ./scripts/e2e.sh 2>&1 | tee ci-logs/e2e.log
+
+      - name: TLA+ safety model check (everystate)
+        shell: bash
+        run: |
+          set -o pipefail
+          ./scripts/check-tla.sh 2>&1 | tee ci-logs/tla.log
+
+      - name: Lean 4 invariant proofs
+        shell: bash
+        run: |
+          set -o pipefail
+          ./scripts/check-lean.sh 2>&1 | tee ci-logs/lean.log
+
+      - name: Upload CI logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs
+          path: ci-logs
+
+      - name: File or update failure issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          cat ci-logs/*.log > ci-logs/all.log 2>/dev/null || true
+          node scripts/report-failure.mjs \
+            --kind ci \
+            --name "${{ github.workflow }}" \
+            --command "gh run view ${{ github.run_id }} --log-failed" \
+            --exit-code 1 \
+            --log ci-logs/all.log \
+            --artifact "ci-logs (GitHub Actions artifact ${{ github.run_id }})" \
+            --seed "${DIALYSIS_FUZZ_SEEDS:-0:16}" || true

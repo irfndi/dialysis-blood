@@ -1,0 +1,514 @@
+namespace app.catalog
+
+pub struct RootSpec {
+    pub base: u8,
+    pub rel: str,
+}
+
+pub struct Category {
+    pub id: str,
+    pub title: str,
+    pub tier: u8,
+    pub default_on: bool,
+    pub privilege: str,
+    pub description: str,
+    pub roots: Vec<RootSpec>,
+    pub procs: Vec<str>,
+    pub is_command: bool,
+    pub command: str,
+}
+
+fn home_root(rel: str) -> RootSpec { RootSpec { base: 0u8, rel: rel.clone() } }
+fn abs_root(rel: str) -> RootSpec { RootSpec { base: 1u8, rel: rel.clone() } }
+fn profile_root(rel: str) -> RootSpec { RootSpec { base: 2u8, rel: rel.clone() } }
+fn glob_cache_root(rel: str) -> RootSpec { RootSpec { base: 3u8, rel: rel.clone() } }
+
+/// Static Linux catalog for milestone 1. Tier 1 = A (on by default),
+/// Tier 2 = B (opt-in). Every root is user-owned; no sudo path exists
+/// except the opt-in journalctl vacuum.
+pub fn categories() -> Vec<Category> {
+    let cats = Vec.new<Category>()
+
+    cats.push(Category {
+        id: "cache.user"
+        title: "Cache · user apps"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Allow-listed ~/.cache subdirectories (thumbnails, fontconfig)"
+        roots: [home_root(".cache/thumbnails"), home_root(".cache/fontconfig")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.devtools"
+        title: "Cache · dev tools"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "npm, pip, uv, yarn, pnpm, Go, Cargo, Gradle, Playwright, puppeteer and JetBrains caches"
+        roots: [
+            home_root(".cache/pip"),
+            home_root(".cache/uv"),
+            home_root(".cache/yarn"),
+            home_root(".cache/pnpm"),
+            home_root(".cache/go-build"),
+            home_root(".cache/ms-playwright"),
+            home_root(".cache/puppeteer"),
+            home_root(".cache/JetBrains"),
+            home_root(".npm/_cacache"),
+            home_root(".cargo/registry/cache"),
+            home_root("go/pkg/mod/cache/download"),
+            home_root(".gradle/caches"),
+        ]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.browsers"
+        title: "Cache · browsers"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Firefox, Chrome, Chromium, Brave, Edge and Firefox profile caches (skipped while running)"
+        roots: [
+            home_root(".cache/mozilla/firefox"),
+            home_root(".cache/google-chrome"),
+            home_root(".cache/chromium"),
+            home_root(".cache/BraveSoftware"),
+            glob_cache_root(".mozilla/firefox"),
+            profile_root(".config/google-chrome"),
+            profile_root(".config/chromium"),
+            profile_root(".config/BraveSoftware"),
+            profile_root(".config/microsoft-edge"),
+        ]
+        procs: ["firefox", "chrome", "chromium", "brave", "msedge"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.electron"
+        title: "Cache · Electron apps"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Known Electron app caches under ~/.config (Slack, VS Code, Cursor, Discord, Obsidian)"
+        roots: [
+            home_root(".config/Slack/Cache"),
+            home_root(".config/Slack/Code Cache"),
+            home_root(".config/Slack/GPUCache"),
+            home_root(".config/Slack/Partitions"),
+            home_root(".config/Code/Cache"),
+            home_root(".config/Code/Code Cache"),
+            home_root(".config/Code/GPUCache"),
+            home_root(".config/Cursor/Cache"),
+            home_root(".config/Cursor/Code Cache"),
+            home_root(".config/Cursor/GPUCache"),
+            home_root(".config/discord/Cache"),
+            home_root(".config/discord/Code Cache"),
+            home_root(".config/discord/GPUCache"),
+            home_root(".config/Obsidian/Cache"),
+            home_root(".config/Obsidian/Code Cache"),
+            home_root(".config/Obsidian/GPUCache"),
+        ]
+        procs: ["slack", "code", "cursor", "discord", "obsidian"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "tmp.user"
+        title: "Temp · user files"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Own files in /tmp and /var/tmp older than 7 days"
+        roots: [abs_root("/tmp"), abs_root("/var/tmp")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "trash"
+        title: "Trash"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Freedesktop trash entries matched by .trashinfo"
+        roots: [home_root(".local/share/Trash/files"), home_root(".local/share/Trash/info")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "gpu_shaders"
+        title: "GPU shader caches"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Mesa and NVIDIA shader caches (opt-in with --gpu-shaders)"
+        roots: [home_root(".cache/mesa_shader_cache"), home_root(".cache/mesa_shader_cache_db"), home_root(".cache/nvidia")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "system.journal"
+        title: "System · journal"
+        tier: 2u8
+        default_on: false
+        privilege: "system"
+        description: "journalctl --vacuum-size=100M (opt-in with --system; asks for sudo itself)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "journalctl --vacuum-size=100M"
+    })
+
+    cats
+}
+
+pub fn find_category(cats: Vec<Category>, id: str) -> Option<Category> {
+    for c in cats {
+        if c.id == id { return .Some(c.clone()) }
+    }
+    .None
+}
+
+pub fn expand_roots(cat: Category, home: str) -> Vec<str> needs { std.sys.Fs } {
+    let out = Vec.new<str>()
+    for spec in cat.roots {
+        if spec.base == 1u8 {
+            out.push(spec.rel.clone())
+            continue
+        }
+        let base = home.clone()
+        base.push("/")
+        base.push(spec.rel)
+        if spec.base == 0u8 {
+            out.push(base)
+            continue
+        }
+        let entries = try { std.sys.Fs.list(base)? } catch { std.sys.IoError { .. } => continue }
+        for e in entries {
+            if e.kind != .Dir { continue }
+            let child = base.clone()
+            child.push("/")
+            child.push(e.name.clone())
+            if spec.base == 3u8 {
+                child.push("/cache2")
+                out.push(child)
+            } else if spec.base == 2u8 {
+                let suffixes = ["Cache", "Code Cache", "GPUCache"]
+                for suf in suffixes {
+                    let p = child.clone()
+                    p.push("/")
+                    p.push(suf)
+                    out.push(p)
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn process_running(name: str) -> bool needs { std.sys.Fs } {
+    if name.is_empty() { return false }
+    let entries = try { std.sys.Fs.list("/proc")? } catch { std.sys.IoError { .. } => return false }
+    for e in entries {
+        if e.kind != .Dir { continue }
+        let n = e.name
+        if n.is_empty() { continue }
+        if n.byte(0) < 48u8 || n.byte(0) > 57u8 { continue }
+        let comm = "/proc/".clone()
+        comm.push(n)
+        comm.push("/comm")
+        let text = try { std.sys.Fs.read_text(comm)? } catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+        if text.trim() == name { return true }
+    }
+    false
+}
+
+pub fn running_process(cat: Category) -> Option<str> needs { std.sys.Fs } {
+    for p in cat.procs {
+        if process_running(p) { return .Some(p.clone()) }
+    }
+    .None
+}
+
+fn is_dir_or_file(kind: std.sys.FileKind) -> bool {
+    kind == .Dir || kind == .File
+}
+
+pub fn measure_inner(path: str, depth: u64) -> u64 needs { std.sys.Fs } {
+    if depth > 32u64 { return 0 }
+    let st = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => return 0 }
+    if st.kind == .Symlink { return 0 }
+    if st.kind == .File { return st.len }
+    if st.kind != .Dir { return 0 }
+    let entries = try { std.sys.Fs.list(path)? } catch { std.sys.IoError { .. } => return 0 }
+    let total: u64 = 0
+    for e in entries {
+        let child = path.clone()
+        child.push("/")
+        child.push(e.name)
+        total += measure_inner(child, depth + 1u64)
+    }
+    total
+}
+
+/// Measures the size of a candidate in bytes before deletion.
+pub fn measure_path(path: str) -> u64 needs { std.sys.Fs } {
+    measure_inner(path, 0u64)
+}
+
+pub fn path_exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn join2(a: str, b: str) -> str {
+    let s = a.clone()
+    if !s.ends_with("/") { s.push("/") }
+    s.push(b)
+    s
+}
+
+fn parent_of(path: str) -> str {
+    try { std.path.parent(path)? } catch { std.NotFound { .. } => "" }
+}
+
+fn basename(path: str) -> str {
+    try { std.path.file_name(path)? } catch { std.NotFound { .. } => "" }
+}
+
+fn info_for(files_path: str, name: str) -> str {
+    let trash_root = parent_of(files_path)
+    let p = trash_root.clone()
+    p.push("/info/")
+    p.push(name)
+    p.push(".trashinfo")
+    p
+}
+
+fn corresponding_file(info_path: str) -> str {
+    let name = basename(info_path)
+    let trimmed = if name.ends_with(".trashinfo") {
+        name[0..name.len() - 10u64].clone()
+    } else {
+        name.clone()
+    }
+    let info_parent = parent_of(info_path)
+    let trash_root = parent_of(info_parent)
+    let p = trash_root.clone()
+    p.push("/files/")
+    p.push(trimmed)
+    p
+}
+
+fn is_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b < 48u8 || b > 57u8 { return false }
+        i += 1
+    }
+    true
+}
+
+fn exit_ok(status: std.sys.Exit) -> bool {
+    match status {
+        .Code { code } => code == 0u8,
+        _ => false,
+    }
+}
+
+pub fn is_root() -> bool needs { std.sys.Process } {
+    if current_uid() is .Some(u) { return u == "0" }
+    false
+}
+
+fn current_uid() -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command("id")
+    std.sys.arg(mut cmd, "-u")
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return .None }
+    if !exit_ok(out.status) { return .None }
+    .Some(out.stdout.trim().clone())
+}
+
+fn file_uid(path: str) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command("stat")
+    std.sys.arg(mut cmd, "-c")
+    std.sys.arg(mut cmd, "%u")
+    std.sys.arg(mut cmd, "--")
+    std.sys.arg(mut cmd, path)
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return .None }
+    if !exit_ok(out.status) { return .None }
+    .Some(out.stdout.trim().clone())
+}
+
+/// Own files in /tmp and /var/tmp older than 7 days.
+fn tmp_candidate_ok(path: str, now_ns: i64) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let st = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => return false }
+    if st.kind == .Symlink { return false }
+    let age_ns = now_ns - st.modified.ns
+    let seven_days = 7i64 * 24i64 * 3600i64 * 1000000000i64
+    if age_ns < seven_days { return false }
+    let me = current_uid() ?? return false
+    let owner = file_uid(path) ?? return false
+    owner == me
+}
+
+@derive(std.Json)
+pub struct ItemResult {
+    pub category: str,
+    pub path: str,
+    pub bytes: u64,
+    pub status: str,
+    pub reason: str,
+}
+
+pub struct Candidate {
+    pub category: str,
+    pub path: str,
+    pub root: str,
+    pub bytes: u64,
+    pub kind: str,
+}
+
+pub struct Scan {
+    pub category: Category
+    pub roots: Vec<str>
+    pub candidates: Vec<Candidate>
+    pub skipped_reason: str
+    pub refused: Vec<ItemResult>
+    pub whitelisted: Vec<ItemResult>
+}
+
+fn stat_kind_name(kind: std.sys.FileKind) -> str {
+    match kind {
+        .Dir => "dir",
+        .File => "file",
+        .Symlink => "symlink",
+        .Other => "other",
+    }
+}
+
+/// Enumerates and validates deletion candidates for one category.
+/// No filesystem mutation happens here: the same scan feeds both the
+/// dry-run preview and the real deletion pass.
+pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let candidates = Vec.new<Candidate>()
+    let refused = Vec.new<ItemResult>()
+    let whitelisted = Vec.new<ItemResult>()
+    let skipped = ""
+    if cat.is_command {
+        return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: skipped, refused, whitelisted }
+    }
+    if running_process(cat) is .Some(proc_name) {
+        let reason = proc_name.clone()
+        reason.push(" is running")
+        return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: reason, refused, whitelisted }
+    }
+    let roots = expand_roots(cat.clone(), home)
+    let now_ns = std.sys.Clock.wall().ns
+    for root in roots {
+        let rv = app.safety.validate_root(root, home)
+        if !rv.allowed {
+            refused.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "refused", reason: rv.reason.clone() })
+            continue
+        }
+        if !path_exists(root) { continue }
+        let entries = try { std.sys.Fs.list(root)? } catch { std.sys.IoError { .. } => continue }
+        for e in entries {
+            let path = join2(root, e.name.clone())
+            if cat.id == "tmp.user" {
+                if !tmp_candidate_ok(path, now_ns) { continue }
+            }
+            if cat.id == "trash" {
+                if root.ends_with("/files") {
+                    let info = info_for(root, e.name.clone())
+                    if !path_exists(info) { continue }
+                } else {
+                    if !e.name.ends_with(".trashinfo") { continue }
+                    if !path_exists(corresponding_file(path)) { continue }
+                }
+            }
+            if app.safety.is_whitelisted(path, whitelist) {
+                whitelisted.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "skipped", reason: "whitelisted" })
+                continue
+            }
+            let verdict = app.safety.validate_candidate(path, root, home)
+            if !verdict.allowed {
+                refused.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "refused", reason: verdict.reason.clone() })
+                continue
+            }
+            let st = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => continue }
+            if !is_dir_or_file(st.kind) {
+                refused.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "refused", reason: "unsupported file type" })
+                continue
+            }
+            let bytes = measure_path(path)
+            candidates.push(Candidate {
+                category: cat.id.clone()
+                path
+                root: root.clone()
+                bytes
+                kind: stat_kind_name(st.kind)
+            })
+        }
+    }
+    Scan { category: cat.clone(), roots, candidates, skipped_reason: skipped, refused, whitelisted }
+}
+
+/// The single removal funnel. Re-validates immediately before deleting.
+pub fn remove_path(path: str, root: str, home: str) -> (bool, str) needs { std.sys.Fs } {
+    let v = app.safety.validate_candidate(path, root, home)
+    if !v.allowed { return (false, v.reason.clone()) }
+    let st = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => return (false, "cannot stat path") }
+    if st.kind == .Symlink { return (false, "candidate is a symlink") }
+    if st.kind == .Dir {
+        let res = try { std.sys.Fs.remove_tree(path)? } catch { std.sys.IoError { .. } => return (false, "remove failed") }
+        let _ = res
+    } else if st.kind == .File {
+        let res = try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => return (false, "remove failed") }
+        let _ = res
+    } else {
+        return (false, "unsupported file type")
+    }
+    (true, "")
+}
+
+/// Moves a file or directory into the freedesktop trash. Used by flows
+/// that route recoverable items to Trash rather than deleting permanently.
+pub fn move_to_trash(path: str, home: str) -> (bool, str) needs { std.sys.Fs, std.sys.Clock } {
+    let trash_files = join2(join2(home.clone(), ".local/share/Trash"), "files")
+    let trash_info = join2(join2(home.clone(), ".local/share/Trash"), "info")
+    try { std.sys.Fs.make_dir_all(trash_files.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot create trash") }
+    try { std.sys.Fs.make_dir_all(trash_info.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot create trash info") }
+    let base = basename(path)
+    let dest = trash_files.clone()
+    dest.push("/")
+    dest.push(base.clone())
+    let info = trash_info.clone()
+    info.push("/")
+    info.push(base.clone())
+    info.push(".trashinfo")
+    let now_ns = std.sys.Clock.wall().ns
+    let body = "[Trash Info]\nPath=".clone()
+    body.push(path.clone())
+    body.push("\nDeletionDate=")
+    body.push(std.time.format_rfc3339(std.time.Timestamp { ns: now_ns }))
+    body.push("\n")
+    try { std.sys.Fs.rename(path, dest)? } catch { std.sys.IoError { .. } => return (false, "cannot move to trash") }
+    try { std.sys.Fs.write(info, std.bytes.of_str(body))? } catch { std.sys.IoError { .. } => return (false, "moved but could not write trashinfo") }
+    (true, "")
+}

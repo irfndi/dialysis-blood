@@ -1,0 +1,329 @@
+/// Dialysis — a safe, fast, open-source disk cleaner with a CLI and TUI.
+namespace app
+
+const VERSION: str = "0.0.1"
+
+@derive(cli.Command)
+pub struct CleanCmd {
+    @cli.Command(long: "dry-run", help: "Preview the plan; remove nothing")
+    dry_run: bool,
+    @cli.Command(long: "yes", short: "y", help: "Skip the confirmation prompt")
+    yes: bool,
+    @cli.Command(long: "json", help: "Machine-readable JSON output")
+    json: bool,
+    @cli.Command(long: "verbose", short: "v", help: "List every planned entry")
+    verbose: bool,
+    @cli.Command(long: "debug", help: "Debug output")
+    debug: bool,
+    @cli.Command(long: "no-color", help: "Disable color output")
+    no_color: bool,
+    @cli.Command(long: "gpu-shaders", help: "Include GPU shader caches (tier B)")
+    gpu_shaders: bool,
+    @cli.Command(long: "system", help: "Include opt-in system commands (journalctl)")
+    system: bool,
+    @cli.Command(long: "only", value_name: "CAT", help: "Only these categories (repeatable)")
+    only: Vec<str>,
+    @cli.Command(long: "skip", value_name: "CAT", help: "Skip these categories (repeatable)")
+    skip: Vec<str>,
+    @cli.Command(positional: true, help: "Categories to clean")
+    categories: Vec<str>,
+}
+
+@derive(cli.Command)
+pub struct AnalyzeCmd {
+    @cli.Command(long: "json", help: "Machine-readable JSON output")
+    json: bool,
+    @cli.Command(long: "depth", default: "4", help: "Depth for largest-file scan")
+    depth: u64,
+    @cli.Command(long: "top", default: "15", help: "Top-level entries to show")
+    top: u64,
+    @cli.Command(long: "largest", default: "10", help: "Largest files to show")
+    largest: u64,
+    @cli.Command(positional: true, help: "Directory to analyze (default: home)")
+    paths: Vec<str>,
+}
+
+@derive(cli.Command)
+pub struct StatusCmd {
+    @cli.Command(long: "json", help: "Machine-readable JSON output")
+    json: bool,
+    @cli.Command(long: "watch", help: "Refresh continuously")
+    watch: bool,
+    @cli.Command(long: "interval", default: "2s", help: "Watch interval (e.g. 2s)")
+    interval: str,
+}
+
+@derive(cli.Command)
+pub struct HistoryCmd {
+    @cli.Command(long: "json", help: "Machine-readable JSON output")
+    json: bool,
+}
+
+@derive(cli.Command)
+pub struct ConfigCmd {
+    @cli.Command(long: "json", help: "Machine-readable JSON output")
+    json: bool,
+}
+
+@cli.Command(name: "dialysis", version: "0.0.1", about: "Safe, fast, open-source disk cleaner")
+@derive(cli.Command)
+pub enum Cmd {
+    Clean(CleanCmd),
+    Analyze(AnalyzeCmd),
+    Status(StatusCmd),
+    History(HistoryCmd),
+    Config(ConfigCmd),
+}
+
+fn out_text(s: str) needs { std.sys.Stdio } {
+    let res = try { std.sys.Stdio.write_out(std.bytes.of_str(s))? } catch { std.sys.IoError { .. } => return }
+    let _ = res
+}
+
+fn env_true(name: str) -> bool needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(v) {
+        if v == "1" || v == "true" { return true }
+    }
+    false
+}
+
+fn print_error(cmd: str, message: str, json: bool) needs { std.sys.Stdio } {
+    if json {
+        let r = app.commands.ErrorReport { command: cmd.clone(), error: message.clone() }
+        out_text(std.json.encode(r))
+        out_text("\n")
+    } else {
+        let line = "dialysis: ".clone()
+        line.push(message.clone())
+        line.push("\n")
+        std.sys.Stdio.eprintln(line)
+    }
+}
+
+fn prompt_yes(question: str) -> bool needs { std.sys.Stdio } {
+    let res = try { std.sys.Stdio.write_out(std.bytes.of_str(question))? } catch { std.sys.IoError { .. } => return false }
+    let _ = res
+    let buf = std.bytes.Bytes.new()
+    let n = try { std.sys.Stdio.read_in(mut buf)? } catch { std.sys.IoError { .. } => return false }
+    if n == 0u64 { return false }
+    let text = try { buf.to_str()? } catch { std.Malformed { .. } => return false }
+    let t = text.trim()
+    t == "y" || t == "Y" || t == "yes"
+}
+
+fn to_clean_opts(c: CleanCmd, dry_run: bool, log: bool, yes: bool) -> app.cleaner.CleanOpts {
+    app.cleaner.CleanOpts {
+        dry_run
+        log
+        yes
+        json: c.json
+        verbose: c.verbose
+        debug: c.debug
+        no_color: c.no_color
+        gpu_shaders: c.gpu_shaders
+        system: c.system
+        only: c.only.clone()
+        skip: c.skip.clone()
+        categories: c.categories.clone()
+    }
+}
+
+fn run_clean_cmd(c: CleanCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
+    let home = app.safety.user_home()
+    if home.is_empty() {
+        print_error("clean".clone(), "HOME is not set".clone(), c.json)
+        return 1u8
+    }
+    if app.catalog.is_root() {
+        print_error("clean".clone(), "refusing to run as root".clone(), c.json)
+        return 3u8
+    }
+    let state_dir = app.safety.user_state_dir(home.clone())
+    let dry = c.dry_run || env_true("DIALYSIS_DRY_RUN".clone())
+
+    if dry || c.yes {
+        let opts = to_clean_opts(c.clone(), dry, true, c.yes)
+        let outcome = app.cleaner.perform_clean(opts, home, state_dir)
+        if !outcome.error.is_empty() {
+            print_error("clean".clone(), outcome.error.clone(), c.json)
+            return outcome.exit_code
+        }
+        if c.json {
+            out_text(std.json.encode(outcome.report))
+            out_text("\n")
+        } else {
+            app.commands.print_clean(outcome.report, c.verbose)
+        }
+        return outcome.exit_code
+    }
+
+    let plan_opts = to_clean_opts(c.clone(), true, false, false)
+    let plan = app.cleaner.perform_clean(plan_opts, home.clone(), state_dir.clone())
+    if !plan.error.is_empty() {
+        print_error("clean".clone(), plan.error.clone(), c.json)
+        return plan.exit_code
+    }
+    if c.json || !std.sys.Stdio.is_tty(0) {
+        print_error("clean".clone(), "refusing to delete without --yes in non-interactive mode".clone(), c.json)
+        return 3u8
+    }
+    app.commands.print_clean(plan.report, c.verbose)
+    if !prompt_yes("Proceed? [y/N] ".clone()) {
+        out_text("Aborted.\n")
+        return 0u8
+    }
+    let real_opts = to_clean_opts(c.clone(), false, true, true)
+    let outcome = app.cleaner.perform_clean(real_opts, home, state_dir)
+    if !outcome.error.is_empty() {
+        print_error("clean".clone(), outcome.error.clone(), c.json)
+        return outcome.exit_code
+    }
+    app.commands.print_clean(outcome.report, c.verbose)
+    outcome.exit_code
+}
+
+fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let home = app.safety.user_home()
+    let path = home.clone()
+    for p in c.paths { path = p.clone() }
+    if !path.starts_with("/") {
+        if std.sys.Env.var("PWD") is .Some(pwd) {
+            let joined = pwd.clone()
+            joined.push("/")
+            joined.push(path.clone())
+            path = joined
+        }
+    }
+    if path.is_empty() {
+        print_error("analyze".clone(), "no path given and HOME is unset".clone(), c.json)
+        return 1u8
+    }
+    let report = app.commands.analyze_dir(path, c.depth, c.top, c.largest)
+    if c.json {
+        out_text(std.json.encode(report))
+        out_text("\n")
+    } else {
+        app.commands.print_analyze(report)
+    }
+    if report.scan_status == "unavailable" { 1u8 } else if report.scan_status == "partial" { 4u8 } else { 0u8 }
+}
+
+fn parse_interval_ns(s: str) -> i64 {
+    let text = s.trim()
+    let num = text.clone()
+    let mult: i64 = 1000000000i64
+    if text.ends_with("ms") {
+        num = text[0..text.len() - 2u64].clone()
+        mult = 1000000i64
+    } else if text.ends_with("s") {
+        num = text[0..text.len() - 1u64].clone()
+        mult = 1000000000i64
+    }
+    let n = try { std.num.parse_i64(num)? } catch { _ => 2i64 }
+    if n <= 0i64 { return 2000000000i64 }
+    n * mult
+}
+
+fn run_status_cmd(c: StatusCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+    let home = app.safety.user_home()
+    if home.is_empty() {
+        print_error("status".clone(), "HOME is not set".clone(), c.json)
+        return 1u8
+    }
+    let state_dir = app.safety.user_state_dir(home.clone())
+    if !c.watch {
+        let report = app.commands.status_snapshot(home, state_dir)
+        if c.json {
+            out_text(std.json.encode(report))
+            out_text("\n")
+        } else {
+            app.commands.print_status(report)
+        }
+        return 0u8
+    }
+    let interval = parse_interval_ns(c.interval.clone())
+    loop {
+        if interval <= 0i64 { break 0u8 }
+        let report = app.commands.status_snapshot(home.clone(), state_dir.clone())
+        if c.json {
+            out_text(std.json.encode(report))
+            out_text("\n")
+        } else {
+            app.commands.print_status(report)
+            out_text("\n")
+        }
+        std.sys.Clock.sleep(std.time.Duration { ns: interval })
+    }
+}
+
+fn run_history_cmd(c: HistoryCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let home = app.safety.user_home()
+    if home.is_empty() {
+        print_error("history".clone(), "HOME is not set".clone(), c.json)
+        return 1u8
+    }
+    let state_dir = app.safety.user_state_dir(home)
+    let report = app.commands.history_report(state_dir)
+    if c.json {
+        out_text(std.json.encode(report))
+        out_text("\n")
+    } else {
+        app.commands.print_history(report)
+    }
+    0u8
+}
+
+fn run_config_cmd(c: ConfigCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let home = app.safety.user_home()
+    if home.is_empty() {
+        print_error("config".clone(), "HOME is not set".clone(), c.json)
+        return 1u8
+    }
+    let state_dir = app.safety.user_state_dir(home.clone())
+    let report = app.commands.config_report(home, state_dir)
+    if c.json {
+        out_text(std.json.encode(report))
+        out_text("\n")
+    } else {
+        app.commands.print_config(report)
+    }
+    0u8
+}
+
+const HELP_TEXT: str = "Dialysis — safe, fast, open-source disk cleaner\n\nUsage: dialysis <COMMAND>\n\nCommands:\n  clean [category ...]   Clean selected categories (default: tier A)\n  analyze [path]         Read-only disk usage breakdown\n  status                 Read-only snapshot\n  history                Show the operations log\n  config                 Show roots, allow-list and whitelist\n\nRun `dialysis` with no arguments for the interactive TUI.\nRun `dialysis <command> --help` for command flags.\n"
+
+fn main_body() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+    let args = std.os.args()
+    if args.len() == 0u64 {
+        if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) {
+            return app.tui_view.run_tui()
+        }
+        out_text(HELP_TEXT.clone())
+        return 0u8
+    }
+    if args[0] == "--version" || args[0] == "-V" {
+        let line = "dialysis ".clone()
+        line.push(VERSION.clone())
+        line.push("\n")
+        out_text(line)
+        return 0u8
+    }
+    try {
+        let cmd = cli.parse<Cmd>(args)?
+        match cmd {
+            .Clean(c) => run_clean_cmd(c),
+            .Analyze(c) => run_analyze_cmd(c),
+            .Status(c) => run_status_cmd(c),
+            .History(c) => run_history_cmd(c),
+            .Config(c) => run_config_cmd(c),
+        }
+    } catch {
+        e => cli.report(e),
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+        main_body()
+    }
+}

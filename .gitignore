@@ -1,0 +1,13 @@
+/dialysis
+/dialysis.exe
+/app
+*.o
+*.a
+.DS_Store
+.blood/
+node_modules/
+ci-logs/
+logs/
+/tmp/
+/out/
+core

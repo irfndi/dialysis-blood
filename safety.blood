@@ -1,0 +1,271 @@
+namespace app.safety
+
+/// Result of the single path-validation funnel.
+pub struct Verdict {
+    pub allowed: bool,
+    pub reason: str,
+}
+
+fn allow() -> Verdict { Verdict { allowed: true, reason: "" } }
+fn deny(reason: str) -> Verdict { Verdict { allowed: false, reason: reason.clone() } }
+
+/// The home root every category is resolved against. Tests may set
+/// DIALYSIS_TEST_ROOT to point the whole catalog at a sandbox tree.
+pub fn user_home() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("DIALYSIS_TEST_ROOT") is .Some(v) {
+        if !v.is_empty() { return v }
+    }
+    if std.sys.Env.var("HOME") is .Some(v) {
+        if !v.is_empty() { return v }
+    }
+    ""
+}
+
+/// JSONL operations log directory: XDG_STATE_HOME or ~/.local/state.
+pub fn user_state_dir(home: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var("DIALYSIS_STATE_DIR") is .Some(v) {
+        if !v.is_empty() { return v }
+    }
+    if std.sys.Env.var("XDG_STATE_HOME") is .Some(v) {
+        if !v.is_empty() {
+            let s = v.clone()
+            s.push("/dialysis")
+            return s
+        }
+    }
+    let s = home.clone()
+    s.push("/.local/state/dialysis")
+    s
+}
+
+pub fn history_path(state_dir: str) -> str {
+    let s = state_dir.clone()
+    s.push("/history.jsonl")
+    s
+}
+
+pub fn whitelist_path(home: str) -> str {
+    let s = home.clone()
+    s.push("/.config/dialysis/whitelist")
+    s
+}
+
+pub fn has_control(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b < 32u8 || b == 127u8 { return true }
+        i += 1
+    }
+    false
+}
+
+/// Splits on '/' and reports whether any component is `..` or `.`.
+pub fn has_relative_component(s: str) -> bool {
+    let parts = s.split("/")
+    for p in parts {
+        if p == ".." || p == "." { return true }
+    }
+    false
+}
+
+pub fn is_absolute(p: str) -> bool {
+    p.len() > 0 && p.byte(0) == 47u8
+}
+
+/// Lexical check shared by roots and candidates.
+fn check_shape(p: str, what: str) -> Option<str> {
+    if p.is_empty() {
+        let m = what.clone()
+        m.push(" is empty")
+        return .Some(m)
+    }
+    if has_control(p) {
+        let m = what.clone()
+        m.push(" contains control characters")
+        return .Some(m)
+    }
+    if !is_absolute(p) {
+        let m = what.clone()
+        m.push(" is not absolute")
+        return .Some(m)
+    }
+    if has_relative_component(p) {
+        let m = what.clone()
+        m.push(" contains a relative path component")
+        return .Some(m)
+    }
+    .None
+}
+
+fn under_or_equal(path: str, denied: str) -> bool {
+    if denied == "/" { return path == "/" }
+    if path == denied { return true }
+    if path.len() > denied.len() && path.starts_with(denied) {
+        return path.byte(denied.len()) == 47u8
+    }
+    false
+}
+
+/// Canonical deny-list: system roots, home, private keys, and browser
+/// credential databases. Returns a reason when the path is protected.
+pub fn denied_reason(path: str, home: str) -> Option<str> {
+    let norm = std.path.normalize(path)
+    let p = norm
+    if p == "/" { return .Some("filesystem root") }
+    let system_roots = ["/bin", "/sbin", "/etc", "/boot", "/dev", "/proc", "/sys", "/var/lib", "/System", "/Applications", "/Library", "/private/etc", "/private/var"]
+    for d in system_roots {
+        if under_or_equal(p, d) { return .Some("protected system path") }
+    }
+    if under_or_equal(p, "/usr") && !under_or_equal(p, "/usr/local") {
+        return .Some("protected system path /usr")
+    }
+    if p == "/home" || p == "/var" || p == "/usr/local" {
+        return .Some("protected root")
+    }
+    if !home.is_empty() {
+        if p == home { return .Some("home directory itself") }
+        let sensitive = home.clone()
+        sensitive.push("/.ssh")
+        if under_or_equal(p, sensitive) { return .Some("sensitive user data (~/.ssh)") }
+        let gpg = home.clone()
+        gpg.push("/.gnupg")
+        if under_or_equal(p, gpg) { return .Some("sensitive user data (~/.gnupg)") }
+        let pw = home.clone()
+        pw.push("/.password-store")
+        if under_or_equal(p, pw) { return .Some("sensitive user data (~/.password-store)") }
+        let cfg = home.clone()
+        cfg.push("/.config")
+        if p == cfg { return .Some("settings directory itself (~/.config)") }
+        let share = home.clone()
+        share.push("/.local/share")
+        if p == share { return .Some("app data directory itself (~/.local/share)") }
+    }
+    let protected_names = ["Login Data", "Login Data For Account", "Cookies", "key4.db", "logins.json", "cert9.db", "id_rsa", "id_ed25519"]
+    let parts = p.split("/")
+    for part in parts {
+        for name in protected_names {
+            if part == name { return .Some("protected credential file") }
+        }
+    }
+    .None
+}
+
+/// Strict descendant test on already-normalized paths.
+pub fn is_strict_descendant(path: str, root: str) -> bool {
+    if path == root { return false }
+    if root == "/" { return path.len() > 1 && path.starts_with("/") }
+    if path.len() <= root.len() + 1 { return false }
+    if !path.starts_with(root) { return false }
+    path.byte(root.len()) == 47u8
+}
+
+fn parent_of(path: str) -> str {
+    try { std.path.parent(path)? } catch { std.NotFound { .. } => "" }
+}
+
+pub fn lexical_candidate(path: str, root: str, home: str) -> Verdict {
+    if check_shape(path, "path") is .Some(r) { return deny(r) }
+    if check_shape(root, "root") is .Some(r) { return deny(r) }
+    let p = std.path.normalize(path)
+    let r = std.path.normalize(root)
+    if !is_strict_descendant(p, r) {
+        return deny("outside declared root")
+    }
+    if denied_reason(p, home) is .Some(reason) { return deny(reason) }
+    if denied_reason(r, home) is .Some(reason) {
+        let m = "declared root is protected: ".clone()
+        m.push(reason)
+        return deny(m)
+    }
+    allow()
+}
+
+/// The single validation funnel used before any measurement or removal.
+/// Fail-closed: every check can only deny.
+pub fn validate_candidate(path: str, root: str, home: str) -> Verdict needs { std.sys.Fs } {
+    let lex = lexical_candidate(path, root, home)
+    if !lex.allowed { return lex }
+    let p = std.path.normalize(path)
+    let r = std.path.normalize(root)
+    let st = try { std.sys.Fs.lstat(p)? } catch { std.sys.IoError { .. } => return deny("cannot stat path") }
+    if st.kind == .Symlink { return deny("candidate is a symlink") }
+    let parent = parent_of(p)
+    if parent.is_empty() || parent == p { return deny("missing parent") }
+    let pst = try { std.sys.Fs.lstat(parent)? } catch { std.sys.IoError { .. } => return deny("cannot stat parent") }
+    if st.dev != 0u64 && pst.dev != 0u64 && st.dev != pst.dev {
+        return deny("candidate is a mount point")
+    }
+    // Reject symlinked ancestors between the declared root and the candidate.
+    let prefix = r.clone()
+    if p.len() > r.len() {
+        let rest = p[r.len()..p.len()].clone()
+        let parts = rest.split("/")
+        for part in parts {
+            if part.is_empty() { continue }
+            prefix.push("/")
+            prefix.push(part)
+            if prefix == p { continue }
+            let ast = try { std.sys.Fs.lstat(prefix)? } catch { std.sys.IoError { .. } => return deny("cannot stat ancestor") }
+            if ast.kind == .Symlink { return deny("symlink ancestor") }
+        }
+    }
+    let resolved = try { std.sys.Fs.resolve(p)? } catch { std.sys.IoError { .. } => return deny("cannot resolve path") }
+    let resolved_root = try { std.sys.Fs.resolve(r)? } catch { std.sys.IoError { .. } => return deny("cannot resolve root") }
+    if !is_strict_descendant(resolved, resolved_root) {
+        return deny("resolved path escapes declared root")
+    }
+    if denied_reason(resolved, home) is .Some(reason) { return deny(reason) }
+    allow()
+}
+
+/// Validates a declared root itself (no symlink traversal out of home).
+pub fn validate_root(root: str, home: str) -> Verdict needs { std.sys.Fs } {
+    if check_shape(root, "root") is .Some(r) { return deny(r) }
+    let r = std.path.normalize(root)
+    if denied_reason(r, home) is .Some(reason) { return deny(reason) }
+    if try { std.sys.Fs.exists(r)? } catch { std.sys.IoError { .. } => return allow() } {
+        let st = try { std.sys.Fs.lstat(r)? } catch { std.sys.IoError { .. } => return deny("cannot stat root") }
+        if st.kind == .Symlink { return deny("declared root is a symlink") }
+        let resolved = try { std.sys.Fs.resolve(r)? } catch { std.sys.IoError { .. } => return deny("cannot resolve root") }
+        let expected = std.path.normalize(r)
+        if resolved != expected {
+            // A symlink higher in the chain (for example a symlinked HOME) is
+            // tolerated only when the resolved root stays under resolved home.
+            if !home.is_empty() {
+                let rh = try { std.sys.Fs.resolve(home)? } catch { std.sys.IoError { .. } => return deny("cannot resolve home") }
+                if !is_strict_descendant(resolved, rh) { return deny("resolved root escapes home") }
+            }
+        }
+    }
+    allow()
+}
+
+pub struct Whitelist {
+    pub ok: bool,
+    pub entries: Vec<str>,
+}
+
+pub fn load_whitelist(home: str) -> Whitelist needs { std.sys.Fs } {
+    let path = whitelist_path(home)
+    let exists = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => return Whitelist { ok: false, entries: [] } }
+    if !exists { return Whitelist { ok: true, entries: [] } }
+    let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return Whitelist { ok: false, entries: [] }, std.Malformed { .. } => return Whitelist { ok: false, entries: [] } }
+    let entries = Vec.new<str>()
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        if t.starts_with("#") { continue }
+        entries.push(t.clone())
+    }
+    Whitelist { ok: true, entries }
+}
+
+pub fn is_whitelisted(path: str, entries: Vec<str>) -> bool {
+    let p = std.path.normalize(path)
+    for e in entries {
+        let n = std.path.normalize(e)
+        if p == n || under_or_equal(p, n) { return true }
+    }
+    false
+}

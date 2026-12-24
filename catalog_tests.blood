@@ -1,0 +1,116 @@
+namespace app.catalog_tests
+
+fn make_fixture(home: str) needs { std.sys.Fs } {
+    let t = app.catalog.join2(home.clone(), ".cache/thumbnails".clone())
+    try { std.sys.Fs.make_dir_all(t.clone())? } catch { std.sys.IoError { .. } => return }
+    let _ = try { std.sys.write_text(app.catalog.join2(t.clone(), "a.bin".clone()), "0123456789")? } catch { std.sys.IoError { .. } => () }
+    let fc = app.catalog.join2(home.clone(), ".cache/fontconfig".clone())
+    try { std.sys.Fs.make_dir_all(fc.clone())? } catch { std.sys.IoError { .. } => return }
+    let _ = try { std.sys.write_text(app.catalog.join2(fc, "f.cache".clone()), "12345")? } catch { std.sys.IoError { .. } => () }
+    let unk = app.catalog.join2(home.clone(), ".cache/unknown".clone())
+    try { std.sys.Fs.make_dir_all(unk.clone())? } catch { std.sys.IoError { .. } => return }
+    let _ = try { std.sys.write_text(app.catalog.join2(unk, "keep.bin".clone()), "keep-this")? } catch { std.sys.IoError { .. } => () }
+    let npm = app.catalog.join2(home.clone(), ".npm/_cacache".clone())
+    try { std.sys.Fs.make_dir_all(npm.clone())? } catch { std.sys.IoError { .. } => return }
+    let _ = try { std.sys.write_text(app.catalog.join2(npm, "blob".clone()), "abcdefgh")? } catch { std.sys.IoError { .. } => () }
+    let settings = app.catalog.join2(home.clone(), ".config/app".clone())
+    try { std.sys.Fs.make_dir_all(settings.clone())? } catch { std.sys.IoError { .. } => return }
+    let _ = try { std.sys.write_text(app.catalog.join2(settings, "settings.json".clone()), "{}")? } catch { std.sys.IoError { .. } => () }
+    let tf = app.catalog.join2(home.clone(), ".local/share/Trash/files".clone())
+    let ti = app.catalog.join2(home.clone(), ".local/share/Trash/info".clone())
+    try { std.sys.Fs.make_dir_all(tf.clone())? } catch { std.sys.IoError { .. } => return }
+    try { std.sys.Fs.make_dir_all(ti.clone())? } catch { std.sys.IoError { .. } => return }
+    let _ = try { std.sys.write_text(app.catalog.join2(tf.clone(), "old.txt".clone()), "trash")? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.write_text(app.catalog.join2(ti.clone(), "old.txt.trashinfo".clone()), "[Trash Info]")? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.write_text(app.catalog.join2(tf, "unmatched.txt".clone()), "keep")? } catch { std.sys.IoError { .. } => () }
+}
+
+test "dry-run reports the plan without deleting anything" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-dry")?
+        defer t.close()?
+        let home = t.path()
+        make_fixture(home.clone())
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        let opts = app.cleaner.CleanOpts { dry_run: true, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, only: [], skip: [], categories: ["cache.user".clone(), "cache.devtools".clone(), "trash".clone()] }
+        let outcome = app.cleaner.perform_clean(opts, home.clone(), state.clone())
+        assert outcome.exit_code == 0u8
+        assert outcome.report.total_bytes == 40u64
+        assert app.catalog.path_exists(app.catalog.join2(app.catalog.join2(home.clone(), ".cache/thumbnails".clone()), "a.bin".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(app.catalog.join2(home.clone(), ".npm/_cacache".clone()), "blob".clone()))
+        let entries = app.history.read_entries(state)
+        assert entries.len() == 5u64
+        for e in entries { assert e.result == "dry-run" }
+    }
+}
+
+test "real clean removes only allow-listed entries and records history" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-real")?
+        defer t.close()?
+        let home = t.path()
+        make_fixture(home.clone())
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, only: [], skip: [], categories: ["cache.user".clone(), "cache.devtools".clone(), "trash".clone()] }
+        let outcome = app.cleaner.perform_clean(opts, home.clone(), state.clone())
+        assert outcome.exit_code == 0u8
+        assert !app.catalog.path_exists(app.catalog.join2(app.catalog.join2(home.clone(), ".cache/thumbnails".clone()), "a.bin".clone()))
+        assert !app.catalog.path_exists(app.catalog.join2(app.catalog.join2(home.clone(), ".cache/fontconfig".clone()), "f.cache".clone()))
+        assert !app.catalog.path_exists(app.catalog.join2(app.catalog.join2(home.clone(), ".npm/_cacache".clone()), "blob".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(app.catalog.join2(home.clone(), ".cache/unknown".clone()), "keep.bin".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(app.catalog.join2(home.clone(), ".config/app".clone()), "settings.json".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(app.catalog.join2(home.clone(), ".local/share/Trash/files".clone()), "unmatched.txt".clone()))
+        assert !app.catalog.path_exists(app.catalog.join2(app.catalog.join2(home.clone(), ".local/share/Trash/files".clone()), "old.txt".clone()))
+        assert !app.catalog.path_exists(app.catalog.join2(app.catalog.join2(home.clone(), ".local/share/Trash/info".clone()), "old.txt.trashinfo".clone()))
+        let entries = app.history.read_entries(state)
+        assert entries.len() == 5u64
+        let removed: u64 = 0
+        for e in entries { if e.result == "removed" { removed += 1u64 } }
+        assert removed == 5u64
+    }
+}
+
+test "unreadable whitelist refuses clean with exit 3" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-wlbad")?
+        defer t.close()?
+        let home = t.path()
+        make_fixture(home.clone())
+        std.sys.Fs.make_dir_all(app.safety.whitelist_path(home.clone()))?
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, only: [], skip: [], categories: ["cache.user".clone()] }
+        let outcome = app.cleaner.perform_clean(opts, home, state)
+        assert outcome.exit_code == 3u8
+        assert !outcome.error.is_empty()
+    }
+}
+
+test "category resolver fuzz rejects unknown names" (seed: u64) {
+    let cats = app.catalog.categories()
+    let pool = ["", " ", "..", "...", "cache", "CACHE.USER", "cache.user ", " cache.user", "cache.user/..", "cache.user/extra", "system.apt", "system", "gpu", "trash/", "trash\u{0}", "缓存", "does-not-exist", "-rf", "--only", "cache.user\n", "/", "/etc/passwd", "'; DROP TABLE", "cache.user\u{1b}[31m"]
+    let s = seed + 11u64
+    let n: u64 = 0
+    while n < 200u64 {
+        s = std.u64.wrapping_add(std.u64.wrapping_mul(s, 6364136223846793005u64), 1442695040888963407u64)
+        let a = (s % 23u64)
+        s = std.u64.wrapping_add(std.u64.wrapping_mul(s, 6364136223846793005u64), 1442695040888963407u64)
+        let b = (s % 23u64)
+        let hostile = "unknown-".clone()
+        hostile.push(pool[a].clone())
+        hostile.push("/")
+        hostile.push(pool[b].clone())
+        let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, only: [hostile.clone()], skip: [], categories: [] }
+        let sel = app.cleaner.select_categories(opts, cats.clone())
+        assert !sel.error.is_empty()
+        assert sel.cats.len() == 0u64
+        n += 1u64
+    }
+    let known = ["cache.user", "cache.devtools", "cache.browsers", "cache.electron", "tmp.user", "trash", "gpu_shaders", "system.journal"]
+    for id in known {
+        let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, only: [id.clone()], skip: [], categories: [] }
+        let sel = app.cleaner.select_categories(opts, cats.clone())
+        assert sel.error.is_empty()
+        assert sel.cats.len() == 1u64
+        assert sel.cats[0].id == id
+    }
+}

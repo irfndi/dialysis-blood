@@ -1,0 +1,22 @@
+{
+  "name": "dialysis",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Fast, safe, open-source cross-platform disk cleaner with a CLI and TUI, written in Blood",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/irfndi/dialysis-blood.git"
+  },
+  "scripts": {
+    "changeset": "changeset",
+    "version": "changeset version",
+    "e2e": "bash scripts/e2e.sh",
+    "fuzz": "bash scripts/fuzz.sh",
+    "check:tla": "bash scripts/check-tla.sh",
+    "check:lean": "bash scripts/check-lean.sh"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.27.0"
+  }
+}

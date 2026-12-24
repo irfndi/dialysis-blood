@@ -1,0 +1,63 @@
+name: Scheduled fuzz and failure reporting
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  fuzz-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood
+        run: |
+          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run seeded fuzz sweep
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p logs
+          DIALYSIS_FUZZ_SEEDS="${DIALYSIS_FUZZ_SEEDS:-0:64}" ./scripts/fuzz.sh 2>&1 | tee logs/fuzz.log
+
+      - name: Build and run end-to-end suite
+        shell: bash
+        run: |
+          set -o pipefail
+          blood build -o dialysis 2>&1 | tee logs/build.log
+          DIALYSIS_BIN="$PWD/dialysis" ./scripts/e2e.sh 2>&1 | tee logs/e2e.log
+
+      - name: Upload logs and renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scheduled-fuzz-logs
+          path: logs
+
+      - name: File or update failure issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          cat logs/*.log > logs/all.log 2>/dev/null || true
+          node scripts/report-failure.mjs \
+            --kind fuzz \
+            --name "scheduled fuzz/e2e" \
+            --command "DIALYSIS_FUZZ_SEEDS=${DIALYSIS_FUZZ_SEEDS:-0:64} ./scripts/fuzz.sh && DIALYSIS_BIN=\$PWD/dialysis ./scripts/e2e.sh" \
+            --exit-code 1 \
+            --log logs/all.log \
+            --artifact "scheduled-fuzz-logs (GitHub Actions artifact ${{ github.run_id }})" \
+            --seed "${DIALYSIS_FUZZ_SEEDS:-0:64}" || true

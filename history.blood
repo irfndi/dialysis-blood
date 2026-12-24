@@ -1,0 +1,82 @@
+namespace app.history
+
+/// One JSON Lines record appended to state_dir/history.jsonl.
+@derive(std.Json)
+pub struct HistoryEntry {
+    pub ts: str,
+    pub run_id: str,
+    pub command: str,
+    pub category: str,
+    pub path: str,
+    pub bytes: u64,
+    pub result: str,
+    pub reason: str,
+}
+
+pub fn new_run_id() -> str needs { std.sys.Clock, std.sys.Process } {
+    let s = "run-".clone()
+    std.text.push_u64(mut s, std.sys.Clock.now())
+    s.push("-")
+    std.text.push_u64(mut s, std.sys.Process.pid().to_u64())
+    s
+}
+
+pub fn now_rfc3339() -> str needs { std.sys.Clock } {
+    std.time.format_rfc3339(std.sys.Clock.wall())
+}
+
+pub fn logging_enabled() -> bool needs { std.sys.Env } {
+    if std.sys.Env.var("DIALYSIS_NO_OPLOG") is .Some(v) {
+        if v == "1" || v == "true" { return false }
+    }
+    true
+}
+
+pub fn append_entry(state_dir: str, entry: HistoryEntry) needs { std.sys.Fs } {
+    let path = app.safety.history_path(state_dir)
+    try { std.sys.Fs.make_dir_all(state_dir)? } catch { std.sys.IoError { .. } => return }
+    let existed = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
+    let content = ""
+    if existed {
+        content = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    }
+    content.push(std.json.encode(entry))
+    content.push("\n")
+    let res = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(content))? } catch { std.sys.IoError { .. } => return }
+    let _ = res
+}
+
+pub fn read_entries(state_dir: str) -> Vec<HistoryEntry> needs { std.sys.Fs } {
+    let out = Vec.new<HistoryEntry>()
+    let path = app.safety.history_path(state_dir)
+    let exists = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
+    if !exists { return out }
+    let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return out, std.Malformed { .. } => return out }
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        let parsed = try { std.json.decode<HistoryEntry>(t.clone())? } catch { std.json.Bad { .. } => continue }
+        out.push(parsed)
+    }
+    out
+}
+
+pub fn last_clean(state_dir: str) -> Option<HistoryEntry> needs { std.sys.Fs } {
+    let entries = read_entries(state_dir)
+    let found: Option<HistoryEntry> = .None
+    for e in entries {
+        if e.command == "clean" && (e.result == "removed" || e.result == "done") {
+            found = .Some(e.clone())
+        }
+    }
+    found
+}
+
+pub fn count_clean(state_dir: str) -> u64 needs { std.sys.Fs } {
+    let entries = read_entries(state_dir)
+    let n: u64 = 0
+    for e in entries {
+        if e.command == "clean" && e.result == "removed" { n += 1 }
+    }
+    n
+}
