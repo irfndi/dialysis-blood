@@ -439,6 +439,9 @@ fn main_body() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, term
         out_text(HELP_TEXT.clone())
         return 0u8
     }
+    if args[0] == "uninstall" || args[0] == "optimize" || args[0] == "purge" || args[0] == "installers" || args[0] == "installer" || args[0] == "audit" {
+        return app.macos.dispatch(args)
+    }
     if args[0] == "find" {
         let rest = Vec.new<str>()
         let fi: u64 = 1u64

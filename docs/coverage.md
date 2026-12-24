@@ -1,7 +1,7 @@
-Headline actionable coverage: overall **71.0%**; mole-macOS **88.9%**; mole-Linux **100.0%**; mole-Windows **82.4%**; BleachBit **68.8%**; BCUninstaller / Revo leftover rules **4.0%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **66.7%**; Stacer **75.0%**; gdu / dust / dua-cli **80.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **0.0%**; CLI compatibility — mole **100.0%**.
+Headline actionable coverage: overall **73.8%**; mole-macOS **100.0%**; mole-Linux **100.0%**; mole-Windows **82.4%**; BleachBit **68.8%**; BCUninstaller / Revo leftover rules **4.0%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **66.7%**; Stacer **75.0%**; gdu / dust / dua-cli **80.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **66.7%**; CLI compatibility — mole **100.0%**.
 # Dialysis coverage matrix
 
-Snapshot: 2026-12-24, measured against `main` after the wave-1 PRs and the read-only `find` family. Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note).
+Snapshot: 2026-12-24, measured against `main` after the wave-1 PRs, the read-only `find` family and the wave-2 macOS residuals. Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note).
 
 Coverage metrics (computed by `python3 scripts/measure-coverage.py`):
 
@@ -38,7 +38,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 
 | Upstream corpus | Rows | Covered | Partial | Missing | Excluded | Actionable % | Weighted % |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| mole-macOS (main) | 23 | 16 | 4 | 2 | 1 | 88.9% | 81.8% |
+| mole-macOS (main) | 23 | 21 | 1 | 0 | 1 | 100.0% | 97.7% |
 | mole-Linux | 39 | 37 | 2 | 0 | 0 | 100.0% | 97.4% |
 | mole-Windows | 22 | 14 | 5 | 3 | 0 | 82.4% | 75.0% |
 | BleachBit (109 cleaners) | 109 | 64 | 9 | 29 | 7 | 68.8% | 67.2% |
@@ -49,9 +49,9 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | Stacer | 6 | 3 | 2 | 1 | 0 | 75.0% | 66.7% |
 | gdu / dust / dua-cli | 8 | 4 | 3 | 1 | 0 | 80.0% | 68.8% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
-| Pearcleaner / AppCleaner | 6 | 0 | 0 | 6 | 0 | 0.0% | 0.0% |
+| Pearcleaner / AppCleaner | 6 | 2 | 1 | 1 | 2 | 66.7% | 62.5% |
 | CLI compatibility — mole (mo / mole) | 13 | 9 | 1 | 0 | 3 | 100.0% | 95.0% |
-| **Overall** | **303** | **176** | **36** | **72** | **19** | **71.0%** | **68.3%** |
+| **Overall** | **303** | **183** | **34** | **65** | **21** | **73.8%** | **70.9%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -93,8 +93,8 @@ Windows-only; the count is the Windows-host funnel result.
 |---|---|---|---|
 | ~/Library/Caches user caches | Covered | cache.user | allow-list + protected bundle skip; paths owned by other categories excluded |
 | ~/Library/Logs + DiagnosticReports | Covered | cache.user | ~/Library/Logs |
-| Application Support/<app>/Cache | Partial | cache.browsers, cache.electron | browser/Electron app-support caches (Code/Cursor/Slack/Discord/Obsidian/T3 Code/LM Studio/Trae/OpenCode) |
-| Containers / Group Containers caches | Missing | — | M4 |
+| Application Support/<app>/Cache | Covered | cache.app_support, cache.electron | generic Cache/Code Cache/GPUCache/CachedData profile leaves across app-support dirs; protected apps skipped and running apps guarded |
+| Containers / Group Containers caches | Covered | cache.containers | MAC-01: ~/Library/Containers/*/Data/Library/Caches and Group Containers/*/Library/Caches; protected apps skipped and running apps guarded |
 | Saved Application State | Covered | saved_state | M4 |
 | Browser caches (Safari, Chrome, Firefox, Brave, Edge) | Covered | cache.browsers | M4 |
 | Electron app caches | Covered | cache.electron | M4; including `t3code-v2` Cache/Code Cache |
@@ -105,13 +105,13 @@ Windows-only; the count is the Windows-host funnel result.
 | Old rustup toolchains | Covered | rustup_toolchains | opt-in tier B; keeps active default and newest |
 | Trash ~/.Trash | Covered | trash | M4 |
 | User temp /private/tmp + per-user temp | Covered | tmp.user | M4 |
-| Installers (.dmg/.pkg/.mpkg/.iso/.xip) | Covered | installer | Downloads/Desktop header validation for dmg/pkg/exe/msi/deb/rpm; trash routing |
-| Project artifacts purge | Covered | purge | age, nested-repo and deploy-key guards; `--paths` reads `~/.config/mole/purge_paths` |
-| App uninstall + leftovers | Partial | uninstall | user-scoped app entries + validated leftovers; system/vendor uninstallers are honest-refused |
+| Installers (.dmg/.pkg/.mpkg/.iso/.xip) | Covered | installers | MAC-04: .dmg/.pkg/.mpkg/.iso/.xip header validation (UDIF koly, xar/zip/gzip, ISO CD001), Trash by default, --permanent opt-in |
+| Project artifacts purge | Covered | purge | MAC-04: age, nested-repo, empty and deploy-key guards; reads `~/.config/mole/purge_paths` |
+| App uninstall + leftovers | Covered | uninstall | MAC-06: user .app bundles plus Pearcleaner-style leftover map (App Support, Caches, Containers, Group Containers, Preferences, Logs, Saved State, WebKit, HTTPStorages, LaunchAgents); system apps refused |
 | APFS/TM local snapshots advisory | Covered | report.snapshots | report-only tmutil list |
 | GPU shader caches | Covered | cache.windows | DirectX/NVIDIA/AMD/Intel |
-| System caches /Library/Caches | Missing | — | M4 (opt-in) |
-| optimize: QuickLook, DNS, SQLite vacuum | Partial | optimize | bounded user cache refresh + report-only DNS/SQLite/package checks; no privileged changes |
+| System caches /Library/Caches | Covered | system.caches | MAC-07: opt-in tier-2 category enabled with --system or --only system.caches |
+| optimize: QuickLook, DNS, SQLite vacuum | Covered | optimize | MAC-07: qlmanage cache refresh; DNS flush report-only (needs admin); SQLite VACUUM only with explicit validated --vacuum PATH |
 | slim: Intel-slice stripping | Excluded | — | requires codesign/Gatekeeper flow; out of scope |
 | status dashboard | Covered | status | read-only snapshot |
 
@@ -430,12 +430,12 @@ Windows-only; the count is the Windows-host funnel result.
 
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
-| App bundle + leftover locations (Application Support, Caches, Containers, etc.) | Missing | — | M4 MAC-06 |
-| Package receipt lookup (/private/var/db/receipts) | Missing | — | M4 |
-| Spotlight supplemental search | Missing | — | M4 |
-| Reverse-path (orphan) lookup | Missing | — | M4 |
-| Undo history / restore | Missing | — | M4/M5 |
-| Sensitive path skip list | Missing | — | M4 safety model |
+| App bundle + leftover locations (Application Support, Caches, Containers, etc.) | Covered | uninstall | MAC-06: bundle id from Info.plist, Pearcleaner-style location map with group-container matching |
+| Package receipt lookup (/private/var/db/receipts) | Excluded | — | system admin path under /private/var; not required for user-scope removal |
+| Spotlight supplemental search | Excluded | — | bundle identifiers from Info.plist drive the leftover map; no Spotlight query needed |
+| Reverse-path (orphan) lookup | Missing | — | M5; forward bundle-id map is covered by uninstall --with-data |
+| Undo history / restore | Partial | uninstall (Trash) | removals are routed to ~/.Trash by default; no dedicated in-app undo journal |
+| Sensitive path skip list | Covered | uninstall, safety | keychains, cookies, messages, mail, Safari, accounts, address book, .ssh and .gnupg are never candidates |
 
 ## CLI compatibility — mole (mo / mole)
 
