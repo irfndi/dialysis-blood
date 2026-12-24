@@ -32,16 +32,16 @@ fn build_rows(home: str) -> Vec<Row> needs { std.sys.Fs, std.sys.Clock, std.sys.
     if wl.ok { whitelist = wl.entries }
     let scan_ctx = app.catalog.scan_ctx(home.clone())
     for cat in app.catalog.categories() {
-        if cat.is_command {
-            rows.push(Row { id: cat.id.clone(), title: cat.title.clone(), bytes: 0u64, items: 0u64, status: "opt-in (needs --system)".clone(), selectable: false, tier: cat.tier, default_on: cat.default_on })
-            continue
-        }
         if app.catalog.is_report_only(cat.clone()) {
             let reps = app.catalog.report_scan(cat.clone(), home.clone())
             let rbytes: u64 = 0
             for r in reps { rbytes += r.bytes }
             let rstatus = if reps.len() > 0u64 { "report only".clone() } else { "report only · empty".clone() }
             rows.push(Row { id: cat.id.clone(), title: cat.title.clone(), bytes: rbytes, items: reps.len(), status: rstatus, selectable: false, tier: cat.tier, default_on: cat.default_on })
+            continue
+        }
+        if cat.is_command {
+            rows.push(Row { id: cat.id.clone(), title: cat.title.clone(), bytes: 0u64, items: 0u64, status: "opt-in (needs --system)".clone(), selectable: false, tier: cat.tier, default_on: cat.default_on })
             continue
         }
         let scan = app.catalog.scan_category_with_ctx(cat.clone(), home.clone(), whitelist.clone(), false, [], scan_ctx.clone())
