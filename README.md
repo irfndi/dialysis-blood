@@ -73,9 +73,10 @@ $ dialysis analyze ~ --json | jq '.scan_status, .total_bytes'
 Binaries are the primary channel: Blood compiles to a single native executable.
 
 Supported release assets for **v0.0.1**: `linux-x64`, `linux-arm64`,
-`windows-x64`, and `macos-arm64` (Apple Silicon). Intel macOS (`macos-x64`) is
-not built: `macos-13` runners are retired, Blood cannot link `macos-x64` from
-Linux, and it is deferred to a later release.
+`windows-x64`, and `macos-arm64` (Apple Silicon). Linux assets are built on
+Ubuntu 22.04 runners and require at most glibc 2.35 (Ubuntu 22.04 LTS and
+newer). Intel macOS (`macos-x64`) is not built: `macos-13` runners are retired,
+Blood cannot link `macos-x64` from Linux, and it is deferred to a later release.
 
 ### One-line script (Linux & macOS arm64)
 
