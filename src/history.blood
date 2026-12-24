@@ -26,8 +26,11 @@ pub fn now_rfc3339() -> str needs { std.sys.Clock } {
 }
 
 pub fn logging_enabled() -> bool needs { std.sys.Env } {
-    if std.sys.Env.var("DIALYSIS_NO_OPLOG") is .Some(v) {
-        if v == "1" || v == "true" { return false }
+    let names = ["DIALYSIS_NO_OPLOG", "MO_NO_OPLOG"]
+    for name in names {
+        if std.sys.Env.var(name.clone()) is .Some(v) {
+            if v == "1" || v == "true" { return false }
+        }
     }
     true
 }

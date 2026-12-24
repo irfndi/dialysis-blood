@@ -158,11 +158,12 @@ dialysis config                # show roots, allow-list and whitelist
 
 | Command | Purpose | Key flags | Deletes? |
 |---|---|---|---|
-| `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--system`, `--docker`, `--json`, `--verbose/-v`, `--debug`, `--no-color` | Yes, permanently, after confirmation |
+| `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--system`, `--docker`, `--json`, `--verbose/-v`, `--debug`, `--no-color`, `--mole-whitelist`, `--rules-path FILE` | Yes, permanently, after confirmation |
 | `analyze [path]` | Directory tree sizes and largest files | `--depth N`, `--top N`, `--largest N`, `--json` | No |
 | `status` | Disk free/total, top cache consumers, last cleanup | `--json`, `--watch`, `--interval 2s` | No |
-| `history` | Operations log from `history.jsonl` | `--json` | No |
+| `history` | Operations log from `history.jsonl` | `--json`, `--limit N` | No |
 | `config` | Declared roots, allow-list categories, whitelist status | `--json` | No |
+| `rules --rules-path FILE` | Parse and validate a rule corpus (mcdu TOML, FreeMyDisk TOML, winapp2 INI) | `--rules-path` (repeatable), `--json` | No |
 
 The catalog is selected from Blood's compile-time OS detection (`std.os`), so
 the same binary source produces the Linux, Windows, or macOS tier-A set. The
@@ -183,9 +184,62 @@ respected.
 | `2` | Usage error (unknown command/flag/category) |
 | `3` | Refused: validation or safety (root, failed validator, unreadable whitelist, missing `--yes` non-interactively) |
 | `4` | Partial: some categories or items were skipped |
+| `124` | A child command timed out (`DIALYSIS_COMMAND_TIMEOUT_SEC` / `MO_COMMAND_TIMEOUT_SEC`) |
+| `130` / `143` | Terminated by SIGINT / SIGTERM (default signal disposition) |
 
 `--json` prints a single stable object per command; `items` are arrays of
 `{category, path, bytes, status, reason}`.
+
+### Drop-in aliases (`mo`, `mole`, `bleachbit`)
+
+`install.sh` and the Homebrew, AUR and Scoop templates install symlinks/copies
+named `mo`, `mole` and `bleachbit` next to `dialysis`. The same binary inspects
+`argv[0]` (or `DIALYSIS_FRONTEND=mo|bleachbit`) and switches front-end.
+
+**mole (`mo` / `mole`)**: `clean [--dry-run|-n] [--debug] [--whitelist]`,
+`analyze`/`analyse [PATH] [--json]`, `status [--json]`, `history [--json]
+[--limit 1..200]`, `--help`, `--version`. `~/.config/mole/whitelist` (line
+patterns with `*`/`?` globs, `~`/`$HOME` prefixes, `#` comments, format header)
+is read read-only and merged into Dialysis' protected paths; `mo clean
+--whitelist` lists it. `MO_DEBUG=1` enables debug output and `MO_NO_OPLOG=1`
+disables the operations log. Unsupported commands (`uninstall`, `optimize`,
+`purge`, `installer`, `slim`, `touchid`, `completion`, `update`, `remove`,
+`clean --external`) exit 1 with a one-line "not implemented" message and change
+nothing.
+
+**BleachBit (`bleachbit`)**: `--clean/-c`, `--preview/-p`, `--list-cleaners/-l`,
+`--preset`, `--all-but-warning`, `--except`/`--exclude NAME`, `--sysinfo`,
+`--version/-v`, `--debug`, `--debug-log FILE`, `--no-delete-confirmation` (plus
+harmless no-ops such as `--no-uac`). Cleaner names are BleachBit-style aliases
+(`firefox.cache`, `system.tmp`, `thumbnails.cache`, ...) or native category ids
+(`cache.browsers`, `tmp.user`); `--list-cleaners` prints both. `--clean` removes
+without prompting, like BleachBit's CLI. `--shred`, `--overwrite`,
+`--wipe-empty-space`, `--gui`, `--update-winapp2` and `--comms-check` exit 1
+with a "not supported" message.
+
+Alias exit codes follow each tool's contract: `0` success; `1`
+usage/validation/refusal (Dialysis' 2/3/4 collapse to 1); `124` when a child
+command times out; `130`/`143` on SIGINT/SIGTERM. The native `dialysis` CLI
+keeps its own codes above.
+
+### Rule corpora
+
+`dialysis rules --rules-path FILE` parses and validates a declarative corpus;
+`dialysis clean --rules-path FILE` adds its rules to the plan. Three shapes are
+supported: mcdu TOML (`[[rules]]` with `name`/`category`/`pattern`/`path`/
+`match_type`/`min_age_hours`), FreeMyDisk TOML (`[rule]` + `[applicability]` +
+`[targets]` + `[disposal]` with `protect_subpaths`) and winapp2.ini sections
+(`FileKeyN=path|pattern|flags`, `RegKeyN`/`ExcludeKeyN` counted never
+interpreted). An MIT-licensed mcdu corpus is bundled under
+[`corpora/mcdu/`](corpora/mcdu/defaults.toml); GPL and CC-BY-SA corpora are
+only loaded when the user supplies a path.
+
+Every rule passes the same fail-closed funnel as built-in categories: lexical
+shape, user-scope allow-list (home, XDG dirs, temp), deny-list, symlink and
+mount checks, whitelist, `protect_subpaths` and a credential-file guard for
+directory candidates. Refused rules are reported with a reason and make the run
+exit non-zero; only `risk = "safe"` rules are selected for cleaning, and rule
+roots are never themselves deletion targets.
 
 ### Linux categories (milestone 1)
 
@@ -300,13 +354,15 @@ privacy-sensitive cleaners.
 ### Config and whitelist
 
 Dialysis keeps a whitelist at `<home>/.config/dialysis/whitelist` (one
-absolute path per line, `#` comments allowed). Whitelisted paths and their
-children are skipped. If the whitelist file exists but cannot be read, `clean`
-aborts with exit code `3` (fail closed). The operations log is JSON Lines at
+absolute path per line, `#` comments allowed; `*`/`?` glob patterns also work).
+Whitelisted paths and their children are skipped. With `--mole-whitelist` (or
+in the `mo`/`mole` front-end) `<home>/.config/mole/whitelist` is read too and
+never written. If a whitelist file exists but cannot be read, `clean` aborts
+with exit code `3` (fail closed). The operations log is JSON Lines at
 `~/.local/state/dialysis/history.jsonl` on Linux/macOS and
 `%LOCALAPPDATA%\dialysis\state\history.jsonl` on Windows (override with
 `XDG_STATE_HOME` or `DIALYSIS_STATE_DIR`); disable logging with
-`DIALYSIS_NO_OPLOG=1`.
+`DIALYSIS_NO_OPLOG=1` (or `MO_NO_OPLOG=1`).
 
 ---
 
@@ -360,8 +416,8 @@ The weight is on deep and adversarial checks rather than shallow unit coverage.
 | Layer | Command | What it checks |
 |---|---|---|
 | Blood tests | `blood test` | CLI parsing, path validator adversarial cases, symlink attacks, size accounting, dry-run/real clean invariants, whitelist refusal, JSONL history, headless TUI |
-| Seeded fuzz | `./scripts/fuzz.sh` | Path-validator property fuzz (1000 cases/seed) and category-resolver fuzz (200 cases/seed); override `DIALYSIS_FUZZ_SEEDS=0:64` |
-| End-to-end (Linux) | `./scripts/e2e.sh` | Builds the real binary and drives it against a temp fixture HOME: dry-run deletes nothing, real clean removes only allow-listed paths, history/analyze/status/config JSON, exit codes, unreadable whitelist, and a TUI smoke under a real PTY |
+| Seeded fuzz | `./scripts/fuzz.sh` | Path-validator property fuzz (1000 cases/seed), category-resolver fuzz (200 cases/seed), rule-path property fuzz (400 cases/seed) and alias-name dispatch fuzz (500 cases/seed); override `DIALYSIS_FUZZ_SEEDS=0:64` |
+| End-to-end (Linux) | `./scripts/e2e.sh` | Builds the real binary and drives it against a temp fixture HOME: dry-run deletes nothing, real clean removes only allow-listed paths, history/analyze/status/config JSON, exit codes, unreadable whitelist, a TUI smoke under a real PTY, symlinked `mo`/`mole`/`bleachbit` alias dispatch with mole whitelist protection and honest refusals, BleachBit cleaner mapping, malicious-rule rejection, and the 124/143 exit codes |
 | End-to-end (macOS) | `./scripts/e2e-macos.sh` | Runs on the macOS CI runner against a fixture HOME: `~/Library/Caches` allow-list with protected bundle skipping, `~/Library/Logs`, Xcode DerivedData, Homebrew cache, `~/.Trash`, saved state, history/status/config |
 | End-to-end (Windows) | `./scripts/e2e-windows.sh` | Cross-builds `dialysis.exe` on Ubuntu and smoke-runs it under Wine against a `C:\fixture` tree: `%TEMP%`, INetCache, dev-tool/Scoop caches, browser/Electron caches, Recycle Bin dry-run, history/status/config |
 | TLA+ model | `./scripts/check-tla.sh` | `specs/cleaner.tla` state machine (`SCAN → PLAN → CONFIRM → DELETE`, plus dry-run/cancel) checked with [everystate](https://github.com/mattzcarey/everystate); invariants: only allow-listed paths deleted, roots never deleted, dry-run and unconfirmed plans never delete. `cleaner_broken.tla` proves the check can fail |
@@ -412,12 +468,18 @@ src/
   cleaner.blood      category selection, plan/execute pipeline, JSON report
   commands.blood     analyze/status/history/config, formatting
   history.blood      JSONL operations log
+  rules.blood        rule-corpus loaders (mcdu/FreeMyDisk TOML, winapp2 INI) + funnel
+  compat.blood       argv[0] front-end detection and exit-code mapping
+  mole_compat.blood  `mo`/`mole` compatibility front-end and whitelist reader
+  bleachbit_compat.blood  `bleachbit` flag surface and cleaner-name aliases
   tui_view.blood     pkg/tui interactive category list
 tests/
   catalog_tests.blood    catalog, resolver fuzz and validation tests
   cli_tests.blood        CLI parsing and dispatch tests
   safety_tests.blood     path-validator unit/property tests
   platform_tests.blood   Windows/macOS validator cases and per-OS catalog selection
+  compat_tests.blood     alias dispatch, rule parsing and malicious-rule rejection
+corpora/             bundled MIT mcdu corpus and corpus/format notes
 specs/               TLA+ safety model + everystate configs
 formal/              Lean 4 containment proofs
 scripts/             e2e, fuzz, asset capture, failure reporting

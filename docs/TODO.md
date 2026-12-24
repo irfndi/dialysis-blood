@@ -146,6 +146,54 @@ engine. Checkbox items are independent unless marked "depends on".
       skip.
 - [ ] **INF-04** Attribution + opt-in downloads for third-party rule corpora.
 
+## P5 — drop-in compatibility (DD-01..DD-15)
+
+Phase 1 (this PR): binary aliases, mole CLI/whitelist parity, BleachBit flag
+parity, an ingestible rule-corpus loader (mcdu TOML, FreeMyDisk TOML,
+winapp2.ini) fenced by the existing fail-closed funnel, and the MIT mcdu corpus
+under `corpora/mcdu/`.
+
+- [x] **DD-01 (P0)** Binary aliases: `install.sh`, Homebrew, AUR and Scoop now
+      ship `mo`, `mole` and `bleachbit` pointing at the same binary; dispatch on
+      `argv[0]` (`DIALYSIS_FRONTEND` test hook).
+- [ ] **DD-02 (P0)** Read-only reader for `~/.config/mole/whitelist` and — `mo clean --whitelist`
+      viewer — are done (`--mole-whitelist` on native `clean` too). Remaining:
+      interactive editors and `purge --paths`.
+- [x] **DD-03 (P0)** `MO_DEBUG` and `MO_NO_OPLOG` honoured; `history --limit N`
+      with mole's 1..200 validation.
+- [x] **DD-04 (P1)** BleachBit flag parity: `--preset`, `--all-but-warning`,
+      `--except`/`--exclude NAME`, `--list-cleaners`, `--sysinfo`,
+      `--debug-log FILE`, cleaner-name alias table for the covered categories.
+- [ ] **DD-05 (P1)** Czkawka-compatible read-only `find` family (`dup`,
+      `empty-folders`, `big`, `disk-usage`, `empty-files`, `temp`, `symlinks`,
+      `ext`, `bad-names`). Deferred to AN-03; flag shape is documented in the
+      handoff `dropin-corpus-scan.md` §3.3.
+- [x] **DD-06 (P1)** Honest refusals: unimplemented mole/BleachBit commands and
+      secure-erase flags exit 1 with a one-line reason and change nothing.
+- [x] **DD-07 (P1)** Exit-code contract documented in README and tested:
+      0 ok, 1 usage/validation/refusal in alias mode, native 2/3/4, 124 timeout,
+      130/143 signals.
+- [ ] **DD-08 (P1)** `completion bash|zsh|fish` for `dialysis` and the `mo`
+      alias (currently refused honestly).
+- [x] **DD-09 (P2)** Rule engine schema: `id`, `name`, `category`, `risk`,
+      `default_selected`, `platform`, `min_age_hours`, `locking_processes`,
+      targets (`path` + glob `pattern` + matcher), `protect_subpaths`,
+      `skipped_keys`; every rule runs through the existing fail-closed funnel.
+- [ ] **DD-10 (P2)** winapp2.ini loader is implemented (user-supplied path,
+      `FileKey` only, `RegKey`/`ExcludeKey` counted and never interpreted,
+      Windows-only). Remaining: attribution file and `--update-winapp2` download.
+- [ ] **DD-11 (P2)** CleanerML loader for BleachBit XMLs (allow-list of
+      `delete`/`path`/`search` actions; reject command/shred/truncate/sqlite3).
+- [ ] **DD-12 (P2)** macOS catalog cross-check against Gargantua.
+- [x] **DD-13 (P2)** FreeMyDisk TOML loader supports `[rule]`/`[targets]`/
+      `[disposal]` with `locking_processes` and `protect_subpaths`; GPL data is
+      not bundled.
+- [x] **DD-14 (P2)** Bundled the MIT-licensed mcdu default rules
+      (`corpora/mcdu/`, 101 rules) and its loader; 78 pass the funnel, the rest
+      are refused (root is `$HOME`) and reported with reasons.
+- [ ] **DD-15 (P3)** `uninstall` inventory references (Win11Debloat, WinUtil,
+      BCUninstaller).
+
 ## Explicit non-goals (do not add)
 
 - Registry cleaning beyond leftover reporting under `uninstall`.

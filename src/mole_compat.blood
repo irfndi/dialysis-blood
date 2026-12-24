@@ -1,0 +1,313 @@
+namespace app.mole
+
+// `mo` / `mole` compatibility front-end. A symlink or copy named `mo` or
+// `mole` that resolves to the dialysis binary lands here. Supported: clean
+// (--dry-run/-n, --debug, --whitelist), analyze/analyse, status, history
+// (--json, --limit), --help, --version. Everything else is refused honestly
+// with exit 1 and names the TODO tracker item; nothing is silently ignored.
+
+const HELP_TEXT: str = "Mole-compatible front-end (Dialysis)\n\nUsage: mo <command> [options]\n\nSupported:\n  clean [--dry-run|-n] [--debug] [--whitelist]   Clean tier-A caches\n  analyze|analyse [PATH] [--json]                Read-only disk usage breakdown\n  status [--json]                                Read-only snapshot\n  history [--json] [--limit N]                   Show the operations log\n  --help, -h                                     This help\n  --version, -V                                  Print version\n\nHonest refusals (exit 1, nothing changed):\n  uninstall, optimize, purge, installer, slim, touchid, completion, update, remove\n\nEnvironment:\n  MO_DEBUG=1       Same as --debug\n  MO_NO_OPLOG=1    Do not write the operations log\n\nWhitelist: ~/.config/mole/whitelist is read (never written) and merged into\nDialysis' protected-path list. `mo clean --whitelist` lists it.\n"
+
+const CLEAN_HELP: str = "Usage: mo clean [--dry-run|-n] [--debug] [--whitelist] [--help|-h]\n\n  --dry-run, -n   Preview the plan; remove nothing\n  --debug         Debug output (or MO_DEBUG=1)\n  --whitelist     List the mole-compatible whitelist (read-only)\n\nReads ~/.config/mole/whitelist (never writes it).\n"
+
+fn env_true(name: str) -> bool needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(v) {
+        if v == "1" || v == "true" { return true }
+    }
+    false
+}
+
+fn eprint(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(line)
+}
+
+pub fn whitelist_path(home: str) -> str {
+    app.platform.join(app.platform.host(), home, ".config/mole/whitelist")
+}
+
+fn expand_pattern(raw: str, home: str) -> str {
+    let s = raw.clone()
+    if s.starts_with("~/") {
+        s = app.platform.join(app.platform.host(), home, s[2u64..s.len()].clone())
+    } else if s == "~" {
+        s = home.clone()
+    }
+    s = s.replace(r"${HOME}", home.clone())
+    s = s.replace(r"$HOME", home.clone())
+    s
+}
+
+// Reads ~/.config/mole/whitelist read-only. Line patterns, `#` comments and
+// the `# mole_whitelist_format=N` header are accepted; sentinel rows and
+// malformed entries (relative, traversal, control characters) are ignored.
+// A file that exists but cannot be read fails closed (ok = false).
+pub fn load_whitelist(home: str) -> app.safety.Whitelist needs { std.sys.Fs } {
+    let path = whitelist_path(home.clone())
+    let exists = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => return app.safety.Whitelist { ok: false, entries: [] } }
+    if !exists { return app.safety.Whitelist { ok: true, entries: [] } }
+    let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return app.safety.Whitelist { ok: false, entries: [] }, std.Malformed { .. } => return app.safety.Whitelist { ok: false, entries: [] } }
+    let entries = Vec.new<str>()
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() || t.starts_with("#") { continue }
+        let e = expand_pattern(t.clone(), home.clone())
+        if e == "FINDER_METADATA" || e == "DS_STORE" { continue }
+        if app.safety.has_control(e.clone()) { continue }
+        if e.contains("..") { continue }
+        if !app.safety.is_absolute(e.clone()) { continue }
+        let seen = false
+        for x in entries { if x == e { seen = true } }
+        if !seen { entries.push(e) }
+    }
+    app.safety.Whitelist { ok: true, entries }
+}
+
+fn show_whitelist(home: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let wl = load_whitelist(home.clone())
+    if !wl.ok {
+        let m = "mo: cannot read ".clone()
+        m.push(whitelist_path(home.clone()))
+        m.push("; refusing to guess what is protected\n")
+        eprint(m)
+        return 1u8
+    }
+    let own = app.safety.load_whitelist(home.clone())
+    let head = "Mole whitelist (read-only) · ".clone()
+    head.push(whitelist_path(home.clone()))
+    head.push("\n")
+    app.compat.out_text(head)
+    if wl.entries.len() == 0u64 {
+        app.compat.out_text("  (no protected patterns)\n")
+    } else {
+        for e in wl.entries {
+            let line = "  - ".clone()
+            line.push(e.clone())
+            line.push("\n")
+            app.compat.out_text(line)
+        }
+    }
+    let ownhead = "Dialysis whitelist · ".clone()
+    ownhead.push(app.safety.whitelist_path(home.clone()))
+    ownhead.push("\n")
+    app.compat.out_text(ownhead)
+    if own.entries.len() == 0u64 {
+        app.compat.out_text("  (no protected patterns)\n")
+    } else {
+        for e in own.entries {
+            let line = "  - ".clone()
+            line.push(e.clone())
+            line.push("\n")
+            app.compat.out_text(line)
+        }
+    }
+    app.compat.out_text("Both files are plain text (one pattern per line, '#' comments). Edit them directly; Dialysis never writes the mole file.\n")
+    0u8
+}
+
+fn refuse(name: str, milestone: str) -> u8 needs { std.sys.Stdio } {
+    let line = "mo: '".clone()
+    line.push(name)
+    line.push("' is not implemented yet; nothing was changed. Tracked in docs/TODO.md (")
+    line.push(milestone)
+    line.push(").\n")
+    eprint(line)
+    1u8
+}
+
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+    let debug_env = env_true("MO_DEBUG".clone())
+    if args.len() == 0u64 {
+        if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) {
+            return app.tui_view.run_tui()
+        }
+        app.compat.out_text(HELP_TEXT.clone())
+        return 0u8
+    }
+    let cmd = args[0].clone()
+    if cmd == "--help" || cmd == "-h" || cmd == "help" {
+        app.compat.out_text(HELP_TEXT.clone())
+        return 0u8
+    }
+    if cmd == "--version" || cmd == "-V" || cmd == "version" {
+        let line = "mole ".clone()
+        line.push(app.VERSION.clone())
+        line.push(" (Dialysis compatibility front-end)\n")
+        app.compat.out_text(line)
+        return 0u8
+    }
+    if cmd == "clean" { return clean_cmd(args, debug_env) }
+    if cmd == "analyze" || cmd == "analyse" { return analyze_cmd(args) }
+    if cmd == "status" { return status_cmd(args) }
+    if cmd == "history" { return history_cmd(args) }
+    if cmd == "uninstall" { return refuse("uninstall".clone(), "DD-06 / MAC-04 / MAC-06") }
+    if cmd == "optimize" { return refuse("optimize".clone(), "DD-06 / MAC-07 / AN-06") }
+    if cmd == "purge" { return refuse("purge".clone(), "DD-06 / AN-05") }
+    if cmd == "installer" || cmd == "installers" { return refuse(cmd.clone(), "DD-06 / MAC-04") }
+    if cmd == "slim" { return refuse("slim".clone(), "DD-06 / explicit non-goal") }
+    if cmd == "touchid" { return refuse("touchid".clone(), "DD-06 / explicit non-goal") }
+    if cmd == "completion" { return refuse("completion".clone(), "DD-08") }
+    if cmd == "update" || cmd == "remove" { return refuse(cmd.clone(), "DD-06 / packaging") }
+    let line = "mo: unknown command '".clone()
+    line.push(cmd)
+    line.push("'. Run 'mo --help' for supported commands.\n")
+    eprint(line)
+    1u8
+}
+
+fn clean_cmd(args: Vec<str>, debug_env: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
+    let dry = false
+    let debug = debug_env
+    let wl_mode = false
+    let i: u64 = 1
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--dry-run" || a == "-n" {
+            dry = true
+        } else if a == "--debug" {
+            debug = true
+        } else if a == "--whitelist" {
+            wl_mode = true
+        } else if a == "--help" || a == "-h" {
+            app.compat.out_text(CLEAN_HELP.clone())
+            return 0u8
+        } else if a == "--external" {
+            if i + 1u64 >= args.len() {
+                eprint("mo clean: missing path for --external\n".clone())
+                return 1u8
+            }
+            return refuse("clean --external".clone(), "DD-06 / AN-05")
+        } else {
+            let m = "mo clean: unknown option: ".clone()
+            m.push(a.clone())
+            m.push("\nRun 'mo clean --help' for usage.\n")
+            eprint(m)
+            return 1u8
+        }
+        i += 1u64
+    }
+    let home = app.safety.user_home()
+    if home.is_empty() {
+        eprint("mo clean: HOME is not set\n".clone())
+        return 1u8
+    }
+    if wl_mode { return show_whitelist(home) }
+    if debug {
+        let d = "mo[debug]: clean -> dialysis clean (dry_run=".clone()
+        if dry { d.push("true") } else { d.push("false") }
+        d.push(")\n")
+        eprint(d)
+    }
+    let cc = app.CleanCmd {
+        dry_run: dry
+        yes: false
+        json: false
+        verbose: false
+        debug
+        no_color: false
+        gpu_shaders: false
+        system: false
+        docker: false
+        only: []
+        skip: []
+        categories: []
+        mole_whitelist: true
+        rules_path: []
+    }
+    app.compat.compat_exit(app.run_clean_cmd(cc))
+}
+
+fn analyze_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let json = false
+    let path = "".clone()
+    let i: u64 = 1
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--json" {
+            json = true
+        } else if a == "--help" || a == "-h" {
+            app.compat.out_text("Usage: mo analyze [PATH] [--json]\n".clone())
+            return 0u8
+        } else if a.starts_with("-") {
+            let m = "mo analyze: unknown option: ".clone()
+            m.push(a.clone())
+            m.push("\n")
+            eprint(m)
+            return 1u8
+        } else {
+            path = a.clone()
+        }
+        i += 1u64
+    }
+    let paths = Vec.new<str>()
+    if !path.is_empty() { paths.push(path) }
+    let ac = app.AnalyzeCmd { json, depth: 4u64, top: 15u64, largest: 10u64, paths }
+    app.compat.compat_exit(app.run_analyze_cmd(ac))
+}
+
+fn status_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+    let json = false
+    let i: u64 = 1
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--json" {
+            json = true
+        } else if a == "--help" || a == "-h" {
+            app.compat.out_text("Usage: mo status [--json]\n".clone())
+            return 0u8
+        } else {
+            let m = "mo status: unknown option: ".clone()
+            m.push(a.clone())
+            m.push("\n")
+            eprint(m)
+            return 1u8
+        }
+        i += 1u64
+    }
+    let sc = app.StatusCmd { json, watch: false, interval: "2s".clone() }
+    app.compat.compat_exit(app.run_status_cmd(sc))
+}
+
+fn parse_limit(v: str) -> u64 {
+    let n = try { std.num.parse_u64(v.clone())? } catch { _ => 0u64 }
+    n
+}
+
+fn history_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let json = false
+    let limit: u64 = 0
+    let i: u64 = 1
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--json" {
+            json = true
+        } else if a == "--limit" {
+            if i + 1u64 >= args.len() {
+                eprint("mo history: missing value for --limit\n".clone())
+                return 1u8
+            }
+            let v = args[i + 1u64].clone()
+            let n = parse_limit(v.clone())
+            if n < 1u64 || n > 200u64 {
+                let m = "mo history: --limit must be between 1 and 200, got: ".clone()
+                m.push(v)
+                m.push("\n")
+                eprint(m)
+                return 1u8
+            }
+            limit = n
+            i += 1u64
+        } else if a == "--help" || a == "-h" {
+            app.compat.out_text("Usage: mo history [--json] [--limit N]  (N between 1 and 200)\n".clone())
+            return 0u8
+        } else {
+            let m = "mo history: unknown option: ".clone()
+            m.push(a.clone())
+            m.push("\n")
+            eprint(m)
+            return 1u8
+        }
+        i += 1u64
+    }
+    let hc = app.HistoryCmd { json, limit }
+    app.compat.compat_exit(app.run_history_cmd(hc))
+}

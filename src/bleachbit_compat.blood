@@ -1,0 +1,365 @@
+namespace app.bleachbit
+
+// `bleachbit` compatibility front-end. A symlink or copy named `bleachbit`
+// that resolves to the dialysis binary lands here and accepts BleachBit's
+// CLI flag surface, mapped onto Dialysis' category engine:
+//   -l/--list-cleaners, -p/--preview, -c/--clean, --preset,
+//   --all-but-warning, --except/--exclude NAME, --sysinfo, --version.
+// Secure-erase commands (--shred, --overwrite, --wipe-empty-space) and
+// --gui are refused honestly with exit 1.
+
+pub struct CleanerAlias {
+    pub name: str,
+    pub category: str,
+    pub description: str,
+}
+
+fn alias(name: str, category: str, description: str) -> CleanerAlias {
+    CleanerAlias { name: name.clone(), category: category.clone(), description: description.clone() }
+}
+
+// BleachBit-style cleaner names mapped onto Dialysis categories. Native
+// category ids (e.g. `cache.browsers`) are accepted as cleaner names too.
+pub fn aliases() -> Vec<CleanerAlias> {
+    let out = Vec.new<CleanerAlias>()
+    out.push(alias("system.tmp".clone(), "tmp.user".clone(), "User temporary files".clone()))
+    out.push(alias("system.trash".clone(), "trash".clone(), "User trash / recycle bin".clone()))
+    out.push(alias("thumbnails.cache".clone(), "cache.user".clone(), "Thumbnail cache".clone()))
+    out.push(alias("fontconfig.cache".clone(), "cache.user".clone(), "Fontconfig cache".clone()))
+    out.push(alias("firefox.cache".clone(), "cache.browsers".clone(), "Firefox cache".clone()))
+    out.push(alias("google_chrome.cache".clone(), "cache.browsers".clone(), "Google Chrome cache".clone()))
+    out.push(alias("chromium.cache".clone(), "cache.browsers".clone(), "Chromium cache".clone()))
+    out.push(alias("brave.cache".clone(), "cache.browsers".clone(), "Brave cache".clone()))
+    out.push(alias("microsoft_edge.cache".clone(), "cache.browsers".clone(), "Microsoft Edge cache".clone()))
+    out.push(alias("vivaldi.cache".clone(), "cache.browsers".clone(), "Vivaldi cache".clone()))
+    out.push(alias("zen.cache".clone(), "cache.browsers".clone(), "Zen browser cache".clone()))
+    out.push(alias("slack.cache".clone(), "cache.electron".clone(), "Slack cache".clone()))
+    out.push(alias("discord.cache".clone(), "cache.electron".clone(), "Discord cache".clone()))
+    out.push(alias("code.cache".clone(), "cache.electron".clone(), "VS Code cache".clone()))
+    out.push(alias("npm.cache".clone(), "cache.devtools".clone(), "npm cache".clone()))
+    out.push(alias("pip.cache".clone(), "cache.devtools".clone(), "pip cache".clone()))
+    out.push(alias("uv.cache".clone(), "cache.devtools".clone(), "uv cache".clone()))
+    out.push(alias("cargo.cache".clone(), "cache.devtools".clone(), "Cargo cache".clone()))
+    out.push(alias("go.cache".clone(), "cache.devtools".clone(), "Go build cache".clone()))
+    out.push(alias("gradle.cache".clone(), "cache.devtools".clone(), "Gradle cache".clone()))
+    out.push(alias("nodejs.cache".clone(), "cache.devtools".clone(), "Node.js cache".clone()))
+    out.push(alias("flatpak.cache".clone(), "cache.flatpak".clone(), "Flatpak per-app caches".clone()))
+    out.push(alias("yay.cache".clone(), "cache.package".clone(), "yay build cache".clone()))
+    out.push(alias("paru.cache".clone(), "cache.package".clone(), "paru build cache".clone()))
+    out.push(alias("gpu_shader_cache".clone(), "gpu_shaders".clone(), "Opt-in GPU shader caches".clone()))
+    out
+}
+
+// Strips a BleachBit `cleaner:option` suffix; our engine is category-based.
+fn cleaner_base(name: str) -> str {
+    let parts = name.split(":")
+    let first = name.clone()
+    for p in parts {
+        first = p.clone()
+        break
+    }
+    std.text.lower(first.trim())
+}
+
+// Resolves a cleaner name (alias or native id) to a Dialysis category id, or
+// "" when unknown.
+pub fn resolve(name: str) -> str {
+    let base = cleaner_base(name.clone())
+    for a in aliases() {
+        if a.name == base { return a.category.clone() }
+    }
+    for c in app.catalog.categories() {
+        if std.text.lower(c.id.clone()) == base { return c.id.clone() }
+    }
+    "".clone()
+}
+
+const HELP_TEXT: str = "BleachBit-compatible front-end (Dialysis)\n\nUsage: bleachbit [options] <cleaner>[:option] ...\n\nCommands (exactly one):\n  -l, --list-cleaners     List cleaner names\n  -p, --preview           Preview what --clean would remove\n  -c, --clean             Remove the given cleaners\n  --sysinfo               Show OS, home and allow-list roots\n  -v, --version           Print version\n\nModifiers:\n  --preset                Add Dialysis tier-A defaults\n  --all-but-warning       Add all non-command categories\n  --except NAME           Exclude a cleaner (repeatable; --exclude is an alias)\n  --debug                 Debug output\n  --debug-log FILE        Write a debug summary to FILE\n  --no-delete-confirmation  Accepted (--clean never prompts, like BleachBit)\n  --json                  Machine-readable output (Dialysis extension)\n\nCleaner names are BleachBit-style (e.g. firefox.cache, system.tmp) or native\nDialysis category ids (e.g. cache.browsers, tmp.user).\n\nRefused honestly with exit 1: --shred, --overwrite, --wipe-empty-space, --gui,\n--update-winapp2, --comms-check, --context-menu.\n"
+
+pub struct Parsed {
+    pub command: str
+    pub command_count: u64
+    pub preset: bool
+    pub all_but_warning: bool
+    pub excl: Vec<str>
+    pub cleaners: Vec<str>
+    pub json: bool
+    pub debug: bool
+    pub debug_log: str
+    pub err: str
+    pub refuse: str
+}
+
+fn empty_parsed() -> Parsed {
+    Parsed {
+        command: "".clone()
+        command_count: 0u64
+        preset: false
+        all_but_warning: false
+        excl: []
+        cleaners: []
+        json: false
+        debug: false
+        debug_log: "".clone()
+        err: "".clone()
+        refuse: "".clone()
+    }
+}
+
+fn set_command(mut p: Parsed, name: str) {
+    p.command = name.clone()
+    p.command_count += 1u64
+}
+
+pub fn parse_args(args: Vec<str>) -> Parsed {
+    let p = empty_parsed()
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "-l" || a == "--list-cleaners" {
+            set_command(mut p, "list".clone())
+        } else if a == "-p" || a == "--preview" {
+            set_command(mut p, "preview".clone())
+        } else if a == "-c" || a == "--clean" {
+            set_command(mut p, "clean".clone())
+        } else if a == "--sysinfo" {
+            set_command(mut p, "sysinfo".clone())
+        } else if a == "-v" || a == "--version" {
+            set_command(mut p, "version".clone())
+        } else if a == "--preset" {
+            p.preset = true
+        } else if a == "--all-but-warning" {
+            p.all_but_warning = true
+        } else if a == "--except" || a == "--exclude" {
+            if i + 1u64 >= args.len() {
+                p.err = "--except needs a cleaner name".clone()
+                return p
+            }
+            p.excl.push(args[i + 1u64].clone())
+            i += 1u64
+        } else if a == "--debug-log" {
+            if i + 1u64 >= args.len() {
+                p.err = "--debug-log needs a file path".clone()
+                return p
+            }
+            p.debug_log = args[i + 1u64].clone()
+            i += 1u64
+        } else if a == "--debug" {
+            p.debug = true
+        } else if a == "--json" {
+            p.json = true
+        } else if a == "--no-delete-confirmation" || a == "--no-uac" || a == "--no-first-start" || a == "--no-check-online-updates" || a == "--no-load-cleaners" || a == "--exit" {
+            let _ = a
+        } else if a == "--help" || a == "-h" {
+            set_command(mut p, "help".clone())
+        } else if a == "-s" || a == "--shred" {
+            p.refuse = "shred (secure erase)".clone()
+            return p
+        } else if a == "-o" || a == "--overwrite" {
+            p.refuse = "--overwrite (secure erase)".clone()
+            return p
+        } else if a == "-w" || a == "--wipe-empty-space" || a == "--wipe-free-space" {
+            p.refuse = "wipe-empty-space (secure erase)".clone()
+            return p
+        } else if a == "--gui" {
+            p.refuse = "--gui (use the `dialysis` TUI instead)".clone()
+            return p
+        } else if a == "--update-winapp2" {
+            p.refuse = "--update-winapp2 (use `dialysis rules --rules-path FILE` with a local corpus)".clone()
+            return p
+        } else if a == "--comms-check" || a == "--context-menu" || a == "--pot" {
+            p.refuse = a.clone()
+            return p
+        } else if a.starts_with("-") {
+            let m = "unknown option: ".clone()
+            m.push(a.clone())
+            p.err = m
+            return p
+        } else {
+            p.cleaners.push(a.clone())
+        }
+        i += 1u64
+    }
+    p
+}
+
+fn eprint(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(line)
+}
+
+fn usage_fail(msg: str) -> u8 needs { std.sys.Stdio } {
+    let line = "bleachbit: ".clone()
+    line.push(msg)
+    line.push("\n")
+    eprint(line)
+    1u8
+}
+
+fn out_json_text(s: str) needs { std.sys.Stdio } {
+    app.compat.out_text(s)
+    app.compat.out_text("\n".clone())
+}
+
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let p = parse_args(args)
+    if !p.err.is_empty() { return usage_fail(p.err.clone()) }
+    if !p.refuse.is_empty() {
+        let m = "not supported by Dialysis: ".clone()
+        m.push(p.refuse.clone())
+        m.push(" (nothing was changed)".clone())
+        return usage_fail(m)
+    }
+    if p.command == "help" {
+        app.compat.out_text(HELP_TEXT.clone())
+        return 0u8
+    }
+    if p.command == "version" && p.command_count == 1u64 {
+        let line = "bleachbit ".clone()
+        line.push(app.VERSION.clone())
+        line.push(" (Dialysis compatibility front-end)\n")
+        app.compat.out_text(line)
+        return 0u8
+    }
+    if p.command_count == 0u64 {
+        return usage_fail("no command specified (try --clean, --preview or --list-cleaners; --help for usage)".clone())
+    }
+    if p.command_count > 1u64 {
+        return usage_fail("only one of --clean, --preview, --list-cleaners, --sysinfo, --version may be given".clone())
+    }
+    let home = app.safety.user_home()
+    if home.is_empty() { return usage_fail("HOME is not set".clone()) }
+    if p.command == "list" { return list_cleaners(p) }
+    if p.command == "version" { return usage_fail("no command specified".clone()) }
+    if p.command == "sysinfo" { return sysinfo(p, home) }
+    if p.command == "preview" || p.command == "clean" { return clean_cmd(p, home) }
+    usage_fail("no command specified".clone())
+}
+
+fn list_cleaners(p: Parsed) -> u8 needs { std.sys.Stdio } {
+    if p.json {
+        let out = "{\"command\":\"list-cleaners\",\"cleaners\":[".clone()
+        let first = true
+        for a in aliases() {
+            if !first { out.push(",") }
+            first = false
+            out.push("{\"name\":\"")
+            out.push(a.name.clone())
+            out.push("\",\"category\":\"")
+            out.push(a.category.clone())
+            out.push("\"}")
+        }
+        out.push("]}\n")
+        app.compat.out_text(out)
+        return 0u8
+    }
+    let seen = Vec.new<str>()
+    for a in aliases() {
+        app.compat.out_text(a.name.clone())
+        app.compat.out_text("\n".clone())
+        seen.push(a.name.clone())
+    }
+    for c in app.catalog.categories() {
+        let low = std.text.lower(c.id.clone())
+        let dup = false
+        for s in seen { if s == low { dup = true } }
+        if dup { continue }
+        app.compat.out_text(low.clone())
+        app.compat.out_text("\n".clone())
+    }
+    0u8
+}
+
+fn sysinfo(p: Parsed, home: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    let state_dir = app.safety.user_state_dir(home.clone())
+    let report = app.commands.config_report(home, state_dir)
+    if p.json {
+        out_json_text(std.json.encode(report))
+    } else {
+        app.commands.print_config(report)
+    }
+    0u8
+}
+
+fn write_debug_log(path: str, p: Parsed, exit_code: u8) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let body = app.history.now_rfc3339()
+    body.push(" bleachbit-compat command=")
+    body.push(p.command.clone())
+    body.push(" cleaners=")
+    body.push(std.text.join(p.cleaners.clone(), ","))
+    body.push(" exit=")
+    std.text.push_u64(mut body, exit_code.to_u64())
+    body.push("\n")
+    let _ = try { std.sys.write_text(path, body)? } catch { std.sys.IoError { .. } => () }
+}
+
+fn clean_cmd(p: Parsed, home: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
+    let cats = app.catalog.categories()
+    let only = Vec.new<str>()
+    let skip = Vec.new<str>()
+    for c in p.cleaners {
+        let resolved = resolve(c.clone())
+        if resolved.is_empty() {
+            let m = "unknown cleaner: ".clone()
+            m.push(c.clone())
+            return usage_fail(m)
+        }
+        let exists = false
+        for cat in cats { if cat.id == resolved { exists = true } }
+        if !exists {
+            let m = "cleaner not available on this platform: ".clone()
+            m.push(c.clone())
+            return usage_fail(m)
+        }
+        only.push(resolved)
+    }
+    if p.preset {
+        for cat in cats {
+            if cat.tier == 1u8 && cat.default_on && !cat.is_command { only.push(cat.id.clone()) }
+        }
+    }
+    if p.all_but_warning {
+        for cat in cats {
+            if !cat.is_command { only.push(cat.id.clone()) }
+        }
+    }
+    for e in p.excl {
+        let resolved = resolve(e.clone())
+        if resolved.is_empty() {
+            let m = "unknown cleaner for --except: ".clone()
+            m.push(e.clone())
+            return usage_fail(m)
+        }
+        skip.push(resolved)
+    }
+    if only.len() == 0u64 {
+        return usage_fail("no cleaners specified (give cleaner names or --preset)".clone())
+    }
+    let dry = p.command == "preview"
+    if p.debug {
+        let line = "bleachbit[debug]: mapped cleaners to categories [".clone()
+        line.push(std.text.join(only.clone(), ","))
+        line.push("] dry_run=")
+        if dry { line.push("true") } else { line.push("false") }
+        line.push("\n")
+        eprint(line)
+    }
+    let cc = app.CleanCmd {
+        dry_run: dry
+        yes: !dry
+        json: p.json
+        verbose: false
+        debug: p.debug
+        no_color: false
+        gpu_shaders: false
+        system: false
+        docker: false
+        only
+        skip
+        categories: []
+        mole_whitelist: false
+        rules_path: []
+    }
+    let code = app.compat.compat_exit(app.run_clean_cmd(cc))
+    if !p.debug_log.is_empty() { write_debug_log(p.debug_log.clone(), p.clone(), code) }
+    code
+}

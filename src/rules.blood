@@ -1,0 +1,1110 @@
+namespace app.rules
+
+// Ingestible rule corpora. Supports three declarative shapes, with data
+// supplied at runtime via --rules-path (only the MIT-licensed mcdu corpus is
+// bundled under corpora/mcdu):
+//   - mcdu TOML (`[[rules]]`: name/category/pattern/path/match_type/min_age_hours)
+//   - FreeMyDisk TOML (`[rule]` + `[targets]` + `[disposal]`; GPL data, not embedded)
+//   - winapp2.ini-style sections (`FileKeyN=`; CC-BY-SA data, not embedded;
+//     registry keys and excluded keys are counted but never interpreted)
+// Every parsed rule is fenced by the same fail-closed funnel as built-in
+// categories: lexical shape, user-scope allow-list, deny-list, symlink and
+// mount checks, whitelist and protection patterns.
+
+@derive(Copy, std.Eq)
+pub enum RuleFormat {
+    Mcdu,
+    FreeMyDisk,
+    Winapp2,
+}
+
+pub fn format_name(f: RuleFormat) -> str {
+    match f {
+        .Mcdu => "mcdu",
+        .FreeMyDisk => "freemydisk",
+        .Winapp2 => "winapp2",
+    }
+}
+
+pub struct RuleTarget {
+    pub path: str,
+    pub pattern: str,
+    pub matcher: str,
+}
+
+pub struct Rule {
+    pub id: str,
+    pub name: str,
+    pub category: str,
+    pub risk: str,
+    pub platform: str,
+    pub default_selected: bool,
+    pub min_age_hours: u64,
+    pub locking_processes: Vec<str>,
+    pub targets: Vec<RuleTarget>,
+    pub protect_subpaths: Vec<str>,
+    pub skipped_keys: u64,
+    pub source: str,
+    pub format: RuleFormat,
+}
+
+pub fn make_rule(id: str, target_path: str, pattern: str, matcher: str, platform: str, risk: str) -> Rule {
+    let r = empty_rule(.Mcdu, "test".clone())
+    r.id = id.clone()
+    r.name = id.clone()
+    r.risk = risk.clone()
+    r.platform = platform.clone()
+    r.targets.push(RuleTarget { path: target_path.clone(), pattern: pattern.clone(), matcher: matcher.clone() })
+    r
+}
+
+pub struct RuleFile {
+    pub path: str,
+    pub format: RuleFormat,
+    pub rules: Vec<Rule>,
+    pub error: str,
+}
+
+fn empty_rule(format: RuleFormat, source: str) -> Rule {
+    Rule {
+        id: "".clone()
+        name: "".clone()
+        category: "".clone()
+        risk: "".clone()
+        platform: "".clone()
+        default_selected: false
+        min_age_hours: 0u64
+        locking_processes: []
+        targets: []
+        protect_subpaths: []
+        skipped_keys: 0u64
+        source: source.clone()
+        format
+    }
+}
+
+fn is_alnum(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+}
+
+pub fn slug(s: str) -> str {
+    let out = "".clone()
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if is_alnum(b) || b == 95u8 || b == 45u8 || b == 46u8 {
+            std.text.push_byte(mut out, b)
+        } else if b == 32u8 || b == 47u8 || b == 92u8 || b == 58u8 {
+            out.push("_".clone())
+        } else if b >= 128u8 {
+            out.push("_".clone())
+        }
+        i += 1u64
+    }
+    if out.is_empty() { return "unnamed".clone() }
+    std.text.lower(out)
+}
+
+fn strip_comment(line: str) -> str {
+    let in_dq = false
+    let in_sq = false
+    let i: u64 = 0
+    while i < line.len() {
+        let b = line.byte(i)
+        if b == 34u8 && !in_sq {
+            in_dq = !in_dq
+        } else if b == 39u8 && !in_dq {
+            in_sq = !in_sq
+        } else if b == 35u8 && !in_dq && !in_sq {
+            return line[0u64..i].clone()
+        }
+        i += 1u64
+    }
+    line.clone()
+}
+
+fn bracket_delta(line: str) -> i64 {
+    let in_dq = false
+    let in_sq = false
+    let d: i64 = 0i64
+    let i: u64 = 0
+    while i < line.len() {
+        let b = line.byte(i)
+        if b == 34u8 && !in_sq {
+            in_dq = !in_dq
+        } else if b == 39u8 && !in_dq {
+            in_sq = !in_sq
+        } else if !in_dq && !in_sq {
+            if b == 91u8 || b == 123u8 { d += 1i64 }
+            else if b == 93u8 || b == 125u8 { d -= 1i64 }
+        }
+        i += 1u64
+    }
+    d
+}
+
+fn logical_lines(text: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let buf = "".clone()
+    let depth: i64 = 0i64
+    for raw in text.lines() {
+        let line = strip_comment(raw.clone()).trim()
+        if line.is_empty() { continue }
+        if buf.is_empty() {
+            buf = line.clone()
+            depth = bracket_delta(line.clone())
+        } else {
+            buf.push(" ".clone())
+            buf.push(line.clone())
+            depth += bracket_delta(line.clone())
+        }
+        if depth <= 0i64 {
+            out.push(buf.clone())
+            buf = "".clone()
+            depth = 0i64
+        }
+    }
+    if !buf.is_empty() { out.push(buf.clone()) }
+    out
+}
+
+fn unquote(v: str) -> str {
+    let t = v.trim()
+    if t.len() >= 2u64 && t.byte(0) == 34u8 && t.byte(t.len() - 1u64) == 34u8 {
+        let inner = t[1u64..t.len() - 1u64].clone()
+        inner = inner.replace("\\\"", "\"".clone())
+        inner = inner.replace("\\\\", "\\".clone())
+        inner = inner.replace("\\n", "\n".clone())
+        return inner
+    }
+    if t.len() >= 2u64 && t.byte(0) == 39u8 && t.byte(t.len() - 1u64) == 39u8 {
+        return t[1u64..t.len() - 1u64].clone()
+    }
+    t.clone()
+}
+
+fn split_kv(line: str) -> Option<(str, str)> {
+    let in_dq = false
+    let in_sq = false
+    let i: u64 = 0
+    while i < line.len() {
+        let b = line.byte(i)
+        if b == 34u8 && !in_sq {
+            in_dq = !in_dq
+        } else if b == 39u8 && !in_dq {
+            in_sq = !in_sq
+        } else if b == 61u8 && !in_dq && !in_sq {
+            return .Some((line[0u64..i].trim().clone(), line[i + 1u64..line.len()].trim().clone()))
+        }
+        i += 1u64
+    }
+    .None
+}
+
+fn split_top(s: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let in_dq = false
+    let in_sq = false
+    let depth: i64 = 0i64
+    let start: u64 = 0
+    let i: u64 = 0
+    while i <= s.len() {
+        let sep = i == s.len()
+        if !sep {
+            let b = s.byte(i)
+            if b == 34u8 && !in_sq {
+                in_dq = !in_dq
+            } else if b == 39u8 && !in_dq {
+                in_sq = !in_sq
+            } else if !in_dq && !in_sq {
+                if b == 91u8 || b == 123u8 { depth += 1i64 }
+                else if b == 93u8 || b == 125u8 { depth -= 1i64 }
+                else if b == 44u8 && depth == 0i64 { sep = true }
+            }
+        }
+        if sep {
+            if i > start {
+                let piece = s[start..i].trim().clone()
+                if !piece.is_empty() { out.push(piece) }
+            }
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    out
+}
+
+fn parse_array(v: str) -> Vec<str> {
+    let t = v.trim()
+    if t.len() < 2u64 || t.byte(0) != 91u8 { return [] }
+    let end = t.len() - 1u64
+    if t.byte(end) != 93u8 { return [] }
+    split_top(t[1u64..end].clone())
+}
+
+fn parse_str_array(v: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for item in parse_array(v.clone()) {
+        let i = item.trim()
+        if i.len() >= 2u64 && (i.byte(0) == 34u8 || i.byte(0) == 39u8) {
+            out.push(unquote(i.clone()))
+        }
+    }
+    out
+}
+
+fn inline_table(item: str) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    let t = item.trim()
+    if t.len() < 2u64 || t.byte(0) != 123u8 { return out }
+    let inner = t[1u64..t.len() - 1u64].clone()
+    for part in split_top(inner) {
+        if split_kv(part) is .Some(kv) { out.push(kv) }
+    }
+    out
+}
+
+fn table_get(t: Vec<(str, str)>, key: str) -> str {
+    for kv in t {
+        if kv.0 == key { return kv.1.clone() }
+    }
+    "".clone()
+}
+
+fn parse_bool(v: str) -> bool {
+    let t = std.text.lower(v.trim())
+    t == "true"
+}
+
+fn parse_u64_or(v: str, fallback: u64) -> u64 {
+    try { std.num.parse_u64(v.trim())? } catch { _ => fallback }
+}
+
+pub fn detect_format(path: str, text: str) -> RuleFormat {
+    let low = std.text.lower(path.clone())
+    if low.ends_with(".ini") { return .Winapp2 }
+    if text.contains("[[rules]]") { return .Mcdu }
+    if text.contains("[rule]") || text.contains("[targets]") || text.contains("[disposal]") { return .FreeMyDisk }
+    if text.contains("FileKey") || text.contains("DetectFile=") || text.contains("ExcludeKey") { return .Winapp2 }
+    .Mcdu
+}
+
+fn finish_mcdu(r: Rule, mut out: Vec<Rule>, raw_path: str, raw_pattern: str, raw_match: str) {
+    let final = r.clone()
+    if final.id.is_empty() { final.id = final.name.clone() }
+    if final.name.is_empty() { final.name = final.id.clone() }
+    if final.risk.is_empty() { final.risk = "safe".clone() }
+    let matcher = if raw_match.is_empty() { "both".clone() } else { std.text.lower(raw_match.clone()) }
+    if !raw_path.is_empty() {
+        final.targets.push(RuleTarget { path: raw_path.clone(), pattern: raw_pattern.clone(), matcher })
+    }
+    if !final.id.is_empty() || !final.name.is_empty() { out.push(final) }
+}
+
+fn parse_mcdu(text: str, source: str) -> Vec<Rule> {
+    let out = Vec.new<Rule>()
+    let cur = empty_rule(.Mcdu, source.clone())
+    let name = "".clone()
+    let category = "".clone()
+    let desc = "".clone()
+    let raw_path = "".clone()
+    let raw_pattern = "".clone()
+    let raw_match = "".clone()
+    for stmt in logical_lines(text) {
+        if stmt.starts_with("[[") && stmt.ends_with("]]") {
+            finish_mcdu(cur.clone(), mut out, raw_path.clone(), raw_pattern.clone(), raw_match.clone())
+            cur = empty_rule(.Mcdu, source.clone())
+            name = "".clone()
+            category = "".clone()
+            desc = "".clone()
+            raw_path = "".clone()
+            raw_pattern = "".clone()
+            raw_match = "".clone()
+            continue
+        }
+        if stmt.starts_with("[") && stmt.ends_with("]") { continue }
+        if split_kv(stmt.clone()) is .Some(kv) {
+            let k = std.text.lower(kv.0.clone())
+            let v = kv.1.clone()
+            if k == "name" {
+                name = unquote(v.clone())
+                cur.name = name.clone()
+                cur.id = name.clone()
+            } else if k == "category" {
+                category = unquote(v.clone())
+                cur.category = category.clone()
+            } else if k == "description" {
+                desc = unquote(v.clone())
+            } else if k == "path" {
+                raw_path = unquote(v.clone())
+            } else if k == "pattern" {
+                raw_pattern = unquote(v.clone())
+            } else if k == "match_type" {
+                raw_match = unquote(v.clone())
+            } else if k == "min_age_hours" {
+                cur.min_age_hours = parse_u64_or(v.clone(), 0u64)
+            }
+        }
+    }
+    finish_mcdu(cur.clone(), mut out, raw_path, raw_pattern, raw_match)
+    out
+}
+
+fn finish_freemydisk(r: Rule, mut out: Vec<Rule>) {
+    let final = r.clone()
+    if final.id.is_empty() { final.id = final.name.clone() }
+    if final.name.is_empty() { final.name = final.id.clone() }
+    if final.risk.is_empty() { final.risk = "ask".clone() }
+    if !final.id.is_empty() || !final.name.is_empty() { out.push(final) }
+}
+
+fn parse_freemydisk(text: str, source: str) -> Vec<Rule> {
+    let out = Vec.new<Rule>()
+    let cur = empty_rule(.FreeMyDisk, source.clone())
+    let section = "".clone()
+    for stmt in logical_lines(text) {
+        if stmt.starts_with("[") && stmt.ends_with("]") && !stmt.starts_with("[[") {
+            let name = std.text.lower(stmt[1u64..stmt.len() - 1u64].trim().clone())
+            if name == "rule" {
+                finish_freemydisk(cur.clone(), mut out)
+                cur = empty_rule(.FreeMyDisk, source.clone())
+            }
+            section = name.clone()
+            continue
+        }
+        if split_kv(stmt.clone()) is .Some(kv) {
+            let k = std.text.lower(kv.0.clone())
+            let v = kv.1.clone()
+            if section == "rule" {
+                if k == "id" {
+                    cur.id = unquote(v.clone())
+                } else if k == "name" {
+                    cur.name = unquote(v.clone())
+                } else if k == "category" {
+                    cur.category = unquote(v.clone())
+                } else if k == "risk" {
+                    cur.risk = std.text.lower(unquote(v.clone()))
+                } else if k == "platform" {
+                    cur.platform = std.text.lower(unquote(v.clone()))
+                } else if k == "default_selected" {
+                    cur.default_selected = parse_bool(v.clone())
+                } else if k == "min_age_hours" {
+                    cur.min_age_hours = parse_u64_or(v.clone(), 0u64)
+                } else if k == "locking_processes" {
+                    cur.locking_processes = parse_str_array(v.clone())
+                }
+            } else if section == "targets" {
+                if k == "paths" {
+                    for item in parse_array(v.clone()) {
+                        let t = inline_table(item.clone())
+                        let p = unquote(table_get(t.clone(), "path".clone()))
+                        let matcher = std.text.lower(unquote(table_get(t.clone(), "matcher".clone())))
+                        if !p.is_empty() {
+                            let m2 = if matcher.is_empty() { "glob".clone() } else { matcher.clone() }
+                            cur.targets.push(RuleTarget { path: p.clone(), pattern: "".clone(), matcher: m2 })
+                        }
+                    }
+                }
+            } else if section == "disposal" {
+                if k == "protect_subpaths" {
+                    cur.protect_subpaths = parse_str_array(v.clone())
+                }
+            }
+        }
+    }
+    finish_freemydisk(cur.clone(), mut out)
+    out
+}
+
+fn parse_winapp2(text: str, source: str) -> Vec<Rule> {
+    let out = Vec.new<Rule>()
+    let cur = empty_rule(.Winapp2, source.clone())
+    let in_section = false
+    let section_name = "".clone()
+    for raw in text.lines() {
+        let t = raw.trim()
+        if t.is_empty() || t.starts_with(";") || t.starts_with("#") { continue }
+        if t.starts_with("[") && t.ends_with("]") && !t.starts_with("[[") {
+            if in_section {
+                let finished = cur.clone()
+                if finished.id.is_empty() { finished.id = section_name.clone() }
+                if finished.name.is_empty() { finished.name = section_name.clone() }
+                if finished.risk.is_empty() { finished.risk = "safe".clone() }
+                out.push(finished)
+            }
+            cur = empty_rule(.Winapp2, source.clone())
+            cur.platform = "windows".clone()
+            section_name = t[1u64..t.len() - 1u64].trim().clone()
+            in_section = true
+            continue
+        }
+        if !in_section { continue }
+        if split_kv(t.clone()) is .Some(kv) {
+            let k = kv.0.clone()
+            let kl = std.text.lower(k.clone())
+            let v = kv.1.trim().clone()
+            if kl == "section" {
+                cur.id = slug(unquote(v.clone()))
+                cur.name = unquote(v.clone())
+            } else if kl == "default" {
+                cur.default_selected = v != "0"
+            } else if kl.starts_with("filekey") {
+                let parts = v.split("|")
+                let path = first_or_empty(parts.clone(), 0u64)
+                let pat = first_or_empty(parts.clone(), 1u64)
+                let flags = std.text.lower(first_or_empty(parts, 2u64))
+                let expanded_pat = if pat.is_empty() || pat == "*.*" || pat == "*" { "".clone() } else { pat.clone() }
+                let matcher = if flags.contains("recurse") { "recurse".clone() } else { "glob".clone() }
+                if !path.is_empty() {
+                    cur.targets.push(RuleTarget { path: path.clone(), pattern: expanded_pat, matcher })
+                }
+            } else if kl.starts_with("regkey") || kl.starts_with("excludekey") || kl == "warning" {
+                cur.skipped_keys += 1u64
+            }
+        }
+    }
+    if in_section {
+        let finished = cur.clone()
+        if finished.id.is_empty() { finished.id = section_name.clone() }
+        if finished.name.is_empty() { finished.name = section_name.clone() }
+        if finished.risk.is_empty() { finished.risk = "safe".clone() }
+        out.push(finished)
+    }
+    out
+}
+
+fn first_or_empty(items: Vec<str>, idx: u64) -> str {
+    let n: u64 = 0
+    for it in items {
+        if n == idx { return it.trim().clone() }
+        n += 1u64
+    }
+    "".clone()
+}
+
+pub fn load_file(path: str) -> RuleFile needs { std.sys.Fs } {
+    let exists = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
+    if !exists {
+        let e = "rules file not found: ".clone()
+        e.push(path.clone())
+        return RuleFile { path: path.clone(), format: .Mcdu, rules: [], error: e }
+    }
+    let text = try { std.sys.Fs.read_text(path.clone())? } catch {
+        std.sys.IoError { .. } => {
+            let e = "rules file is unreadable: ".clone()
+            e.push(path.clone())
+            return RuleFile { path: path.clone(), format: .Mcdu, rules: [], error: e }
+        },
+        std.Malformed { .. } => {
+            let e = "rules file is not valid UTF-8: ".clone()
+            e.push(path.clone())
+            return RuleFile { path: path.clone(), format: .Mcdu, rules: [], error: e }
+        },
+    }
+    let fmt = detect_format(path.clone(), text.clone())
+    let rules = match fmt {
+        .Mcdu => parse_mcdu(text.clone(), path.clone()),
+        .FreeMyDisk => parse_freemydisk(text.clone(), path.clone()),
+        .Winapp2 => parse_winapp2(text.clone(), path.clone()),
+    }
+    RuleFile { path: path.clone(), format: fmt, rules, error: "".clone() }
+}
+
+pub fn category_id(rule: Rule) -> str {
+    let base = if rule.id.is_empty() { rule.name.clone() } else { rule.id.clone() }
+    let s = "rule.".clone()
+    s.push(slug(base))
+    s
+}
+
+fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var(name.clone()) is .Some(v) {
+        if !v.is_empty() { return v }
+    }
+    fallback.clone()
+}
+
+fn app_data_value(home: str, p: app.platform.Platform) -> str needs { std.sys.Env } {
+    if p == .Windows {
+        let fb = app.platform.join(p, home.clone(), "AppData/Roaming".clone())
+        return env_or("APPDATA".clone(), fb)
+    }
+    if p == .MacOs {
+        return app.platform.join(p, home.clone(), "Library/Application Support".clone())
+    }
+    let fb = app.platform.join(p, home.clone(), ".config".clone())
+    env_or("XDG_CONFIG_HOME".clone(), fb)
+}
+
+fn local_app_data_value(home: str, p: app.platform.Platform) -> str needs { std.sys.Env } {
+    if p != .Windows { return "".clone() }
+    let fb = app.platform.join(p, home.clone(), "AppData/Local".clone())
+    env_or("LOCALAPPDATA".clone(), fb)
+}
+
+fn temp_value(home: str, p: app.platform.Platform) -> str needs { std.sys.Env } {
+    if p == .Windows {
+        let fb = app.platform.join(p, home.clone(), "AppData/Local/Temp".clone())
+        let t = env_or("TEMP".clone(), fb)
+        return env_or("TMP".clone(), t)
+    }
+    env_or("TMPDIR".clone(), "".clone())
+}
+
+fn program_data_value(home: str, p: app.platform.Platform) -> str needs { std.sys.Env } {
+    if p != .Windows { return "".clone() }
+    let fb = app.platform.join(p, home.clone(), "AppData/ProgramData".clone())
+    env_or("PROGRAMDATA".clone(), fb)
+}
+
+/// Expands ${macro} / %MACRO% placeholders. Returns ("", reason) when a macro
+/// is unknown or not available on this platform (fail closed).
+pub fn expand_macros(raw: str, home: str, p: app.platform.Platform) -> (str, str) needs { std.sys.Env } {
+    let s = raw.clone()
+    let ad = app_data_value(home.clone(), p)
+    let lad = local_app_data_value(home.clone(), p)
+    let tmp = temp_value(home.clone(), p)
+    let pd = program_data_value(home.clone(), p)
+    let pairs = [
+        (r"${HOME}", home.clone()),
+        (r"${home}", home.clone()),
+        (r"${user_profile}", home.clone()),
+        ("%USERPROFILE%", home.clone()),
+        (r"${app_data}", ad.clone()),
+        ("%APPDATA%", ad.clone()),
+        (r"${local_app_data}", lad.clone()),
+        ("%LOCALAPPDATA%", lad.clone()),
+        (r"${temp}", tmp.clone()),
+        (r"${tmp}", tmp.clone()),
+        ("%TEMP%", tmp.clone()),
+        ("%TMP%", tmp.clone()),
+        (r"${program_data}", pd.clone()),
+        ("%PROGRAMDATA%", pd.clone()),
+    ]
+    for pr in pairs {
+        if s.contains(pr.0) {
+            if pr.1.is_empty() {
+                let m = "macro not available on this platform: ".clone()
+                m.push(pr.0.clone())
+                return ("".clone(), m)
+            }
+            s = s.replace(pr.0, pr.1.clone())
+        }
+    }
+    if s.contains(r"${") || s.contains("%") {
+        return ("".clone(), "unsupported macro in rule path".clone())
+    }
+    (app.platform.native_rel(p, s), "".clone())
+}
+
+fn has_wildcard(s: str) -> bool {
+    app.safety.find_glob(s)
+}
+
+fn prefix_before_wildcard(path: str, p: app.platform.Platform) -> str {
+    let sep = app.platform.sep_byte(p)
+    let cut: u64 = path.len()
+    let i: u64 = 0
+    while i < path.len() {
+        let b = path.byte(i)
+        if b == 42u8 || b == 63u8 {
+            cut = i
+            break
+        }
+        i += 1u64
+    }
+    if cut == path.len() { return path.clone() }
+    let end = cut
+    let j = cut
+    while j > 0u64 {
+        if path.byte(j - 1u64) == sep || path.byte(j - 1u64) == 47u8 || path.byte(j - 1u64) == 92u8 {
+            end = j - 1u64
+            break
+        }
+        j -= 1u64
+    }
+    if end == 0u64 { return "".clone() }
+    path[0u64..end].clone()
+}
+
+fn user_scope_roots(home: str) -> Vec<str> needs { std.sys.Env } {
+    let p = app.platform.host()
+    let out = Vec.new<str>()
+    out.push(home.clone())
+    let xdg_cache = env_or("XDG_CACHE_HOME".clone(), app.platform.join(p, home.clone(), ".cache".clone()))
+    out.push(xdg_cache)
+    let xdg_config = env_or("XDG_CONFIG_HOME".clone(), app.platform.join(p, home.clone(), ".config".clone()))
+    out.push(xdg_config)
+    let xdg_data = env_or("XDG_DATA_HOME".clone(), app.platform.join(p, home.clone(), ".local/share".clone()))
+    out.push(xdg_data)
+    let xdg_state = env_or("XDG_STATE_HOME".clone(), app.platform.join(p, home.clone(), ".local/state".clone()))
+    out.push(xdg_state)
+    let tmp = temp_value(home.clone(), p)
+    if !tmp.is_empty() { out.push(tmp) }
+    if p == .Windows {
+        let lad = local_app_data_value(home.clone(), p)
+        if !lad.is_empty() { out.push(lad) }
+        let ad = app_data_value(home.clone(), p)
+        if !ad.is_empty() { out.push(ad) }
+    } else {
+        out.push("/tmp".clone())
+        out.push("/var/tmp".clone())
+    }
+    out
+}
+
+fn in_user_scope(path: str, home: str) -> bool needs { std.sys.Env } {
+    let p = app.platform.host()
+    let n = app.safety.normalize_on(p, path)
+    for r in user_scope_roots(home) {
+        let nr = app.safety.normalize_on(p, r)
+        if app.safety.is_strict_descendant_in(p, n.clone(), nr.clone()) { return true }
+    }
+    false
+}
+
+fn parent_dir(path: str) -> str {
+    try { std.path.parent_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "" }
+}
+
+fn pattern_shape_ok(pattern: str) -> bool {
+    if pattern.is_empty() { return true }
+    if app.safety.has_control(pattern.clone()) { return false }
+    if pattern.contains("..") { return false }
+    if pattern.starts_with("/") || pattern.starts_with("\\") { return false }
+    if pattern.len() >= 2u64 && pattern.byte(1u64) == 58u8 { return false }
+    true
+}
+
+@derive(std.Json)
+pub struct RuleCheck {
+    pub id: str,
+    pub name: str,
+    pub category: str,
+    pub format: str,
+    pub platform: str,
+    pub risk: str,
+    pub min_age_hours: u64,
+    pub status: str,
+    pub reason: str,
+    pub targets: Vec<str>,
+    pub protect_subpaths: Vec<str>,
+    pub skipped_keys: u64,
+}
+
+fn refuse_check(c: RuleCheck, reason: str) -> RuleCheck {
+    RuleCheck {
+        id: c.id.clone()
+        name: c.name.clone()
+        category: c.category.clone()
+        format: c.format.clone()
+        platform: c.platform.clone()
+        risk: c.risk.clone()
+        min_age_hours: c.min_age_hours
+        status: "refused".clone()
+        reason: reason.clone()
+        targets: c.targets.clone()
+        protect_subpaths: c.protect_subpaths.clone()
+        skipped_keys: c.skipped_keys
+    }
+}
+
+/// Runs a rule through the fail-closed funnel before any path is scanned.
+pub fn validate_rule(rule: Rule, home: str) -> RuleCheck needs { std.sys.Fs, std.sys.Env } {
+    let p = app.platform.host()
+    let host = app.platform.name(p)
+    let targets_out = Vec.new<str>()
+    let check = RuleCheck {
+        id: if rule.id.is_empty() { rule.name.clone() } else { rule.id.clone() }
+        name: rule.name.clone()
+        category: rule.category.clone()
+        format: format_name(rule.format).clone()
+        platform: rule.platform.clone()
+        risk: if rule.risk.is_empty() { "ask".clone() } else { rule.risk.clone() }
+        min_age_hours: rule.min_age_hours
+        status: "ok".clone()
+        reason: "".clone()
+        targets: []
+        protect_subpaths: rule.protect_subpaths.clone()
+        skipped_keys: rule.skipped_keys
+    }
+    let rp = std.text.lower(rule.platform.clone())
+    if !rp.is_empty() && rp != "any" && rp != host {
+        let m = "rule platform '".clone()
+        m.push(rp.clone())
+        m.push("' does not match host '".clone())
+        m.push(host.clone())
+        m.push("'".clone())
+        return refuse_check(check, m)
+    }
+    if rule.targets.len() == 0u64 {
+        return refuse_check(check, "rule has no file targets".clone())
+    }
+    for pat in rule.protect_subpaths.clone() {
+        if pat.is_empty() || app.safety.has_control(pat.clone()) || pat.contains("..") {
+            return refuse_check(check, "malformed protect_subpaths entry".clone())
+        }
+    }
+    for t in rule.targets.clone() {
+        if !pattern_shape_ok(t.pattern.clone()) {
+            return refuse_check(check, "malformed or traversal pattern in rule target".clone())
+        }
+        let (expanded, err) = expand_macros(t.path.clone(), home.clone(), p)
+        if !err.is_empty() { return refuse_check(check, err) }
+        if expanded.is_empty() || app.safety.has_control(expanded.clone()) {
+            return refuse_check(check, "empty or control-character path in rule target".clone())
+        }
+        if expanded.contains("..") {
+            return refuse_check(check, "path traversal in rule target".clone())
+        }
+        let root_candidate = expanded.clone()
+        if t.matcher == "exact" {
+            let parent = parent_dir(expanded.clone())
+            if parent.is_empty() {
+                return refuse_check(check, "exact target has no parent directory".clone())
+            }
+            let lex = app.safety.lexical_candidate(expanded.clone(), parent.clone(), home.clone())
+            if !lex.allowed { return refuse_check(check, lex.reason.clone()) }
+            if !in_user_scope(parent.clone(), home.clone()) {
+                return refuse_check(check, "target is outside the user-scope allow-list".clone())
+            }
+            root_candidate = parent.clone()
+        } else {
+            if has_wildcard(expanded.clone()) {
+                root_candidate = prefix_before_wildcard(expanded.clone(), p)
+                if root_candidate.is_empty() {
+                    return refuse_check(check, "glob target has no static root".clone())
+                }
+            }
+            if !in_user_scope(root_candidate.clone(), home.clone()) {
+                return refuse_check(check, "target is outside the user-scope allow-list".clone())
+            }
+        }
+        let vr = app.safety.validate_root(root_candidate.clone(), home.clone())
+        if !vr.allowed { return refuse_check(check, vr.reason.clone()) }
+        let dr = app.safety.denied_reason(root_candidate.clone(), home.clone())
+        if dr is .Some(r) { return refuse_check(check, r) }
+        let preview = if t.pattern.is_empty() {
+            expanded.clone()
+        } else {
+            let s = expanded.clone()
+            s.push("/".clone())
+            s.push(t.pattern.clone())
+            s
+        }
+        targets_out.push(preview)
+    }
+    check.targets = targets_out
+    check
+}
+
+@derive(std.Json)
+pub struct RuleFileReport {
+    pub path: str,
+    pub format: str,
+    pub error: str,
+}
+
+@derive(std.Json)
+pub struct RulesReport {
+    pub command: str,
+    pub host: str,
+    pub files: Vec<RuleFileReport>,
+    pub total: u64,
+    pub accepted: u64,
+    pub refused: u64,
+    pub rules: Vec<RuleCheck>,
+}
+
+pub fn report(paths: Vec<str>, home: str) -> RulesReport needs { std.sys.Fs, std.sys.Env } {
+    let files = Vec.new<RuleFileReport>()
+    let checks = Vec.new<RuleCheck>()
+    let accepted: u64 = 0
+    let refused: u64 = 0
+    let file_errors: u64 = 0
+    for path in paths {
+        let f = load_file(path.clone())
+        files.push(RuleFileReport { path: path.clone(), format: format_name(f.format).clone(), error: f.error.clone() })
+        if !f.error.is_empty() {
+            file_errors += 1u64
+            continue
+        }
+        for r in f.rules {
+            let c = validate_rule(r.clone(), home.clone())
+            if c.status == "ok" { accepted += 1u64 } else { refused += 1u64 }
+            checks.push(c)
+        }
+    }
+    let _ = file_errors
+    RulesReport {
+        command: "rules".clone()
+        host: app.platform.name(app.platform.host())
+        files
+        total: checks.len()
+        accepted
+        refused
+        rules: checks
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scanning and candidate collection
+// ---------------------------------------------------------------------------
+
+pub struct RuleScan {
+    pub rule: Rule
+    pub candidates: Vec<app.catalog.Candidate>
+    pub refused: Vec<app.catalog.ItemResult>
+    pub whitelisted: Vec<app.catalog.ItemResult>
+    pub skipped_reason: str,
+}
+
+fn list_dir(path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
+    let out = Vec.new<std.sys.DirEntry>()
+    let entries = try { std.sys.Fs.list(path)? } catch { std.sys.IoError { .. } => return out }
+    for e in entries { out.push(e.clone()) }
+    out
+}
+
+fn is_file_or_dir(kind: std.sys.FileKind) -> bool {
+    kind == .File || kind == .Dir
+}
+
+fn tree_has_credential(path: str, depth: u64) -> bool needs { std.sys.Fs } {
+    if depth > 5u64 { return false }
+    let names = ["login data", "login data for account", "cookies", "key4.db", "logins.json", "cert9.db", "id_rsa", "id_ed25519"]
+    for e in list_dir(path.clone()) {
+        let low = std.text.lower(e.name.clone())
+        for n in names { if low == n { return true } }
+        if e.kind == .Dir {
+            let child = app.platform.join(app.platform.host(), path.clone(), e.name.clone())
+            if tree_has_credential(child, depth + 1u64) { return true }
+        }
+    }
+    false
+}
+
+fn protected_subpath(path: str, protect: Vec<str>) -> bool {
+    let low = std.text.lower(path.clone())
+    for pat in protect {
+        let lp = std.text.lower(pat.clone())
+        if app.safety.glob_match(lp.clone(), low.clone()) { return true }
+        let base = app.compat.base_name(low.clone())
+        if app.safety.glob_match(lp.clone(), base.clone()) { return true }
+    }
+    false
+}
+
+fn glob_expand_path(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let p = app.platform.host()
+    let out = Vec.new<str>()
+    let parts = if p == .Windows { split_win(path.clone()) } else { path.split("/") }
+    let current = Vec.new<str>()
+    if p != .Windows { current.push("/".clone()) }
+    let idx: u64 = 0
+    for part in parts {
+        if p == .Windows && idx == 0u64 {
+            current.push(part.clone())
+            idx += 1u64
+            continue
+        }
+        if part.is_empty() { continue }
+        let next = Vec.new<str>()
+        if has_wildcard(part.clone()) {
+            for base in current {
+                for e in list_dir(base.clone()) {
+                    if app.safety.glob_match(part.clone(), e.name.clone()) {
+                        next.push(app.platform.join(p, base.clone(), e.name.clone()))
+                    }
+                }
+            }
+        } else {
+            for base in current {
+                next.push(app.platform.join(p, base.clone(), part.clone()))
+            }
+        }
+        current = next
+    }
+    for c in current { out.push(c.clone()) }
+    out
+}
+
+fn split_win(s: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i <= s.len() {
+        if i == s.len() || s.byte(i) == 92u8 || s.byte(i) == 47u8 {
+            out.push(s[start..i].clone())
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    out
+}
+
+fn bases_for(expanded: str) -> Vec<str> needs { std.sys.Fs } {
+    if has_wildcard(expanded.clone()) { return glob_expand_path(expanded.clone()) }
+    let out = Vec.new<str>()
+    out.push(expanded.clone())
+    out
+}
+
+fn matches_pattern(name: str, pattern: str) -> bool {
+    if pattern.is_empty() { return true }
+    if pattern == "*" || pattern == "*.*" { return true }
+    app.safety.glob_match(pattern.clone(), name.clone())
+}
+
+struct Collector {
+    id: str,
+    home: str,
+    whitelist: Vec<str>,
+    protect: Vec<str>,
+    min_age_hours: u64,
+    now_ns: i64,
+}
+
+fn add_candidate(c: Collector, path: str, root: str, mut candidates: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs } {
+    if protected_subpath(path.clone(), c.protect.clone()) {
+        whitelisted.push(app.catalog.ItemResult { category: c.id.clone(), path: path.clone(), bytes: 0u64, status: "skipped", reason: "protected subpath".clone() })
+        return
+    }
+    if app.safety.is_whitelisted(path.clone(), c.whitelist.clone()) {
+        whitelisted.push(app.catalog.ItemResult { category: c.id.clone(), path: path.clone(), bytes: 0u64, status: "skipped", reason: "whitelisted".clone() })
+        return
+    }
+    let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => {
+        refused.push(app.catalog.ItemResult { category: c.id.clone(), path: path.clone(), bytes: 0u64, status: "refused", reason: "cannot stat path".clone() })
+        return
+    } }
+    if !is_file_or_dir(st.kind) {
+        refused.push(app.catalog.ItemResult { category: c.id.clone(), path: path.clone(), bytes: 0u64, status: "refused", reason: "unsupported file type".clone() })
+        return
+    }
+    if st.kind == .Dir && tree_has_credential(path.clone(), 0u64) {
+        refused.push(app.catalog.ItemResult { category: c.id.clone(), path: path.clone(), bytes: 0u64, status: "refused", reason: "contains protected credential file".clone() })
+        return
+    }
+    if c.min_age_hours > 0u64 {
+        let age = c.now_ns - st.modified.ns
+        let need = 3600000000000i64 * c.min_age_hours.to_i64()
+        if age < need {
+            whitelisted.push(app.catalog.ItemResult { category: c.id.clone(), path: path.clone(), bytes: 0u64, status: "skipped", reason: "younger than min_age_hours".clone() })
+            return
+        }
+    }
+    let v = app.safety.validate_candidate(path.clone(), root, c.home.clone())
+    if !v.allowed {
+        refused.push(app.catalog.ItemResult { category: c.id.clone(), path: path.clone(), bytes: 0u64, status: "refused", reason: v.reason.clone() })
+        return
+    }
+    let bytes = app.catalog.measure_path(path.clone())
+    let kind = if st.kind == .Dir { "dir" } else { "file" }
+    candidates.push(app.catalog.Candidate { category: c.id.clone(), path: path.clone(), root: root.clone(), bytes, kind: kind.clone() })
+}
+
+fn add_children(c: Collector, dir: str, root: str, pattern: str, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs } {
+    let p = app.platform.host()
+    for e in list_dir(dir.clone()) {
+        if !matches_pattern(e.name.clone(), pattern.clone()) { continue }
+        let path = app.platform.join(p, dir.clone(), e.name.clone())
+        add_candidate(c.clone(), path, root.clone(), mut cands, mut refused, mut whitelisted)
+    }
+}
+
+fn add_recursive(c: Collector, dir: str, root: str, pattern: str, depth: u64, max_depth: u64, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs } {
+    if depth > max_depth { return }
+    let p = app.platform.host()
+    for e in list_dir(dir.clone()) {
+        let path = app.platform.join(p, dir.clone(), e.name.clone())
+        if matches_pattern(e.name.clone(), pattern.clone()) {
+            add_candidate(c.clone(), path.clone(), root.clone(), mut cands, mut refused, mut whitelisted)
+            continue
+        }
+        if e.kind == .Dir && !has_wildcard(pattern.clone()) {
+            add_recursive(c.clone(), path, root.clone(), pattern.clone(), depth + 1u64, max_depth, mut cands, mut refused, mut whitelisted)
+        }
+    }
+}
+
+fn scan_pattern(c: Collector, base: str, root: str, pattern: str, matcher: str, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs } {
+    if pattern.is_empty() {
+        add_candidate(c.clone(), base.clone(), root, mut cands, mut refused, mut whitelisted)
+        return
+    }
+    if pattern == "**/*" {
+        add_children(c.clone(), base.clone(), root, "*".clone(), mut cands, mut refused, mut whitelisted)
+        return
+    }
+    if pattern.starts_with("**/") {
+        let rest = pattern[3u64..pattern.len()].clone()
+        if !has_wildcard(rest.clone()) && !rest.contains("/") {
+            add_recursive(c.clone(), base.clone(), root, rest.clone(), 0u64, 6u64, mut cands, mut refused, mut whitelisted)
+            return
+        }
+        add_children(c.clone(), base.clone(), root, rest.clone(), mut cands, mut refused, mut whitelisted)
+        return
+    }
+    if has_wildcard(pattern.clone()) && !pattern.contains("/") {
+        if matcher == "recurse" {
+            add_recursive(c.clone(), base.clone(), root, pattern.clone(), 0u64, 6u64, mut cands, mut refused, mut whitelisted)
+        } else {
+            add_children(c.clone(), base.clone(), root, pattern.clone(), mut cands, mut refused, mut whitelisted)
+        }
+        return
+    }
+    if !has_wildcard(pattern.clone()) && pattern.contains("/") {
+        let child = app.platform.join(app.platform.host(), base.clone(), pattern.clone())
+        add_candidate(c.clone(), child, root, mut cands, mut refused, mut whitelisted)
+        return
+    }
+    add_children(c.clone(), base.clone(), root, pattern.clone(), mut cands, mut refused, mut whitelisted)
+}
+
+/// Scans one validated rule's targets. Candidates are re-validated through
+/// the same funnel the deletion path uses; nothing here mutates the disk.
+pub fn scan_rule(rule: Rule, home: str, whitelist: Vec<str>) -> RuleScan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    let cands = Vec.new<app.catalog.Candidate>()
+    let refused = Vec.new<app.catalog.ItemResult>()
+    let whitelisted = Vec.new<app.catalog.ItemResult>()
+    let skipped = ""
+    for proc_name in rule.locking_processes.clone() {
+        if app.catalog.process_running(proc_name.clone()) {
+            let r = proc_name.clone()
+            r.push(" is running")
+            skipped = r.clone()
+            return RuleScan { rule: rule.clone(), candidates: cands, refused, whitelisted, skipped_reason: skipped }
+        }
+    }
+    let id = category_id(rule.clone())
+    let p = app.platform.host()
+    let c = Collector {
+        id: id.clone()
+        home: home.clone()
+        whitelist: whitelist.clone()
+        protect: rule.protect_subpaths.clone()
+        min_age_hours: rule.min_age_hours
+        now_ns: std.sys.Clock.wall().ns
+    }
+    for t in rule.targets.clone() {
+        let (expanded, err) = expand_macros(t.path.clone(), c.home.clone(), p)
+        if !err.is_empty() { continue }
+        if t.matcher == "exact" {
+            let root = parent_dir(expanded.clone())
+            add_candidate(c.clone(), expanded.clone(), root, mut cands, mut refused, mut whitelisted)
+            continue
+        }
+        let bases = bases_for(expanded.clone())
+        for base in bases {
+            let root = if has_wildcard(expanded.clone()) { prefix_before_wildcard(expanded.clone(), p) } else { base.clone() }
+            let is_dir: std.sys.FileKind = try { std.sys.Fs.lstat(base.clone())?.kind } catch { std.sys.IoError { .. } => .Other }
+            if is_dir == .Dir {
+                scan_pattern(c.clone(), base.clone(), root.clone(), t.pattern.clone(), t.matcher.clone(), mut cands, mut refused, mut whitelisted)
+            } else {
+                add_candidate(c.clone(), base.clone(), root, mut cands, mut refused, mut whitelisted)
+            }
+        }
+    }
+    RuleScan { rule: rule.clone(), candidates: cands, refused, whitelisted, skipped_reason: skipped }
+}

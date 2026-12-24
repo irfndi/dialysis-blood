@@ -19,5 +19,8 @@ sha256sums=('SKIP')
 
 package() {
   install -Dm755 "${srcdir}/dialysis" "${pkgdir}/usr/bin/dialysis"
+  ln -s dialysis "${pkgdir}/usr/bin/mo"
+  ln -s dialysis "${pkgdir}/usr/bin/mole"
+  ln -s dialysis "${pkgdir}/usr/bin/bleachbit"
   install -Dm644 /dev/null "${pkgdir}/usr/share/doc/${pkgname}/README.md" 2>/dev/null || true
 }

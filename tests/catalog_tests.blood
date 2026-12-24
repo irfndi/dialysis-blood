@@ -33,7 +33,7 @@ test "dry-run reports the plan without deleting anything" {
         let home = t.path()
         make_fixture(home.clone())
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: true, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone(), "cache.devtools".clone(), "trash".clone()] }
+        let opts = app.cleaner.CleanOpts { dry_run: true, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone(), "cache.devtools".clone(), "trash".clone()], mole_whitelist: false, rules: [] }
         let outcome = app.cleaner.perform_clean(opts, home.clone(), state.clone())
         assert outcome.exit_code == 0u8
         assert outcome.report.total_bytes == 40u64
@@ -53,7 +53,7 @@ test "real clean removes only allow-listed entries and records history" {
         let home = t.path()
         make_fixture(home.clone())
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone(), "cache.devtools".clone(), "trash".clone()] }
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone(), "cache.devtools".clone(), "trash".clone()], mole_whitelist: false, rules: [] }
         let outcome = app.cleaner.perform_clean(opts, home.clone(), state.clone())
         assert outcome.exit_code == 0u8
         assert !app.catalog.path_exists(app.catalog.join2(app.catalog.join2(home.clone(), ".cache/thumbnails".clone()), "a.bin".clone()))
@@ -80,7 +80,7 @@ test "unreadable whitelist refuses clean with exit 3" {
         make_fixture(home.clone())
         std.sys.Fs.make_dir_all(app.safety.whitelist_path(home.clone()))?
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone()] }
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone()], mole_whitelist: false, rules: [] }
         let outcome = app.cleaner.perform_clean(opts, home, state)
         assert outcome.exit_code == 3u8
         assert !outcome.error.is_empty()
@@ -101,7 +101,7 @@ test "category resolver fuzz rejects unknown names" (seed: u64) {
         hostile.push(pool[a].clone())
         hostile.push("/")
         hostile.push(pool[b].clone())
-        let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [hostile.clone()], skip: [], categories: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [hostile.clone()], skip: [], categories: [], mole_whitelist: false, rules: [] }
         let sel = app.cleaner.select_categories(opts, cats.clone())
         assert !sel.error.is_empty()
         assert sel.cats.len() == 0u64
@@ -109,7 +109,7 @@ test "category resolver fuzz rejects unknown names" (seed: u64) {
     }
     for c in cats.clone() {
         let id = c.id.clone()
-        let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [id.clone()], skip: [], categories: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [id.clone()], skip: [], categories: [], mole_whitelist: false, rules: [] }
         let sel = app.cleaner.select_categories(opts, cats.clone())
         assert sel.error.is_empty()
         assert sel.cats.len() == 1u64
@@ -142,7 +142,7 @@ test "expanded linux categories remove only declared caches and preserve app dat
             let _ = try { std.sys.write_text(p, "x")? } catch { std.sys.IoError { .. } => () }
         }
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: true, system: false, docker: false, only: [], skip: [], categories: ["cache.browsers".clone(), "cache.electron".clone(), "cache.devtools".clone(), "cache.desktop".clone(), "cache.flatpak".clone(), "cache.package".clone(), "gpu_shaders".clone()] }
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: true, system: false, docker: false, only: [], skip: [], categories: ["cache.browsers".clone(), "cache.electron".clone(), "cache.devtools".clone(), "cache.desktop".clone(), "cache.flatpak".clone(), "cache.package".clone(), "gpu_shaders".clone()], mole_whitelist: false, rules: [] }
         let outcome = app.cleaner.perform_clean(opts, home.clone(), state)
         assert outcome.exit_code == 0u8
         let removed = [
@@ -213,7 +213,7 @@ test "new linux selectors and report categories stay safe" {
         let _ = try { std.sys.Fs.make_dir_all(bin.clone())? } catch { std.sys.IoError { .. } => () }
         let _ = try { std.sys.Fs.symlink(app.catalog.join2(versions.clone(), "2.0".clone()), app.catalog.join2(bin, "claude".clone()))? } catch { std.sys.IoError { .. } => () }
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [], skip: [], categories: ["cache.telegram".clone(), "cache.wine".clone(), "cache.editor_obsolete".clone(), "cache.snap".clone(), "cache.ai_versions".clone(), "report.coredumps".clone(), "report.privacy".clone()] }
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [], skip: [], categories: ["cache.telegram".clone(), "cache.wine".clone(), "cache.editor_obsolete".clone(), "cache.snap".clone(), "cache.ai_versions".clone(), "report.coredumps".clone(), "report.privacy".clone()], mole_whitelist: false, rules: [] }
         let outcome = app.cleaner.perform_clean(opts, home.clone(), state.clone())
         assert outcome.exit_code == 0u8
         for rel in gone {
@@ -224,7 +224,7 @@ test "new linux selectors and report categories stay safe" {
         }
         assert app.catalog.path_exists(app.catalog.join2(app.catalog.join2(versions.clone(), "2.0".clone()), "active.bin".clone()))
         assert app.catalog.path_exists(app.catalog.join2(app.catalog.join2(versions.clone(), "3.0".clone()), "keep.bin".clone()))
-        let dry = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [], skip: [], categories: [] }
+        let dry = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [] }
         let plan = app.cleaner.perform_clean(dry, home.clone(), state)
         for item in plan.report.items {
             assert !item.path.contains(".ollama")
@@ -246,13 +246,13 @@ test "system commands require opt-in and preview exact commands" {
         defer t.close()?
         let home = t.path()
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let skipped_opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [], skip: [], categories: ["system.apt".clone(), "system.docker.prune".clone()] }
+        let skipped_opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [], skip: [], categories: ["system.apt".clone(), "system.docker.prune".clone()], mole_whitelist: false, rules: [] }
         let skipped = app.cleaner.perform_clean(skipped_opts, home.clone(), state.clone())
         for c in skipped.report.categories {
             assert c.status == "skipped"
             assert c.reason.contains("opt-in")
         }
-        let opt_in_opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: true, docker: true, only: [], skip: [], categories: ["system.apt".clone(), "system.docker.prune".clone()] }
+        let opt_in_opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: true, docker: true, only: [], skip: [], categories: ["system.apt".clone(), "system.docker.prune".clone()], mole_whitelist: false, rules: [] }
         let planned = app.cleaner.perform_clean(opt_in_opts, home.clone(), state)
         let seen_apt = false
         let seen_docker = false

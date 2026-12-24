@@ -1,0 +1,66 @@
+namespace app.compat
+
+/// Which CLI front-end the current invocation should use. A single binary
+/// serves Dialysis natively and the `mo`/`mole` and `bleachbit` names via
+/// argv[0] aliases (a small symlink or copy pointing at `dialysis`).
+@derive(std.Eq)
+pub enum Front {
+    Dialysis,
+    Mole,
+    BleachBit,
+}
+
+pub fn out_text(s: str) needs { std.sys.Stdio } {
+    let res = try { std.sys.Stdio.write_out(std.bytes.of_str(s))? } catch { std.sys.IoError { .. } => return }
+    let _ = res
+}
+
+pub fn base_name(path: str) -> str {
+    let cut: u64 = 0
+    let i: u64 = 0
+    while i < path.len() {
+        let b = path.byte(i)
+        if b == 47u8 || b == 92u8 { cut = i + 1u64 }
+        i += 1u64
+    }
+    strip_exe(path[cut..path.len()].clone())
+}
+
+pub fn strip_exe(name: str) -> str {
+    if name.len() > 4u64 && std.text.eq_ignore_ascii_case(name[name.len() - 4u64..name.len()], ".exe") {
+        return name[0u64..name.len() - 4u64].clone()
+    }
+    name.clone()
+}
+
+pub fn front_for_name(name: str) -> Front {
+    let n = std.text.lower(base_name(name.clone()))
+    if n == "mo" || n == "mole" { return .Mole }
+    if n == "bleachbit" || n == "bleachbit_console" || n == "bleachbit-console" { return .BleachBit }
+    .Dialysis
+}
+
+/// Resolves the active front-end from DIALYSIS_FRONTEND (test hook) or
+/// argv[0]. Anything unrecognised stays on the native Dialysis CLI.
+pub fn current_front() -> Front needs { std.sys.Env } {
+    if std.sys.Env.var("DIALYSIS_FRONTEND") is .Some(v) {
+        let l = std.text.lower(v)
+        if l == "mo" || l == "mole" { return .Mole }
+        if l == "bleachbit" { return .BleachBit }
+        if l == "dialysis" { return .Dialysis }
+    }
+    if std.os.argv0_bytes() is .Some(b) {
+        let s = try { b.to_str()? } catch { std.Malformed { .. } => return .Dialysis }
+        return front_for_name(s)
+    }
+    .Dialysis
+}
+
+/// Mole/BleachBit report usage and validation failures as 1. Dialysis' own
+/// codes (2 usage, 3 safety refusal, 4 partial) collapse onto 1 in the alias
+/// front-ends; 124 (child timeout) is preserved.
+pub fn compat_exit(code: u8) -> u8 {
+    if code == 0u8 { return 0u8 }
+    if code == 124u8 { return 124u8 }
+    1u8
+}

@@ -1,0 +1,393 @@
+namespace app.compat_tests
+
+fn macro_path(name: str, rest: str) -> str {
+    let s = "$".clone()
+    s.push("{".clone())
+    s.push(name.clone())
+    s.push("}".clone())
+    s.push(rest.clone())
+    s
+}
+
+fn with_home(rest: str) -> str {
+    macro_path("HOME".clone(), rest.clone())
+}
+
+fn seed_next(x: u64) -> u64 {
+    let a = std.u64.wrapping_mul(x, 6364136223846793005u64)
+    std.u64.wrapping_add(a, 1442695040888963407u64)
+}
+
+test "alias front detection maps mo, mole and bleachbit names" {
+    assert app.compat.front_for_name("mo".clone()) == .Mole
+    assert app.compat.front_for_name("/usr/local/bin/mo".clone()) == .Mole
+    assert app.compat.front_for_name(r"C:\Users\x\mole.exe".clone()) == .Mole
+    assert app.compat.front_for_name("mole".clone()) == .Mole
+    assert app.compat.front_for_name("bleachbit".clone()) == .BleachBit
+    assert app.compat.front_for_name("/usr/bin/bleachbit_console".clone()) == .BleachBit
+    assert app.compat.front_for_name(r"C:\x\bleachbit.exe".clone()) == .BleachBit
+    assert app.compat.front_for_name("dialysis".clone()) == .Dialysis
+    assert app.compat.front_for_name("/tmp/notmo".clone()) == .Dialysis
+    assert app.compat.front_for_name("".clone()) == .Dialysis
+    assert app.compat.base_name("/a/b/c".clone()) == "c"
+    assert app.compat.base_name(r"C:\a\b\c.exe".clone()) == "c"
+    assert app.compat.compat_exit(0u8) == 0u8
+    assert app.compat.compat_exit(2u8) == 1u8
+    assert app.compat.compat_exit(3u8) == 1u8
+    assert app.compat.compat_exit(4u8) == 1u8
+    assert app.compat.compat_exit(124u8) == 124u8
+}
+
+test "bleachbit flag surface maps onto categories and refuses secure erase" {
+    let p = app.bleachbit.parse_args(["--clean".clone(), "firefox.cache".clone(), "system.tmp".clone(), "--exclude".clone(), "system.trash".clone()])
+    assert p.err.is_empty() && p.refuse.is_empty()
+    assert p.command == "clean" && p.command_count == 1u64
+    assert p.cleaners.len() == 2u64
+    assert p.excl.len() == 1u64
+    assert app.bleachbit.resolve("firefox.cache".clone()) == "cache.browsers"
+    assert app.bleachbit.resolve("firefox.cache:cache".clone()) == "cache.browsers"
+    assert app.bleachbit.resolve("cache.browsers".clone()) == "cache.browsers"
+    assert app.bleachbit.resolve("nope".clone()).is_empty()
+    let s = app.bleachbit.parse_args(["--shred".clone(), "firefox.cache".clone()])
+    assert !s.refuse.is_empty()
+    let o = app.bleachbit.parse_args(["--overwrite".clone(), "--clean".clone(), "firefox.cache".clone()])
+    assert !o.refuse.is_empty()
+    let w = app.bleachbit.parse_args(["--wipe-empty-space".clone(), "/tmp".clone()])
+    assert !w.refuse.is_empty()
+    let conflict = app.bleachbit.parse_args(["--clean".clone(), "--preview".clone()])
+    assert conflict.command_count == 2u64
+    let preset = app.bleachbit.parse_args(["--clean".clone(), "--preset".clone(), "--all-but-warning".clone()])
+    assert preset.preset && preset.all_but_warning
+    let missing = app.bleachbit.parse_args(["--except".clone()])
+    assert !missing.err.is_empty()
+    let unknown = app.bleachbit.parse_args(["--frobnicate".clone()])
+    assert !unknown.err.is_empty()
+    let list = app.bleachbit.parse_args(["-l".clone(), "--json".clone()])
+    assert list.command == "list" && list.json
+    let info = app.bleachbit.parse_args(["--sysinfo".clone()])
+    assert info.command == "sysinfo"
+    let ver = app.bleachbit.parse_args(["-v".clone()])
+    assert ver.command == "version"
+    let noop = app.bleachbit.parse_args(["--clean".clone(), "--no-delete-confirmation".clone(), "--no-uac".clone(), "system.tmp".clone()])
+    assert noop.err.is_empty() && noop.command == "clean"
+}
+
+test "glob matcher handles wildcards without recursion" {
+    assert app.safety.glob_match(r"/home/u/.gradle/caches/*".clone(), "/home/u/.gradle/caches/modules-2/files/x".clone())
+    assert app.safety.glob_match(r"*/cookies*".clone(), "/home/u/.config/app/cookies.bin".clone())
+    assert app.safety.glob_match(r"/home/u/.cache/ms-playwright*".clone(), "/home/u/.cache/ms-playwright-mcp/x".clone())
+    assert !app.safety.glob_match(r"/home/u/.cache/ms-playwright".clone(), "/home/u/.cache/other".clone())
+    assert app.safety.glob_match(r"a?c".clone(), "abc".clone())
+    assert !app.safety.glob_match(r"a?c".clone(), "abbc".clone())
+    assert app.safety.glob_match(r"*".clone(), "anything/at/all".clone())
+}
+
+test "mole whitelist maps to the allow-list and ignores malformed lines" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-molewl")?
+        defer t.close()?
+        let home = t.path()
+        std.sys.Fs.make_dir_all(app.catalog.join2(home.clone(), ".config/mole".clone()))?
+        let wlpath = app.catalog.join2(home.clone(), ".config/mole/whitelist".clone())
+        let lines = [
+            "# Mole Whitelist - Protected paths won't be deleted",
+            "# mole_whitelist_format=2",
+            "~/.cache/thumbnails",
+            r"$HOME/.gradle/caches/*",
+            "../escape",
+            "relative/path",
+            "FINDER_METADATA",
+            "~/bad\u{1}control",
+        ]
+        std.sys.write_text(wlpath.clone(), std.text.join(std.slice.to_vec(lines), "\n".clone()))?
+        let wl = app.mole.load_whitelist(home.clone())
+        assert wl.ok
+        assert wl.entries.len() == 2u64
+        assert wl.entries[0] == app.catalog.join2(home.clone(), ".cache/thumbnails".clone())
+        assert app.safety.is_whitelisted(app.catalog.join2(home.clone(), ".cache/thumbnails/a.png".clone()), wl.entries.clone())
+        assert app.safety.is_whitelisted(app.catalog.join2(home.clone(), ".gradle/caches/modules-2/files/x".clone()), wl.entries.clone())
+        assert !app.safety.is_whitelisted(app.catalog.join2(home.clone(), ".cache/other/x".clone()), wl.entries.clone())
+        assert app.mole.load_whitelist(home.clone()).entries.len() != 0u64
+    }
+}
+
+test "mole whitelist fails closed when unreadable" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-molewl-bad")?
+        defer t.close()?
+        let home = t.path()
+        let wlpath = app.catalog.join2(home.clone(), ".config/mole/whitelist".clone())
+        std.sys.Fs.make_dir_all(wlpath.clone())?
+        let wl = app.mole.load_whitelist(home.clone())
+        assert !wl.ok
+        assert wl.entries.len() == 0u64
+    }
+}
+
+test "mcdu, FreeMyDisk and winapp2 corpora parse into normalized rules" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-rules-parse")?
+        defer t.close()?
+        let home = t.path()
+        let mcdu_lines = [
+            "[[rules]]".clone(),
+            "name = \"cargo-registry-cache\"".clone(),
+            "category = \"Rust/Cargo\"".clone(),
+            "pattern = \"**/*\"".clone(),
+            std.text.join(std.slice.to_vec(["path = \"".clone(), with_home("/.cargo/registry/cache".clone()), "\"".clone()]), "".clone()),
+            "match_type = \"both\"".clone(),
+            "min_age_hours = 168  # 1 week".clone(),
+            "".clone(),
+            "[[rules]]".clone(),
+            "name = \"rust-target-dirs\"".clone(),
+            "category = \"Rust/Cargo\"".clone(),
+            "pattern = \"**/target\"".clone(),
+            std.text.join(std.slice.to_vec(["path = \"".clone(), with_home("".clone()), "\"".clone()]), "".clone()),
+            "match_type = \"directory\"".clone(),
+        ]
+        let mcdu_path = app.catalog.join2(home.clone(), "defaults.toml".clone())
+        std.sys.write_text(mcdu_path.clone(), std.text.join(std.slice.to_vec(mcdu_lines), "\n".clone()))?
+        let f = app.rules.load_file(mcdu_path.clone())
+        assert f.error.is_empty()
+        assert f.format == .Mcdu
+        assert f.rules.len() == 2u64
+        assert f.rules[0].id == "cargo-registry-cache"
+        assert f.rules[0].min_age_hours == 168u64
+        assert f.rules[0].targets.len() == 1u64
+        assert f.rules[0].targets[0].pattern == "**/*"
+        assert f.rules[0].targets[0].path == with_home("/.cargo/registry/cache".clone())
+        assert f.rules[1].targets[0].pattern == "**/target"
+        let fmd_lines = [
+            "[rule]".clone(),
+            "id = \"linux_test_rule\"".clone(),
+            "name = \"Test Rule\"".clone(),
+            "category = \"test\"".clone(),
+            "risk = \"safe\"".clone(),
+            "default_selected = true".clone(),
+            "platform = \"linux\"".clone(),
+            "".clone(),
+            "[applicability]".clone(),
+            "conditions = [".clone(),
+            std.text.join(std.slice.to_vec(["    { type = \"path_exists\", path = \"".clone(), with_home("/.cache/fmdcache".clone()), "\" }".clone()]), "".clone()),
+            "]".clone(),
+            "".clone(),
+            "[targets]".clone(),
+            "paths = [".clone(),
+            std.text.join(std.slice.to_vec(["    { path = \"".clone(), with_home("/.cache/fmdcache/*".clone()), "\", matcher = \"glob\" },".clone()]), "".clone()),
+            "]".clone(),
+            "".clone(),
+            "[disposal]".clone(),
+            "default_action = \"permanent\"".clone(),
+            "protect_subpaths = [\"*/keep*\", \"*/Cookies*\"]".clone(),
+        ]
+        let fmd_path = app.catalog.join2(home.clone(), "rule.toml".clone())
+        std.sys.write_text(fmd_path.clone(), std.text.join(std.slice.to_vec(fmd_lines), "\n".clone()))?
+        let f2 = app.rules.load_file(fmd_path)
+        assert f2.error.is_empty()
+        assert f2.format == .FreeMyDisk
+        assert f2.rules.len() == 1u64
+        assert f2.rules[0].id == "linux_test_rule"
+        assert f2.rules[0].platform == "linux"
+        assert f2.rules[0].risk == "safe"
+        assert f2.rules[0].default_selected
+        assert f2.rules[0].targets.len() == 1u64
+        assert f2.rules[0].targets[0].matcher == "glob"
+        assert f2.rules[0].protect_subpaths.len() == 2u64
+        let ini_lines = [
+            "[Test Cache]".clone(),
+            "Section=Test Cache".clone(),
+            "DetectFile=%LocalAppData%\\Test\\Cache".clone(),
+            "FileKey1=%LocalAppData%\\Test\\Cache|*.log|RECURSE|REMOVESELF".clone(),
+            "RegKey1=HKCU\\Software\\Test".clone(),
+            "ExcludeKey1=FILE|%LocalAppData%\\Test\\Cache|keep.log".clone(),
+            "".clone(),
+            "[Registry Only]".clone(),
+            "RegKey1=HKCU\\Software\\Other".clone(),
+        ]
+        let ini_path = app.catalog.join2(home.clone(), "winapp2.ini".clone())
+        std.sys.write_text(ini_path.clone(), std.text.join(std.slice.to_vec(ini_lines), "\n".clone()))?
+        let f3 = app.rules.load_file(ini_path)
+        assert f3.error.is_empty()
+        assert f3.format == .Winapp2
+        assert f3.rules.len() == 2u64
+        assert f3.rules[0].id == "test_cache"
+        assert f3.rules[0].platform == "windows"
+        assert f3.rules[0].targets.len() == 1u64
+        assert f3.rules[0].targets[0].pattern == "*.log"
+        assert f3.rules[0].targets[0].matcher == "recurse"
+        assert f3.rules[0].skipped_keys == 2u64
+        assert f3.rules[1].targets.len() == 0u64
+        // winapp2 rules are refused on a non-Windows host
+        if !std.os.windows() {
+            let c = app.rules.validate_rule(f3.rules[0].clone(), home.clone())
+            assert c.status != "ok"
+            assert c.reason.contains("platform")
+        }
+    }
+}
+
+fn refused(r: app.rules.Rule, home: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let c = app.rules.validate_rule(r, home)
+    c.status != "ok"
+}
+
+test "malicious rule paths are rejected by the fail-closed funnel" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-rules-bad")?
+        defer t.close()?
+        let home = t.path()
+        assert refused(app.rules.make_rule("t1".clone(), "../../etc/shadow".clone(), "*".clone(), "glob".clone(), "".clone(), "safe".clone()), home.clone())
+        assert refused(app.rules.make_rule("t2".clone(), "/etc/passwd".clone(), "*".clone(), "glob".clone(), "".clone(), "safe".clone()), home.clone())
+        assert refused(app.rules.make_rule("t3".clone(), "/usr/bin".clone(), "".clone(), "exact".clone(), "".clone(), "safe".clone()), home.clone())
+        assert refused(app.rules.make_rule("t4".clone(), with_home("/../escape".clone()), "*".clone(), "glob".clone(), "".clone(), "safe".clone()), home.clone())
+        assert refused(app.rules.make_rule("t5".clone(), with_home("/.ssh".clone()), "*".clone(), "glob".clone(), "".clone(), "safe".clone()), home.clone())
+        assert refused(app.rules.make_rule("t6".clone(), with_home("".clone()), "**/*".clone(), "glob".clone(), "".clone(), "safe".clone()), home.clone())
+        assert refused(app.rules.make_rule("t7".clone(), with_home("/.cache/ok".clone()), "../*".clone(), "glob".clone(), "".clone(), "safe".clone()), home.clone())
+        assert refused(app.rules.make_rule("t8".clone(), with_home("/.cache/ok".clone()), "/etc/*".clone(), "glob".clone(), "".clone(), "safe".clone()), home.clone())
+        assert refused(app.rules.make_rule("t9".clone(), with_home("/.cache/ok".clone()), "*".clone(), "glob".clone(), "windows".clone(), "safe".clone()), home.clone())
+        assert refused(app.rules.make_rule("t10".clone(), macro_path("NOPE".clone(), "/x".clone()), "*".clone(), "glob".clone(), "".clone(), "safe".clone()), home.clone())
+        assert refused(app.rules.make_rule("t11".clone(), macro_path("local_app_data".clone(), "\\Foo".clone()), "*".clone(), "glob".clone(), "".clone(), "safe".clone()), home.clone())
+        assert refused(app.rules.make_rule("t12".clone(), "/opt/other".clone(), "*".clone(), "glob".clone(), "".clone(), "safe".clone()), home.clone())
+        let ctrl = with_home("/.cache/ok".clone())
+        std.text.push_byte(mut ctrl, 1u8)
+        assert refused(app.rules.make_rule("t13".clone(), ctrl, "*".clone(), "glob".clone(), "".clone(), "safe".clone()), home.clone())
+        assert refused(app.rules.make_rule("t14".clone(), "/etc/passwd".clone(), "".clone(), "exact".clone(), "".clone(), "safe".clone()), home.clone())
+        let bad_protect = app.rules.make_rule("t15".clone(), with_home("/.cache/ok".clone()), "*".clone(), "glob".clone(), "".clone(), "safe".clone())
+        bad_protect.protect_subpaths.push("../secret".clone())
+        assert refused(bad_protect, home.clone())
+        let ok = app.rules.validate_rule(app.rules.make_rule("ok".clone(), with_home("/.cache/ok".clone()), "*".clone(), "glob".clone(), "".clone(), "safe".clone()), home.clone())
+        assert ok.status == "ok"
+    }
+}
+
+test "rule scan filters credentials, protected subpaths and whitelist entries" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-rules-scan")?
+        defer t.close()?
+        let home = t.path()
+        let root = app.catalog.join2(home.clone(), ".cache/rulecache".clone())
+        std.sys.Fs.make_dir_all(app.catalog.join2(root.clone(), "keep".clone()))?
+        std.sys.Fs.make_dir_all(app.catalog.join2(root.clone(), "sub".clone()))?
+        std.sys.write_text(app.catalog.join2(root.clone(), "a.bin".clone()), "aaaa")?
+        std.sys.write_text(app.catalog.join2(root.clone(), "keep.bin".clone()), "kkkk")?
+        std.sys.write_text(app.catalog.join2(app.catalog.join2(root.clone(), "sub".clone()), "b.bin".clone()), "bbbb")?
+        std.sys.write_text(app.catalog.join2(app.catalog.join2(root.clone(), "keep".clone()), "Cookies".clone()), "secret")?
+        std.sys.write_text(app.catalog.join2(app.catalog.join2(root.clone(), "sub".clone()), "Cookies".clone()), "secret")?
+        let r = app.rules.make_rule("rc".clone(), with_home("/.cache/rulecache".clone()), "**/*".clone(), "glob".clone(), "".clone(), "safe".clone())
+        r.protect_subpaths.push("*/keep*".clone())
+        let c = app.rules.validate_rule(r.clone(), home.clone())
+        assert c.status == "ok"
+        let scan = app.rules.scan_rule(r.clone(), home.clone(), [])
+        assert scan.skipped_reason.is_empty()
+        assert scan.candidates.len() == 1u64
+        assert scan.candidates[0].path == app.catalog.join2(root.clone(), "a.bin".clone())
+        let protected_skips = false
+        for w in scan.whitelisted {
+            if w.reason == "protected subpath" { protected_skips = true }
+        }
+        assert protected_skips
+        let cred_refused = false
+        for rf in scan.refused {
+            if rf.reason == "contains protected credential file" { cred_refused = true }
+        }
+        assert cred_refused
+        // a whitelist entry protects the remaining candidate
+        let scan2 = app.rules.scan_rule(r.clone(), home.clone(), [app.catalog.join2(root.clone(), "a.bin".clone())])
+        assert scan2.candidates.len() == 0u64
+        // symlink targets are never candidates
+        let link = app.catalog.join2(root.clone(), "link".clone())
+        std.sys.Fs.symlink(app.catalog.join2(root.clone(), "a.bin".clone()), link.clone())?
+        let scan3 = app.rules.scan_rule(r, home, [])
+        for sc in scan3.candidates { assert !sc.path.ends_with("link".clone()) }
+    }
+}
+
+test "age guard skips fresh files" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-rules-age")?
+        defer t.close()?
+        let home = t.path()
+        let root = app.catalog.join2(home.clone(), ".cache/agecache".clone())
+        std.sys.Fs.make_dir_all(root.clone())?
+        std.sys.write_text(app.catalog.join2(root.clone(), "fresh.bin".clone()), "x")?
+        let r = app.rules.make_rule("age".clone(), with_home("/.cache/agecache".clone()), "**/*".clone(), "glob".clone(), "".clone(), "safe".clone())
+        r.min_age_hours = 24u64
+        let scan = app.rules.scan_rule(r, home, [])
+        assert scan.candidates.len() == 0u64
+        assert scan.whitelisted.len() == 1u64
+        assert scan.whitelisted[0].reason == "younger than min_age_hours"
+    }
+}
+
+test "rule path property fuzz never accepts unsafe targets" (seed: u64) {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-rules-fuzz")?
+        defer t.close()?
+        let home = t.path()
+        let parts = ["..", ".", "etc", "shadowfile", ".ssh", "cache", "rulecache", " ", "", "x\u{0}y", "a/b", "/", "\\", "%", "pkg", "ok"]
+        let patterns = ["*".clone(), "**/*".clone(), "..".clone(), "/etc/*".clone(), "*.log".clone(), "".clone(), "../x".clone()]
+        let s = seed + 1u64
+        let n: u64 = 0
+        while n < 400u64 {
+            s = seed_next(s)
+            let a0 = s % 16u64
+            s = seed_next(s)
+            let a1 = s % 16u64
+            s = seed_next(s)
+            let a2 = s % 16u64
+            s = seed_next(s)
+            let pk = s % 7u64
+            let path = home.clone()
+            path.push("/".clone())
+            path.push(parts[a0].clone())
+            path.push("/".clone())
+            path.push(parts[a1].clone())
+            path.push("/".clone())
+            path.push(parts[a2].clone())
+            let r = app.rules.make_rule("fuzz".clone(), path.clone(), patterns[pk].clone(), "glob".clone(), "".clone(), "safe".clone())
+            let c = app.rules.validate_rule(r, home.clone())
+            if c.status == "ok" {
+                assert !path.contains("..")
+                assert !path.contains("\u{0}")
+                assert c.targets.len() == 1u64
+                assert !c.targets[0].contains("..")
+                assert c.targets[0].starts_with(home.clone())
+            }
+            n += 1u64
+        }
+    }
+}
+
+test "alias name fuzz never misroutes unknown names" (seed: u64) {
+    let suffixes = ["".clone(), "x".clone(), "1".clone(), "e".clone(), "exec".clone(), "_console".clone(), "-cli".clone(), ".".clone(), "exe".clone(), "mo".clone()]
+    let s = seed + 1u64
+    let n: u64 = 0
+    while n < 500u64 {
+        s = seed_next(s)
+        let k = s % 10u64
+        s = seed_next(s)
+        let m = s % 5u64
+        let name = "x".clone()
+        if m == 0u64 { name = "mo".clone() }
+        else if m == 1u64 { name = "mole".clone() }
+        else if m == 2u64 { name = "bleachbit".clone() }
+        else if m == 3u64 { name = "bleachbit_console".clone() }
+        else { name = "dialysis".clone() }
+        name.push(suffixes[k].clone())
+        let f = app.compat.front_for_name(name.clone())
+        let lower = std.text.lower(name.clone())
+        if f == .Mole {
+            assert lower == "mo" || lower == "mole" || lower == "mo.exe" || lower == "mole.exe"
+        }
+        if f == .BleachBit {
+            assert lower == "bleachbit" || lower == "bleachbit_console" || lower == "bleachbit.exe" || lower == "bleachbit_console.exe"
+        }
+        let resolved = app.bleachbit.resolve(name.clone())
+        if !resolved.is_empty() {
+            let found = false
+            for c in app.catalog.categories() { if c.id == resolved { found = true } }
+            assert found
+        }
+        n += 1u64
+    }
+}
