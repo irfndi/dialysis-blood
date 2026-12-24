@@ -186,8 +186,23 @@ fn linux_categories() -> Vec<Category> {
             browser_root(".config/BraveSoftware/Brave-Browser"),
             browser_root(".config/microsoft-edge"),
             browser_root(".config/vivaldi"),
+            home_root(".cache/librewolf"),
+            home_root(".cache/waterfox"),
+            home_root(".cache/moonchild productions"),
+            home_root(".cache/opera"),
+            home_root(".cache/helium"),
+            profile_root(".librewolf"),
+            profile_root(".config/librewolf/librewolf"),
+            profile_root(".waterfox"),
+            profile_root(".config/net.imput.helium"),
+            browser_root(".config/net.imput.helium"),
+            profile_root(".config/opera"),
+            browser_root(".config/opera"),
+            profile_root(".moonchild productions/pale moon"),
+            profile_root(".mozilla/seamonkey"),
+            home_root(".mozilla/default/Cache"),
         ]
-        procs: ["firefox", "firefox-esr", "chrome", "chromium", "brave", "msedge", "vivaldi-bin", "zen", "zen-bin"]
+        procs: ["firefox", "firefox-esr", "chrome", "chromium", "brave", "msedge", "vivaldi-bin", "zen", "zen-bin", "librewolf", "waterfox", "opera", "palemoon", "helium", "seamonkey"]
         is_command: false
         command: ""
     })
@@ -274,6 +289,60 @@ fn linux_categories() -> Vec<Category> {
             home_root(".cache/gnome-software"),
         ]
         procs: ["thunderbird", "betterbird", "betterbird-bin", "gnome-software"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.apps"
+        title: "Cache · desktop apps"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Opt-in caches for Linux desktop apps (media players, mail/news, maps, IM, Java, games, search index)"
+        roots: [
+            home_root(".cache/audacious"),
+            home_root(".cache/easytag"),
+            home_root(".cache/epiphany-browser"),
+            home_root(".gnome2/epiphany/favicon_cache"),
+            home_root(".gnome2/epiphany/mozilla/epiphany/Cache"),
+            home_root(".cache/evolution"),
+            home_root(".evolution/cache"),
+            home_root(".exaile/cache"),
+            home_root(".exaile/covers"),
+            home_root(".cache/geary"),
+            home_root(".var/app/org.gnome.Geary/cache"),
+            home_root(".cache/gedit"),
+            home_root(".cache/gimp"),
+            home_root(".googleearth/Cache"),
+            home_root(".googleearth/Temp"),
+            home_root(".cache/gpodder"),
+            home_root(".hippo_opensim_viewer/cache"),
+            home_root(".hippo_opensim_viewer/logs"),
+            home_root(".java/deployment/cache"),
+            home_root(".icedteaplugin/cache"),
+            home_root(".icedtea/cache"),
+            home_root(".cache/liferea"),
+            home_root(".liferea_1.4/cache"),
+            home_root(".liferea_1.6/cache"),
+            home_root(".liferea_1.8/cache"),
+            home_root(".nexuiz/data/dlcache"),
+            home_root(".recoll/xapiandb"),
+            home_root(".secondlife/cache"),
+            home_root(".secondlife/logs"),
+            home_root(".beagle/TextCache"),
+            home_root(".beagle/Indexes"),
+            home_root(".beagle/Log"),
+            home_root(".purple/icons"),
+            home_root(".gftp/cache"),
+            home_root(".local/share/profanity/downloads"),
+            home_root(".local/share/profanity/logs"),
+            home_root(".openoffice/4/user/registry/cache"),
+            home_root(".cache/rhythmbox"),
+            home_root(".cache/transmission"),
+            home_root(".cache/vuze"),
+        ]
+        procs: []
         is_command: false
         command: ""
     })
@@ -407,8 +476,15 @@ fn linux_categories() -> Vec<Category> {
         tier: 2u8
         default_on: false
         privilege: "user"
-        description: "Wine installer .msi files only under the default prefix and download cache (opt-in)"
-        roots: [home_root(".wine/drive_c/windows/installer"), home_root(".cache/wine"), home_root(".cache/winetricks")]
+        description: "Wine/winetricks installer and temp caches: .msi downloads plus wine temp and winetrickstmp (opt-in)"
+        roots: [
+            home_root(".wine/drive_c/windows/installer"),
+            home_root(".cache/wine"),
+            home_root(".cache/winetricks"),
+            home_root(".winetrickscache"),
+            home_root(".wine/drive_c/windows/temp"),
+            home_root(".wine/drive_c/winetrickstmp"),
+        ]
         procs: ["wine", "wineserver"]
         is_command: false
         command: ""
@@ -469,17 +545,25 @@ fn linux_categories() -> Vec<Category> {
         tier: 2u8
         default_on: false
         privilege: "user"
-        description: "GNOME, KDE, X11 and Nautilus caches plus opt-in Zoom/VLC caches (opt-in)"
+        description: "GNOME, KDE, X11/Nautilus caches, X11 session logs and opt-in Zoom/VLC/LibreOffice caches (opt-in; skipped while the app runs)"
         roots: [
             home_root(".cache/gnome-shell"),
+            home_root(".cache/gnome-software"),
             home_root(".cache/kde"),
             home_root(".cache/x11"),
             home_root(".cache/nautilus"),
             home_root(".cache/zoom"),
             home_root(".cache/libreoffice"),
             home_root(".cache/vlc"),
+            home_root(".xsession-errors"),
+            home_root(".xsession-errors.old"),
+            home_root(".local/share/xorg"),
+            home_root(".zoom/logs"),
+            home_root("snap/zoom-client/common/.cache"),
+            home_root(".config/vlc/art"),
+            home_root(".config/vlc/crashdump"),
         ]
-        procs: []
+        procs: ["gnome-shell", "nautilus", "plasmashell", "zoom", "vlc", "soffice.bin", "soffice"]
         is_command: false
         command: ""
     })
@@ -516,8 +600,31 @@ fn linux_categories() -> Vec<Category> {
         tier: 2u8
         default_on: false
         privilege: "report"
-        description: "Report-only shell history files; privacy data is never deleted automatically"
-        roots: [home_root(".bash_history"), home_root(".zsh_history"), home_root(".local/share/fish/fish_history")]
+        description: "Report-only shell/app history and recent-item files (bash/zsh/fish/sqlite, GNOME/KDE/Nautilus/VLC/LibreOffice); privacy data is never deleted automatically"
+        roots: [
+            home_root(".bash_history"),
+            home_root(".zsh_history"),
+            home_root(".zsh_sessions"),
+            home_root(".local/share/fish/fish_history"),
+            home_root(".config/fish/fish_history"),
+            home_root(".sqlite_history"),
+            home_root(".viminfo"),
+            home_root(".octave_hist"),
+            home_root(".nautilus"),
+            home_root(".config/libreoffice/4/user/registrymodifications.xcu"),
+            home_root(".libreoffice/3/user/registrymodifications.xcu"),
+            home_root(".libreoffice/4/user/registrymodifications.xcu"),
+            home_root(".config/vlc/vlc-qt-interface.conf"),
+            home_root(".config/filezilla/recentservers.xml"),
+            home_root(".local/share/mc/history"),
+            home_root(".local/share/mc/filepos"),
+            home_root(".links2/links.his"),
+            home_root(".links/links.his"),
+            home_root(".elinks/cookies"),
+            home_root(".elinks/globhist"),
+            home_root(".elinks/gotohist"),
+            home_root(".elinks/searchhist"),
+        ]
         procs: []
         is_command: false
         command: ""
@@ -2080,7 +2187,8 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
                 continue
             }
             if cat.id == "cache.wine" {
-                if !e.name.ends_with(".msi") { continue }
+                let msi_only = root.ends_with("/windows/installer") || root.ends_with("/.cache/wine") || root.ends_with("/.cache/winetricks")
+                if msi_only && !e.name.ends_with(".msi") { continue }
             }
             if cat.id == "cache.editor_obsolete" {
                 if !e.name.ends_with(".obsolete") { continue }

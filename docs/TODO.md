@@ -146,8 +146,12 @@ engine. Checkbox items are independent unless marked "depends on".
 ## P3 — cross-platform analyze / find / uninstall (M5)
 
 - [ ] **AN-01** Interactive tree, treemap, apparent vs disk size, hardlink
-      dedupe, archive browsing, JSON/CSV export.
-- [ ] **AN-02** Scan-result cache for fast rescans. (Czkawka)
+      dedupe, archive browsing, JSON/CSV export. Progress: `analyze
+      --interactive/--tree/--treemap/--csv` with apparent vs allocated disk
+      bytes and hardlink-deduplicated totals; archive browsing remains.
+- [x] **AN-02** Scan-result cache for fast rescans: `find --use-cache` /
+      `--cache-file FILE` stores per-directory JSON entries keyed by mtime;
+      `--refresh-cache` rebuilds and `--no-cache` disables. (Czkawka)
 - [x] **AN-03** `find` command family modelled on Czkawka's tools; read-only
       preview first. Covered: `dup`, `empty-folders`, `big`, `disk-usage`,
       `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`,
@@ -156,6 +160,8 @@ engine. Checkbox items are independent unless marked "depends on".
       remain open (AN-04).
 - [ ] **AN-04** Duplicate finder algorithms beyond size+BLAKE3 (rmlint/fclones/jdupes)
       and format-header checks for `find broken` / media similarity tools.
+      Progress: `find dup -s size|partial|hash`, `--partial-bytes`,
+      `--same-basename`, `--max-size`; media similarity tools remain.
 - [x] **AN-05** `purge` age/nested-repo/deploy-key guards (plus `--include-empty`,
       `--paths`, `--min-age-days`); `installer` header validation for
       `.dmg/.pkg/.exe/.msi/.deb/.rpm`. (mole)

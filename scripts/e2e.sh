@@ -158,6 +158,15 @@ assert a["total_bytes"] == full, (a["total_bytes"], full)
 assert sum(e["bytes"] for e in a["entries"]) < a["total_bytes"]
 PY
 "$BIN" analyze "$HOME_DIR" --top 1 --no-color > /dev/null
+"$BIN" analyze "$HOME_DIR" --tree --depth 2 --top 10 --no-color > "$TMP/analyze-tree.txt"
+"$BIN" analyze "$HOME_DIR" --treemap --top 5 --no-color > "$TMP/analyze-treemap.txt"
+"$BIN" analyze "$HOME_DIR" --csv --top 5 --no-color > "$TMP/analyze.csv"
+printf '1\nq\n' | "$BIN" analyze "$HOME_DIR" --interactive > "$TMP/analyze-interactive.txt"
+grep -q 'Dialysis tree' "$TMP/analyze-tree.txt"
+grep -q '(disk ' "$TMP/analyze-tree.txt"
+grep -q '%' "$TMP/analyze-treemap.txt"
+head -n 1 "$TMP/analyze.csv" | grep -q '^path,kind,bytes,disk_bytes'
+grep -q 'Dialysis tree' "$TMP/analyze-interactive.txt"
 STATUS="$TMP/status.json"
 "$BIN" status --json > "$STATUS"
 python3 - "$STATUS" "$HOME_DIR" <<'PY'
@@ -783,6 +792,18 @@ group = [g for g in d["groups"] if any(f["path"].endswith("/dup-a.txt") for f in
 assert len(group) == 1 and len(group[0]["files"]) == 2, d["groups"]
 assert len(group[0]["hash"]) == 64
 PY
+"$BIN" find dup -d "$FIND_DIR" -s partial --json > "$TMP/find-dup-partial.json"
+"$BIN" find dup -d "$FIND_DIR" --same-basename --json > "$TMP/find-dup-samebase.json"
+"$BIN" find dup -d "$FIND_DIR" --cache-file "$TMP/find-cache.json" --json > "$TMP/find-cache-1.json"
+"$BIN" find dup -d "$FIND_DIR" --cache-file "$TMP/find-cache.json" --json > "$TMP/find-cache-2.json"
+python3 - "$TMP/find-dup-partial.json" "$TMP/find-dup-samebase.json" "$TMP/find-cache-1.json" "$TMP/find-cache-2.json" <<'PY2'
+import json, sys
+partial, same, c1, c2 = [json.load(open(p)) for p in sys.argv[1:5]]
+assert partial["total_files"] >= 2 and all(g["key"] == "size+partial+hash" for g in partial["groups"]), partial
+assert same["total_files"] == 0, same
+assert c1["cache_hits"] == 0 and c2["cache_hits"] >= 1, (c1["cache_hits"], c2["cache_hits"])
+assert len(c2["groups"]) == len(c1["groups"])
+PY2
 "$BIN" find dup -d "$FIND_DIR" -R --json > "$TMP/find-dup-norec.json"
 python3 - "$TMP/find-dup-norec.json" <<'PY'
 import json, sys
