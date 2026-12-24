@@ -121,13 +121,18 @@ test "schedule cron emission and category resolution honour safety caps" {
         if id.starts_with("system.") || id.starts_with("report.") { has_system = true }
     }
     assert !has_system
+    let sys_id = "".clone()
+    for c in app.catalog.categories() {
+        if sys_id.is_empty() && c.privilege == "system" && !c.id.starts_with("report.") { sys_id = c.id.clone() }
+    }
+    assert !sys_id.is_empty()
     let sys_rule = sample_rule()
-    sys_rule.categories = ["system.apt".clone()]
+    sys_rule.categories = [sys_id.clone()]
     let denied = app.schedule.resolve_categories(sys_rule.clone())
     assert !denied.ok
     sys_rule.allow_system = true
     let allowed = app.schedule.resolve_categories(sys_rule)
-    assert allowed.ok && allowed.ids[0] == "system.apt"
+    assert allowed.ok && allowed.ids[0] == sys_id
     let excl = sample_rule()
     excl.categories = ["tier-a".clone()]
     excl.exclude = ["trash".clone()]
@@ -144,7 +149,8 @@ test "schedule run is dry-run by default and applies budget and age guards" {
         let t = std.r#test.TempDir.with_prefix("dialysis-sched-run")?
         defer t.close()?
         let home = t.path().clone()
-        let cache = app.platform.join(app.platform.host(), home.clone(), ".cache/thumbnails".clone())
+        let cache_rel = if app.platform.host() == .MacOs { "Library/Caches/dialysis-sched-test".clone() } else { ".cache/thumbnails".clone() }
+        let cache = app.platform.join(app.platform.host(), home.clone(), cache_rel.clone())
         std.sys.Fs.make_dir_all(cache.clone())?
         let fa = app.platform.join(app.platform.host(), cache.clone(), "a.png".clone())
         let fb = app.platform.join(app.platform.host(), cache.clone(), "b.png".clone())
@@ -200,6 +206,8 @@ test "schedule plan diff reports add, change and remove without writing" {
         assert plan.next_runs.len() == 1u64 && plan.next_runs[0].cron == "0 4 * * 0"
         if app.platform.host() == .Windows {
             assert plan.commands.len() >= 1u64
+        } else if app.platform.host() == .MacOs {
+            assert plan.unit_files.len() == 1u64
         } else {
             assert plan.unit_files.len() == 2u64
             let f0 = app.platform.join(app.platform.host(), home.clone(), ".config/systemd/user/dialysis-schedule-weekly.timer".clone())
