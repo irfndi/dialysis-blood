@@ -21,12 +21,12 @@ jobs:
       matrix:
         include:
           - target: linux-x64
-            runner: ubuntu-24.04
+            runner: ubuntu-22.04
             binary: dialysis
             asset: dialysis-linux-x64.tar.gz
             archive: tar
           - target: linux-arm64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-22.04-arm
             binary: dialysis
             asset: dialysis-linux-arm64.tar.gz
             archive: tar
@@ -96,8 +96,8 @@ jobs:
             if [ "${{ matrix.runner }}" != "macos-latest" ]; then
               max_glibc="$(objdump -T "${{ matrix.binary }}" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1 || true)"
               echo "Max GLIBC version: $max_glibc"
-              if [ "$(printf '%s\n' GLIBC_2.39 "$max_glibc" | sort -V | tail -1)" != "GLIBC_2.39" ]; then
-                echo "release binary requires $max_glibc, newer than the Ubuntu 24.04 (glibc 2.39) baseline" >&2
+              if [ "$(printf '%s\n' GLIBC_2.35 "$max_glibc" | sort -V | tail -1)" != "GLIBC_2.35" ]; then
+                echo "release binary requires $max_glibc, newer than the Ubuntu 22.04 (glibc 2.35) baseline" >&2
                 exit 1
               fi
             fi
