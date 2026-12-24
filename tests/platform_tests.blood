@@ -1,0 +1,169 @@
+namespace app.platform_tests
+
+test "catalog selection matches each OS tier-A set" {
+    let w = app.catalog.categories_for(.Windows)
+    assert app.catalog.find_category(w.clone(), "tmp.user".clone()).is_some()
+    assert app.catalog.find_category(w.clone(), "cache.inet".clone()).is_some()
+    assert app.catalog.find_category(w.clone(), "cache.explorer".clone()).is_some()
+    assert app.catalog.find_category(w.clone(), "cache.browsers".clone()).is_some()
+    assert app.catalog.find_category(w.clone(), "cache.devtools".clone()).is_some()
+    assert app.catalog.find_category(w.clone(), "cache.scoop".clone()).is_some()
+    assert app.catalog.find_category(w.clone(), "cache.winget".clone()).is_some()
+    assert app.catalog.find_category(w.clone(), "cache.choco".clone()).is_some()
+    assert app.catalog.find_category(w.clone(), "recycle_bin".clone()).is_some()
+    assert app.catalog.find_category(w.clone(), "trash".clone()).is_none()
+    assert app.catalog.find_category(w.clone(), "system.journal".clone()).is_none()
+
+    let m = app.catalog.categories_for(.MacOs)
+    assert app.catalog.find_category(m.clone(), "cache.user".clone()).is_some()
+    assert app.catalog.find_category(m.clone(), "cache.browsers".clone()).is_some()
+    assert app.catalog.find_category(m.clone(), "cache.devtools".clone()).is_some()
+    assert app.catalog.find_category(m.clone(), "tmp.user".clone()).is_some()
+    assert app.catalog.find_category(m.clone(), "trash".clone()).is_some()
+    assert app.catalog.find_category(m.clone(), "saved_state".clone()).is_some()
+    assert app.catalog.find_category(m.clone(), "recycle_bin".clone()).is_none()
+
+    let l = app.catalog.categories_for(.Linux)
+    assert app.catalog.find_category(l.clone(), "cache.user".clone()).is_some()
+    assert app.catalog.find_category(l.clone(), "trash".clone()).is_some()
+    assert app.catalog.find_category(l.clone(), "system.journal".clone()).is_some()
+    assert app.catalog.find_category(l.clone(), "recycle_bin".clone()).is_none()
+}
+
+test "windows lexical validator accepts safe user-profile paths" {
+    let home = "C:\\Users\\me".clone()
+    let root = "C:\\Users\\me\\AppData\\Local\\Temp".clone()
+    let good = [
+        "C:\\Users\\me\\AppData\\Local\\Temp\\file.tmp",
+        "C:\\Users\\me\\AppData\\Local\\Temp\\nested\\dir\\cache.dat",
+        "c:\\users\\ME\\appdata\\local\\temp\\case.tmp",
+        "C:/Users/me/AppData/Local/Temp/forward/slash.tmp",
+        "\\\\?\\C:\\Users\\me\\AppData\\Local\\Temp\\verbatim.tmp",
+    ]
+    for p in good {
+        let v = app.safety.lexical_candidate_in(.Windows, p.clone(), root.clone(), home.clone())
+        assert v.allowed
+    }
+    let upper_root = "C:\\USERS\\ME\\APPDATA\\LOCAL\\TEMP".clone()
+    let v2 = app.safety.lexical_candidate_in(.Windows, "c:\\users\\me\\appdata\\local\\temp\\x.tmp".clone(), upper_root, home)
+    assert v2.allowed
+}
+
+test "windows lexical validator rejects adversarial paths" {
+    let home = "C:\\Users\\me".clone()
+    let root = "C:\\Users\\me\\AppData\\Local\\Temp".clone()
+    let bad = [
+        "",
+        "C:relative.tmp",
+        "\\Windows\\System32\\cmd.exe",
+        "\\\\.\\PhysicalDrive0",
+        "\\\\?\\GLOBALROOT\\Device\\HarddiskVolume1",
+        "C:\\Users\\me\\AppData\\Local\\Temp\\..\\..\\Windows\\System32\\cmd.exe",
+        "C:/Users/me/AppData/Local/Temp/../../secret",
+        "C:\\Users\\me\\AppData\\Local\\Temp\\sub\\..\\x",
+        "C:\\Users\\me\\AppData\\Local\\Temp\\file.txt:stream",
+        "C:\\Users\\me\\AppData\\Local\\Temp\\CON",
+        "C:\\Users\\me\\AppData\\Local\\Temp\\nul.txt",
+        "C:\\Users\\me\\AppData\\Local\\Temp\\COM1",
+        "C:\\Users\\me\\AppData\\Local\\Temp\\foo.",
+        "C:\\Users\\me\\AppData\\Local\\Temp\\foo ",
+        "C:\\Users\\me\\AppData\\Local\\Temp\\a\tb",
+        "C:\\Users\\me\\AppData\\Local\\Temp",
+        "C:\\Users\\me\\AppData\\Local\\Temp2\\x",
+        "C:\\Windows\\System32\\x",
+        "C:\\Program Files\\App\\x",
+        "C:\\Users\\me",
+        "C:\\Users\\me\\.ssh\\id_rsa",
+        "C:\\Users\\me\\ntuser.dat",
+        "C:\\Users\\me\\AppData\\Local\\Temp\\Login Data",
+        "C:\\Users\\me\\AppData\\Local\\Temp\\Cookies",
+        "C:\\",
+    ]
+    for p in bad {
+        let v = app.safety.lexical_candidate_in(.Windows, p.clone(), root.clone(), home.clone())
+        assert !v.allowed
+    }
+}
+
+test "windows UNC and verbatim paths follow the same containment rule" {
+    let home = "C:\\Users\\me".clone()
+    let unc_root = "\\\\server\\share\\temp".clone()
+    let unc_home = "".clone()
+    assert app.safety.lexical_candidate_in(.Windows, "\\\\server\\share\\temp\\a.txt".clone(), unc_root.clone(), unc_home.clone()).allowed
+    assert !app.safety.lexical_candidate_in(.Windows, "\\\\server\\share\\temp2\\a.txt".clone(), unc_root.clone(), unc_home.clone()).allowed
+    assert !app.safety.lexical_candidate_in(.Windows, "\\\\server\\share\\other\\a.txt".clone(), unc_root.clone(), unc_home.clone()).allowed
+    let root = "C:\\Users\\me\\AppData\\Local\\Temp".clone()
+    assert !app.safety.lexical_candidate_in(.Windows, "\\\\?\\C:\\Users\\me\\AppData\\Local\\Temp\\..\\secret".clone(), root.clone(), home.clone()).allowed
+    assert !app.safety.lexical_candidate_in(.Windows, "D:\\Users\\me\\AppData\\Local\\Temp\\x".clone(), root, home).allowed
+}
+
+test "macos lexical validator allows declared caches and blocks system trees" {
+    let home = "/Users/tester".clone()
+    let caches = "/Users/tester/Library/Caches".clone()
+    assert app.safety.lexical_candidate_in(.MacOs, "/Users/tester/Library/Caches/com.example.app/data".clone(), caches.clone(), home.clone()).allowed
+    assert app.safety.lexical_candidate_in(.MacOs, "/Users/tester/Library/Logs/app/run.log".clone(), "/Users/tester/Library/Logs".clone(), home.clone()).allowed
+    assert app.safety.lexical_candidate_in(.MacOs, "/private/tmp/old.log".clone(), "/private/tmp".clone(), home.clone()).allowed
+    assert app.safety.lexical_candidate_in(.MacOs, "/private/var/folders/ab/cd/C/cache.db".clone(), "/private/var/folders/ab/cd/C".clone(), home.clone()).allowed
+    assert app.safety.lexical_candidate_in(.MacOs, "/Users/tester/.Trash/old.txt".clone(), "/Users/tester/.Trash".clone(), home.clone()).allowed
+
+    assert !app.safety.lexical_candidate_in(.MacOs, "/Users/tester/Library/Caches".clone(), caches.clone(), home.clone()).allowed
+    assert !app.safety.lexical_candidate_in(.MacOs, "/Users/tester/Library/Caches/../.ssh/id_rsa".clone(), caches.clone(), home.clone()).allowed
+    assert !app.safety.lexical_candidate_in(.MacOs, "/Users/tester".clone(), caches.clone(), home.clone()).allowed
+    assert !app.safety.lexical_candidate_in(.MacOs, "/Library/Caches/foo".clone(), "/Library/Caches".clone(), home.clone()).allowed
+    assert !app.safety.lexical_candidate_in(.MacOs, "/System/Library/Caches/foo".clone(), "/System/Library/Caches".clone(), home.clone()).allowed
+    assert !app.safety.lexical_candidate_in(.MacOs, "/Applications/Foo.app/cache".clone(), "/Applications/Foo.app".clone(), home.clone()).allowed
+    assert !app.safety.lexical_candidate_in(.MacOs, "/private/var/db/x".clone(), "/private/var/db".clone(), home.clone()).allowed
+    assert !app.safety.lexical_candidate_in(.MacOs, "/Volumes/Ext/.Trashes/501/x".clone(), "/Volumes/Ext/.Trashes/501".clone(), home.clone()).allowed
+    assert !app.safety.lexical_candidate_in(.MacOs, "/private/tmp/../etc/passwd".clone(), "/private/tmp".clone(), home.clone()).allowed
+}
+
+test "macos protected bundle prefixes are skipped by the scanner" {
+    assert app.catalog.is_protected_bundle("com.1password.1password".clone())
+    assert app.catalog.is_protected_bundle("com.bitwarden.desktop".clone())
+    assert app.catalog.is_protected_bundle("com.nordvpn.macos".clone())
+    assert app.catalog.is_protected_bundle("org.signal.Signal".clone())
+    assert app.catalog.is_protected_bundle("com.tinyspeck.slackmacgap".clone())
+    assert !app.catalog.is_protected_bundle("com.google.Chrome".clone())
+    assert !app.catalog.is_protected_bundle("Homebrew".clone())
+}
+
+test "windows validator property fuzz" (seed: u64) {
+    let home = "C:\\Users\\me".clone()
+    let root = "C:\\Users\\me\\AppData\\Local\\Temp".clone()
+    let parts = ["..", ".", "sub", "secret", "", " ", "a", "CON", "nul.txt", "foo.", "x:y", "file.tmp", "dir", "COM1", "缓存"]
+    let prefixes = [
+        "C:\\Users\\me\\AppData\\Local\\Temp\\",
+        "C:\\Users\\me\\AppData\\Local\\Temp\\..\\..\\",
+        "c:/users/ME/appdata/local/temp/",
+        "C:\\Windows\\",
+        "\\\\.\\",
+        "\\\\?\\C:\\Users\\me\\AppData\\Local\\Temp\\",
+        "\\\\?\\GLOBALROOT\\",
+        "D:\\Users\\me\\",
+        "relative\\",
+        "",
+        "\\\\server\\share\\temp\\",
+    ]
+    let s = seed + 3u64
+    let n: u64 = 0
+    while n < 1000u64 {
+        s = std.u64.wrapping_add(std.u64.wrapping_mul(s, 6364136223846793005u64), 1442695040888963407u64)
+        let p0 = (s % 11u64)
+        s = std.u64.wrapping_add(std.u64.wrapping_mul(s, 6364136223846793005u64), 1442695040888963407u64)
+        let a0 = (s % 15u64)
+        s = std.u64.wrapping_add(std.u64.wrapping_mul(s, 6364136223846793005u64), 1442695040888963407u64)
+        let a1 = (s % 15u64)
+        let candidate = prefixes[p0].clone()
+        candidate.push(parts[a0].clone())
+        candidate.push("\\")
+        candidate.push(parts[a1].clone())
+        let v = app.safety.lexical_candidate_in(.Windows, candidate.clone(), root.clone(), home.clone())
+        if v.allowed {
+            assert app.platform.strip_verbatim(candidate.clone()).len() > 0u64
+            assert app.safety.denied_reason_on(.Windows, candidate.clone(), home.clone()).is_none()
+            let norm = std.path.normalize_in(.Windows, app.platform.strip_verbatim(candidate.clone()))
+            assert app.safety.is_strict_descendant_in(.Windows, norm, root.clone())
+        }
+        n += 1u64
+    }
+}

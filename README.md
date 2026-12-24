@@ -20,10 +20,12 @@ root, rejects `..` and relative components, rejects symlinks and symlinked
 ancestors, and re-validates at the deletion boundary. Dry-run previews come
 from the exact same scan that performs real deletion.
 
-> **Milestone 1** is Linux-first at user privilege: allow-listed `~/.cache`
-> directories, dev-tool caches, browser/Electron caches, user temp files older
-> than 7 days, and the freedesktop trash. Windows and macOS catalogs, plus
-> `purge`, `installers`, `uninstall`, and `optimize`, arrive in later milestones.
+> **Milestone 2** covers Linux, Windows, and macOS tier-A catalogs with one
+> shared fail-closed safety funnel: allow-listed user caches, dev-tool caches,
+> browser/Electron caches, user temp files older than 7 days, and OS trash
+> (freedesktop Trash, macOS `~/.Trash`, Windows Recycle Bin). Commands stay the
+> same on every OS. `purge`, `installers`, `uninstall`, and `optimize` arrive
+> in later milestones.
 
 ---
 
@@ -111,10 +113,9 @@ scoop install dialysis
 
 Copy [`packaging/scoop/dialysis.json`](packaging/scoop/dialysis.json) into an
 `irfndi/scoop-bucket` repository and replace the hash placeholder from the
-release's `SHA256SUMS.txt`. Windows cleaning catalogs are scheduled for a later
-milestone; the Windows binary currently ships the same read-only `status`,
-`history`, and `config` commands and refuses destructive paths outside the
-declared roots.
+release's `SHA256SUMS.txt`. The Windows binary ships the same CLI, TUI, and
+tier-A Windows catalog (`clean`, `analyze`, `status`, `history`, `config`),
+with admin-only system categories intentionally out of scope.
 
 ### AUR (Arch Linux)
 
@@ -130,7 +131,7 @@ Publishing to `microsoft/winget-pkgs` is a manual step requiring a fork and PR.
 
 ### Build from source
 
-Requires Blood 0.0.21 and Clang 16+.
+Requires Blood 0.0.22 and Clang 16+.
 
 ```sh
 curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
@@ -162,6 +163,11 @@ dialysis config                # show roots, allow-list and whitelist
 | `status` | Disk free/total, top cache consumers, last cleanup | `--json`, `--watch`, `--interval 2s` | No |
 | `history` | Operations log from `history.jsonl` | `--json` | No |
 | `config` | Declared roots, allow-list categories, whitelist status | `--json` | No |
+
+The catalog is selected from Blood's compile-time OS detection (`std.os`), so
+the same binary source produces the Linux, Windows, or macOS tier-A set. The
+safety funnel, dry-run/confirm flow, JSONL history, and report schema are
+identical across all three.
 
 Global behavior: `--dry-run` (or `DIALYSIS_DRY_RUN=1`) prints the plan and
 removes nothing. Without `--dry-run`, an interactive TTY shows the plan and
@@ -204,6 +210,47 @@ category requires root; the only command category is opt-in `journalctl`.
 Unknown `~/.cache` directories and everything outside the declared roots are
 reported under "not cleaned" and left untouched.
 
+### Windows categories (milestone 2)
+
+| Category | Default | Roots / behavior | Priv |
+|---|---|---|---|
+| `tmp.user` | on | `%TEMP%`, `%LOCALAPPDATA%\Temp` entries older than 7 days; locked files skipped | U |
+| `cache.inet` | on | `%LOCALAPPDATA%\Microsoft\Windows\INetCache` | U |
+| `cache.explorer` | on | `%LOCALAPPDATA%\Microsoft\Windows\Explorer` (thumbcache/icon cache) | U |
+| `cache.browsers` | on | Chrome, Edge, Brave, Opera and Firefox profile `Cache`/`Code Cache`/`GPUCache` dirs; skipped while running | U |
+| `cache.electron` | on | VS Code, Cursor, Slack, Discord, Teams caches under `%APPDATA%` | U |
+| `cache.devtools` | on | `%LOCALAPPDATA%\{pip\cache,npm-cache,Yarn\Cache,uv\cache,go-build}`, `~\.cargo\registry\cache`, `~\.gradle\caches` | U |
+| `cache.scoop` | on | `%USERPROFILE%\scoop\cache` (user-level Scoop download cache) | U |
+| `cache.winget` | on | `%TEMP%\WinGet` downloads (Store package cache is report-only) | U |
+| `cache.choco` | on | `%LOCALAPPDATA%\Chocolatey\cache` | U |
+| `recycle_bin` | on | Empties the Recycle Bin after confirmation via PowerShell `Clear-RecycleBin` fallback | U |
+
+Admin-required categories from the spec (Windows Update cache, Delivery
+Optimization, Error Reporting archives, `C:\Windows\Temp`, Prefetch,
+`Windows.old`) are **out of scope**: Dialysis refuses to elevate and never
+deletes outside the user profile. Run Windows' own Storage Sense/`cleanmgr`
+for those. Windows path validation handles drive letters, backslashes,
+case-insensitive roots, `\\?\` verbatim prefixes, UNC paths, and rejects
+reparse points/junctions, alternate data streams, device paths, and reserved
+device names.
+
+### macOS categories (milestone 2)
+
+| Category | Default | Roots / behavior | Priv |
+|---|---|---|---|
+| `cache.user` | on | `~/Library/Caches` allow-list by immediate child (protected bundle IDs skipped), `~/Library/Logs` | U |
+| `cache.browsers` | on | Safari, Chrome, Firefox, Brave, Edge caches and app-support `Cache`/`Code Cache`/`GPUCache` dirs; skipped while running | U |
+| `cache.electron` | on | Known Electron app caches under `~/Library/Application Support` | U |
+| `cache.devtools` | on | Homebrew cache, `~/.npm`, pip/Go/Playwright/puppeteer/JetBrains caches, Cargo/Gradle, Xcode `DerivedData`, CoreSimulator caches | U |
+| `tmp.user` | on | Own files older than 7 days in `/private/tmp` and `DARWIN_USER_CACHE_DIR` | U |
+| `trash` | on | `~/.Trash` (volume trashes under `/Volumes/*/.Trashes` are never touched) | U |
+| `saved_state` | on | `~/Library/Saved Application State` | U |
+| `device_support` | off | `~/Library/Developer/Xcode/iOS DeviceSupport` behind tier-B opt-in | U |
+
+`/System`, `/Applications`, `/Library`, `/private/etc`, and `/private/var`
+(except `/private/var/folders`) are protected by the deny-list. Symlinks and
+symlinked ancestors are rejected exactly as on Linux.
+
 ### Coverage parity
 
 The measurable matrix against mole (macOS/Linux/Windows branches), BleachBit's
@@ -216,12 +263,14 @@ the DIAL-7 catalog PR lands.
 
 ### Config and whitelist
 
-Dialysis keeps a whitelist at `~/.config/dialysis/whitelist` (one absolute path
-per line, `#` comments allowed). Whitelisted paths and their children are
-skipped. If the whitelist file exists but cannot be read, `clean` aborts with
-exit code `3` (fail closed). The operations log is JSON Lines at
-`~/.local/state/dialysis/history.jsonl` (override with `XDG_STATE_HOME` or
-`DIALYSIS_STATE_DIR`); disable logging with `DIALYSIS_NO_OPLOG=1`.
+Dialysis keeps a whitelist at `<home>/.config/dialysis/whitelist` (one
+absolute path per line, `#` comments allowed). Whitelisted paths and their
+children are skipped. If the whitelist file exists but cannot be read, `clean`
+aborts with exit code `3` (fail closed). The operations log is JSON Lines at
+`~/.local/state/dialysis/history.jsonl` on Linux/macOS and
+`%LOCALAPPDATA%\dialysis\state\history.jsonl` on Windows (override with
+`XDG_STATE_HOME` or `DIALYSIS_STATE_DIR`); disable logging with
+`DIALYSIS_NO_OPLOG=1`.
 
 ---
 
@@ -232,16 +281,24 @@ exit code `3` (fail closed). The operations log is JSON Lines at
    guessed.
 2. **Declared roots.** Every category declares its roots; a root itself is
    never a deletion target.
-3. **Single validation funnel** (`app.safety.validate_candidate`):
+3. **Single validation funnel** (`app.safety.validate_candidate`), OS-aware and
+   identical on every platform:
    - rejects empty, relative, control-character, and `.`/`..` component paths;
+   - on Windows: drive letters, backslashes, case-insensitive roots, UNC
+     paths, `\\?\` verbatim prefixes; rejects alternate data streams, device
+     paths, reserved device names, trailing dots/spaces, and reparse
+     points/junctions;
    - rejects candidates that are symlinks and any symlink ancestor under the root;
    - canonicalizes and requires the resolved path to remain strictly under the
      resolved declared root;
    - checks a deny-list first: `/`, system roots (`/bin`, `/sbin`, `/usr`
      except `/usr/local`, `/etc`, `/boot`, `/dev`, `/proc`, `/sys`, `/var/lib`,
-     macOS system paths), home itself, `~/.ssh`, `~/.gnupg`,
-     `~/.password-store`, `~/.config` and `~/.local/share` themselves, browser
-     credential files (`Login Data`, `Cookies`, `key4.db`, …);
+     macOS system paths, `/private/var` except `/private/var/folders`, and
+     `/Volumes/*/.Trashes`), `C:\Windows`, `C:\Program Files`,
+     `C:\Program Files (x86)`, `C:\ProgramData`, drive roots, home itself,
+     `~/.ssh`, `~/.gnupg`, `~/.password-store`, `~/.config` and
+     `~/.local/share` themselves, browser credential files (`Login Data`,
+     `Cookies`, `key4.db`, …), and Windows profile/registry files;
    - rejects mount points (device mismatch with the parent).
 4. **Dry-run shows the truth.** The same scan feeds the preview and execution;
    dry-run stops before the deletion funnel.
@@ -268,11 +325,13 @@ The weight is on deep and adversarial checks rather than shallow unit coverage.
 |---|---|---|
 | Blood tests | `blood test` | CLI parsing, path validator adversarial cases, symlink attacks, size accounting, dry-run/real clean invariants, whitelist refusal, JSONL history, headless TUI |
 | Seeded fuzz | `./scripts/fuzz.sh` | Path-validator property fuzz (1000 cases/seed) and category-resolver fuzz (200 cases/seed); override `DIALYSIS_FUZZ_SEEDS=0:64` |
-| End-to-end | `./scripts/e2e.sh` | Builds the real binary and drives it against a temp fixture HOME: dry-run deletes nothing, real clean removes only allow-listed paths, history/analyze/status/config JSON, exit codes, unreadable whitelist, and a TUI smoke under a real PTY |
+| End-to-end (Linux) | `./scripts/e2e.sh` | Builds the real binary and drives it against a temp fixture HOME: dry-run deletes nothing, real clean removes only allow-listed paths, history/analyze/status/config JSON, exit codes, unreadable whitelist, and a TUI smoke under a real PTY |
+| End-to-end (macOS) | `./scripts/e2e-macos.sh` | Runs on the macOS CI runner against a fixture HOME: `~/Library/Caches` allow-list with protected bundle skipping, `~/Library/Logs`, Xcode DerivedData, Homebrew cache, `~/.Trash`, saved state, history/status/config |
+| End-to-end (Windows) | `./scripts/e2e-windows.sh` | Cross-builds `dialysis.exe` on Ubuntu and smoke-runs it under Wine against a `C:\fixture` tree: `%TEMP%`, INetCache, dev-tool/Scoop caches, browser/Electron caches, Recycle Bin dry-run, history/status/config |
 | TLA+ model | `./scripts/check-tla.sh` | `specs/cleaner.tla` state machine (`SCAN → PLAN → CONFIRM → DELETE`, plus dry-run/cancel) checked with [everystate](https://github.com/mattzcarey/everystate); invariants: only allow-listed paths deleted, roots never deleted, dry-run and unconfirmed plans never delete. `cleaner_broken.tla` proves the check can fail |
 | Lean 4 proofs | `./scripts/check-lean.sh` | `formal/Cleaner.lean` models root containment and normalization: accepted paths are strictly under a declared root, accepted paths stay under that root after normalization, parent escapes are rejected, and the root itself is never accepted |
 
-CI (`.github/workflows/ci.yml`) runs every layer on `ubuntu-latest` for each PR.
+CI (`.github/workflows/ci.yml`) runs the Linux layers on `ubuntu-latest`, the macOS test + e2e fixture on `macos-latest`, and the Windows cross-build + Wine e2e smoke test on `ubuntu-latest` for each PR.
 
 ### Failure reports and issues
 
@@ -311,16 +370,18 @@ how to reproduce from an issue.
 package.blood        Blood manifest (entry app.main, tui dependency)
 src/
   main.blood         derived CLI subcommands and dispatch
-  safety.blood       single path-validation funnel, deny-list, whitelist
-  catalog.blood      Linux category catalog, scanning, sizing, removal, trash
+  platform.blood     OS detection, path flavor, separator and verbatim helpers
+  safety.blood       OS-aware single path-validation funnel, deny-list, whitelist
+  catalog.blood      Linux/Windows/macOS catalogs, scanning, sizing, removal, trash
   cleaner.blood      category selection, plan/execute pipeline, JSON report
   commands.blood     analyze/status/history/config, formatting
   history.blood      JSONL operations log
   tui_view.blood     pkg/tui interactive category list
 tests/
-  catalog_tests.blood  catalog, resolver fuzz and validation tests
-  cli_tests.blood      CLI parsing and dispatch tests
-  safety_tests.blood   path-validator unit/property tests
+  catalog_tests.blood    catalog, resolver fuzz and validation tests
+  cli_tests.blood        CLI parsing and dispatch tests
+  safety_tests.blood     path-validator unit/property tests
+  platform_tests.blood   Windows/macOS validator cases and per-OS catalog selection
 specs/               TLA+ safety model + everystate configs
 formal/              Lean 4 containment proofs
 scripts/             e2e, fuzz, asset capture, failure reporting

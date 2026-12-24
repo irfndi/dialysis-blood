@@ -2,6 +2,7 @@ namespace app.catalog
 
 pub struct RootSpec {
     pub base: u8,
+    pub env: str,
     pub rel: str,
 }
 
@@ -18,17 +19,37 @@ pub struct Category {
     pub command: str,
 }
 
-fn home_root(rel: str) -> RootSpec { RootSpec { base: 0u8, rel: rel.clone() } }
-fn abs_root(rel: str) -> RootSpec { RootSpec { base: 1u8, rel: rel.clone() } }
-fn profile_root(rel: str) -> RootSpec { RootSpec { base: 2u8, rel: rel.clone() } }
-fn glob_cache_root(rel: str) -> RootSpec { RootSpec { base: 3u8, rel: rel.clone() } }
-fn browser_root(rel: str) -> RootSpec { RootSpec { base: 4u8, rel: rel.clone() } }
-fn app_subdir_root(rel: str) -> RootSpec { RootSpec { base: 5u8, rel: rel.clone() } }
+fn spec(base: u8, env: str, rel: str) -> RootSpec {
+    RootSpec { base, env: env.clone(), rel: rel.clone() }
+}
+fn home_root(rel: str) -> RootSpec { spec(0u8, "".clone(), rel) }
+fn abs_root(rel: str) -> RootSpec { spec(1u8, "".clone(), rel) }
+fn profile_root(rel: str) -> RootSpec { spec(2u8, "".clone(), rel) }
+fn glob_cache_root(rel: str) -> RootSpec { spec(3u8, "".clone(), rel) }
+fn browser_root(rel: str) -> RootSpec { spec(4u8, "".clone(), rel) }
+fn app_subdir_root(rel: str) -> RootSpec { spec(5u8, "".clone(), rel) }
+fn env_root(env: str, rel: str) -> RootSpec { spec(10u8, env, rel) }
+fn env_dir_cache_root(env: str, rel: str) -> RootSpec { spec(11u8, env, rel) }
+fn env_firefox_cache2_root(env: str, rel: str) -> RootSpec { spec(12u8, env, rel) }
+fn darwin_cache_root() -> RootSpec { spec(13u8, "".clone(), "".clone()) }
 
-/// Static Linux catalog for milestone 1. Tier 1 = A (on by default),
-/// Tier 2 = B (opt-in). Every root is user-owned; no sudo path exists
-/// except the opt-in journalctl vacuum.
+/// Selects the OS catalog using Blood's compile-time target detection.
 pub fn categories() -> Vec<Category> {
+    categories_for(app.platform.host())
+}
+
+/// Selects a catalog for an explicit platform (used by tests and overrides).
+pub fn categories_for(p: app.platform.Platform) -> Vec<Category> {
+    match p {
+        .Windows => windows_categories(),
+        .MacOs => macos_categories(),
+        .Linux => linux_categories(),
+    }
+}
+
+/// Static Linux catalog. Tier 1 = A (on by default), Tier 2 = B (opt-in).
+/// Every root is user-owned; no sudo path exists except the opt-in journalctl vacuum.
+fn linux_categories() -> Vec<Category> {
     let cats = Vec.new<Category>()
 
     cats.push(Category {
@@ -309,6 +330,331 @@ pub fn categories() -> Vec<Category> {
     cats
 }
 
+/// Windows tier-A catalog from the cleaner spec. Admin-required Windows
+/// categories (Windows Update cache, Delivery Optimization, WER, C:\Windows\Temp,
+/// Prefetch, Windows.old) are intentionally out of scope: Dialysis refuses to
+/// elevate and never deletes outside the user's profile.
+fn windows_categories() -> Vec<Category> {
+    let cats = Vec.new<Category>()
+
+    cats.push(Category {
+        id: "tmp.user"
+        title: "Temp · user files"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "%TEMP% and %LOCALAPPDATA%\\Temp entries older than 7 days (locked files skipped)"
+        roots: [env_root("TEMP", "".clone()), env_root("LOCALAPPDATA", "Temp")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.inet"
+        title: "Cache · Internet"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "%LOCALAPPDATA%\\Microsoft\\Windows\\INetCache"
+        roots: [env_root("LOCALAPPDATA", "Microsoft/Windows/INetCache")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.explorer"
+        title: "Cache · Explorer"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer thumbcache and icon cache"
+        roots: [env_root("LOCALAPPDATA", "Microsoft/Windows/Explorer")]
+        procs: ["explorer"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.browsers"
+        title: "Cache · browsers"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Chrome, Edge, Brave, Opera and Firefox profile caches (skipped while running)"
+        roots: [
+            env_dir_cache_root("LOCALAPPDATA", "Google/Chrome/User Data"),
+            env_dir_cache_root("LOCALAPPDATA", "Microsoft/Edge/User Data"),
+            env_dir_cache_root("LOCALAPPDATA", "BraveSoftware/Brave-Browser/User Data"),
+            env_root("APPDATA", "Opera Software/Opera Stable/Cache"),
+            env_root("APPDATA", "Opera Software/Opera Stable/Code Cache"),
+            env_root("APPDATA", "Opera Software/Opera Stable/GPUCache"),
+            env_firefox_cache2_root("LOCALAPPDATA", "Mozilla/Firefox/Profiles"),
+        ]
+        procs: ["firefox", "chrome", "msedge", "brave", "opera"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.electron"
+        title: "Cache · Electron apps"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Known Electron app caches under %APPDATA% (VS Code, Cursor, Slack, Discord, Teams)"
+        roots: [
+            env_root("APPDATA", "Code/Cache"),
+            env_root("APPDATA", "Code/Code Cache"),
+            env_root("APPDATA", "Code/GPUCache"),
+            env_root("APPDATA", "Cursor/Cache"),
+            env_root("APPDATA", "Cursor/Code Cache"),
+            env_root("APPDATA", "Cursor/GPUCache"),
+            env_root("APPDATA", "Slack/Cache"),
+            env_root("APPDATA", "Slack/Code Cache"),
+            env_root("APPDATA", "Slack/GPUCache"),
+            env_root("APPDATA", "discord/Cache"),
+            env_root("APPDATA", "discord/Code Cache"),
+            env_root("APPDATA", "discord/GPUCache"),
+            env_root("APPDATA", "Microsoft/Teams/Cache"),
+            env_root("APPDATA", "Microsoft/Teams/Code Cache"),
+            env_root("APPDATA", "Microsoft/Teams/GPUCache"),
+        ]
+        procs: ["slack", "code", "cursor", "discord", "teams", "ms-teams"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.devtools"
+        title: "Cache · dev tools"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "pip, npm, Yarn, uv, Go, Cargo and Gradle caches"
+        roots: [
+            env_root("LOCALAPPDATA", "pip/cache"),
+            env_root("LOCALAPPDATA", "npm-cache"),
+            env_root("LOCALAPPDATA", "Yarn/Cache"),
+            env_root("LOCALAPPDATA", "uv/cache"),
+            env_root("LOCALAPPDATA", "go-build"),
+            home_root(".cargo/registry/cache"),
+            home_root(".gradle/caches"),
+        ]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.scoop"
+        title: "Cache · Scoop"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "%USERPROFILE%\\scoop\\cache (Scoop package download cache)"
+        roots: [home_root("scoop/cache")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.winget"
+        title: "Cache · WinGet"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "%TEMP%\\WinGet downloads (Store package cache is report-only)"
+        roots: [env_root("TEMP", "WinGet")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.choco"
+        title: "Cache · Chocolatey"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "%LOCALAPPDATA%\\Chocolatey\\cache"
+        roots: [env_root("LOCALAPPDATA", "Chocolatey/cache")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "recycle_bin"
+        title: "Recycle Bin"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Empty the Recycle Bin after confirmation (PowerShell Clear-RecycleBin fallback)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "powershell -NoProfile -Command Clear-RecycleBin -Force"
+    })
+
+    cats
+}
+
+/// macOS tier-A catalog from the cleaner spec. ~/Library/Caches is declared
+/// as a root and scanned by immediate child (the allow-list), skipping
+/// protected bundle IDs (password managers, VPNs, IM, keyrings).
+fn macos_categories() -> Vec<Category> {
+    let cats = Vec.new<Category>()
+
+    cats.push(Category {
+        id: "cache.user"
+        title: "Cache · user apps"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "~/Library/Caches allow-list (protected bundle IDs skipped) and ~/Library/Logs"
+        roots: [home_root("Library/Caches"), home_root("Library/Logs")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.browsers"
+        title: "Cache · browsers"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Safari, Chrome, Firefox, Brave and Edge caches plus app-support Cache dirs"
+        roots: [
+            home_root("Library/Caches/com.apple.Safari"),
+            home_root("Library/Caches/Google/Chrome"),
+            home_root("Library/Caches/org.mozilla.firefox"),
+            home_root("Library/Caches/BraveSoftware"),
+            home_root("Library/Caches/com.microsoft.edgemac"),
+            home_root("Library/Application Support/Google/Chrome/Default/Cache"),
+            home_root("Library/Application Support/Google/Chrome/Default/Code Cache"),
+            home_root("Library/Application Support/Google/Chrome/Default/GPUCache"),
+            home_root("Library/Application Support/Microsoft Edge/Default/Cache"),
+            home_root("Library/Application Support/Microsoft Edge/Default/Code Cache"),
+            home_root("Library/Application Support/Microsoft Edge/Default/GPUCache"),
+        ]
+        procs: ["Safari", "Google Chrome", "firefox", "Brave Browser", "Microsoft Edge"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.electron"
+        title: "Cache · Electron apps"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Known Electron app caches under ~/Library/Application Support"
+        roots: [
+            home_root("Library/Application Support/Code/Cache"),
+            home_root("Library/Application Support/Code/Code Cache"),
+            home_root("Library/Application Support/Code/GPUCache"),
+            home_root("Library/Application Support/Cursor/Cache"),
+            home_root("Library/Application Support/Cursor/Code Cache"),
+            home_root("Library/Application Support/Cursor/GPUCache"),
+            home_root("Library/Application Support/Slack/Cache"),
+            home_root("Library/Application Support/Slack/Code Cache"),
+            home_root("Library/Application Support/Slack/GPUCache"),
+            home_root("Library/Application Support/discord/Cache"),
+            home_root("Library/Application Support/discord/Code Cache"),
+            home_root("Library/Application Support/discord/GPUCache"),
+            home_root("Library/Application Support/Obsidian/Cache"),
+            home_root("Library/Application Support/Obsidian/Code Cache"),
+            home_root("Library/Application Support/Obsidian/GPUCache"),
+        ]
+        procs: ["Slack", "Code", "Cursor", "Discord", "Obsidian"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.devtools"
+        title: "Cache · dev tools"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Homebrew, npm, pip, Xcode DerivedData, CoreSimulator, Go, Cargo and JetBrains caches"
+        roots: [
+            home_root("Library/Caches/Homebrew"),
+            home_root(".npm"),
+            home_root("Library/Caches/pip"),
+            home_root("Library/Caches/go-build"),
+            home_root("Library/Caches/ms-playwright"),
+            home_root("Library/Caches/puppeteer"),
+            home_root("Library/Caches/JetBrains"),
+            home_root(".cargo/registry/cache"),
+            home_root(".gradle/caches"),
+            home_root("Library/Developer/Xcode/DerivedData"),
+            home_root("Library/Developer/CoreSimulator/Caches"),
+        ]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "tmp.user"
+        title: "Temp · user files"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Own files older than 7 days in /private/tmp and the per-user DARWIN_USER_CACHE_DIR"
+        roots: [abs_root("/private/tmp"), darwin_cache_root()]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "trash"
+        title: "Trash"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "~/.Trash (volume trashes under /Volumes/*/.Trashes are never touched)"
+        roots: [home_root(".Trash")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "saved_state"
+        title: "Saved application state"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "~/Library/Saved Application State"
+        roots: [home_root("Library/Saved Application State")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "device_support"
+        title: "Xcode iOS DeviceSupport"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "~/Library/Developer/Xcode/iOS DeviceSupport (redownloadable but slow; opt-in)"
+        roots: [home_root("Library/Developer/Xcode/iOS DeviceSupport")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats
+}
+
 pub fn find_category(cats: Vec<Category>, id: str) -> Option<Category> {
     for c in cats {
         if c.id == id { return .Some(c.clone()) }
@@ -316,58 +662,147 @@ pub fn find_category(cats: Vec<Category>, id: str) -> Option<Category> {
     .None
 }
 
-pub fn expand_roots(cat: Category, home: str) -> Vec<str> needs { std.sys.Fs } {
+fn push_unique(mut out: Vec<str>, path: str) {
+    for e in out {
+        if e == path { return }
+    }
+    out.push(path.clone())
+}
+
+fn env_dir(name: str) -> str needs { std.sys.Env } {
+    if name.is_empty() { return "" }
+    if std.sys.Env.var(name) is .Some(v) {
+        if !v.is_empty() { return v }
+    }
+    ""
+}
+
+fn trim_trailing_slash(s: str) -> str {
+    let end = s.len()
+    while end > 1u64 && s.byte(end - 1u64) == 47u8 { end -= 1u64 }
+    s[0u64..end].clone()
+}
+
+fn darwin_cache_dir() -> str needs { std.sys.Process } {
+    let cmd = std.sys.command("getconf")
+    std.sys.arg(mut cmd, "DARWIN_USER_CACHE_DIR")
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return "" }
+    if !exit_ok(out.status) { return "" }
+    let t = trim_trailing_slash(out.stdout.trim().clone())
+    if t.is_empty() { return "" }
+    if t.starts_with("/var/") {
+        let fixed = "/private".clone()
+        fixed.push(t)
+        return fixed
+    }
+    t
+}
+
+fn append_cache_suffixes(mut out: Vec<str>, child: str) {
+    let suffixes = ["Cache", "Code Cache", "GPUCache"]
+    for suf in suffixes {
+        push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), suf))
+    }
+}
+
+fn append_profile_suffixes(mut out: Vec<str>, child: str) {
+    let suffixes = ["Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache", "GraphiteDawnCache"]
+    for suf in suffixes {
+        push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), suf))
+    }
+}
+
+fn expand_children(mut out: Vec<str>, base: str, kind: u8) needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(base.clone())? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.kind != .Dir { continue }
+        let child = app.platform.join(app.platform.host(), base.clone(), e.name.clone())
+        if kind == 3u8 || kind == 12u8 {
+            push_unique(mut out, app.platform.join(app.platform.host(), child, "cache2"))
+        } else if kind == 5u8 {
+            push_unique(mut out, app.platform.join(app.platform.host(), child, "cache"))
+        } else {
+            append_profile_suffixes(mut out, child)
+        }
+    }
+}
+
+fn expand_browser_leaves(mut out: Vec<str>, base: str) {
+    let leaves = ["ShaderCache", "GrShaderCache", "GraphiteDawnCache", "GPUPersistentCache", "component_crx_cache", "OptGuideOnDeviceModel", "OptGuideOnDeviceClassifierModel", "optimization_guide_model_store", "Crashpad/completed", "Crash Reports/completed"]
+    for leaf in leaves {
+        push_unique(mut out, app.platform.join(app.platform.host(), base.clone(), leaf))
+    }
+}
+
+pub fn expand_roots_in(cat: Category, home: str, p: app.platform.Platform) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let out = Vec.new<str>()
-    for spec in cat.roots {
-        if spec.base == 1u8 {
-            out.push(spec.rel.clone())
-            continue
-        }
-        let base = home.clone()
-        base.push("/")
-        base.push(spec.rel)
-        if spec.base == 0u8 {
-            out.push(base)
-            continue
-        }
-        if spec.base == 4u8 {
-            let leaves = ["ShaderCache", "GrShaderCache", "GraphiteDawnCache", "GPUPersistentCache", "component_crx_cache", "OptGuideOnDeviceModel", "OptGuideOnDeviceClassifierModel", "optimization_guide_model_store", "Crashpad/completed", "Crash Reports/completed"]
-            for leaf in leaves {
-                let p = base.clone()
-                p.push("/")
-                p.push(leaf)
-                out.push(p)
-            }
-            continue
-        }
-        let entries = try { std.sys.Fs.list(base)? } catch { std.sys.IoError { .. } => continue }
-        for e in entries {
-            if e.kind != .Dir { continue }
-            let child = base.clone()
-            child.push("/")
-            child.push(e.name.clone())
-            if spec.base == 3u8 {
-                child.push("/cache2")
-                out.push(child)
-            } else if spec.base == 5u8 {
-                child.push("/cache")
-                out.push(child)
-            } else if spec.base == 2u8 {
-                let suffixes = ["Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache", "GraphiteDawnCache"]
-                for suf in suffixes {
-                    let p = child.clone()
-                    p.push("/")
-                    p.push(suf)
-                    out.push(p)
+    for s in cat.roots {
+        match s.base {
+            0u8 => {
+                push_unique(mut out, app.platform.join(p, home.clone(), s.rel.clone()))
+            },
+            1u8 => {
+                push_unique(mut out, app.platform.native_rel(p, s.rel.clone()))
+            },
+            2u8 => {
+                let base = app.platform.join(p, home.clone(), s.rel.clone())
+                expand_children(mut out, base, 2u8)
+            },
+            3u8 => {
+                let base = app.platform.join(p, home.clone(), s.rel.clone())
+                expand_children(mut out, base, 3u8)
+            },
+            4u8 => {
+                let base = app.platform.join(p, home.clone(), s.rel.clone())
+                expand_browser_leaves(mut out, base)
+            },
+            5u8 => {
+                let base = app.platform.join(p, home.clone(), s.rel.clone())
+                expand_children(mut out, base, 5u8)
+            },
+            10u8 => {
+                let d = env_dir(s.env.clone())
+                if d.is_empty() { continue }
+                if s.rel.is_empty() {
+                    push_unique(mut out, d.clone())
+                } else {
+                    push_unique(mut out, app.platform.join(p, d.clone(), s.rel.clone()))
                 }
-            }
+            },
+            11u8 => {
+                let d = env_dir(s.env.clone())
+                if d.is_empty() { continue }
+                let base = app.platform.join(p, d.clone(), s.rel.clone())
+                expand_children(mut out, base, 11u8)
+            },
+            12u8 => {
+                let d = env_dir(s.env.clone())
+                if d.is_empty() { continue }
+                let base = app.platform.join(p, d.clone(), s.rel.clone())
+                expand_children(mut out, base, 12u8)
+            },
+            13u8 => {
+                let d = darwin_cache_dir()
+                if !d.is_empty() { push_unique(mut out, d) }
+            },
+            _ => {}
         }
     }
     out
 }
 
-pub fn process_running(name: str) -> bool needs { std.sys.Fs } {
-    if name.is_empty() { return false }
+pub fn expand_roots(cat: Category, home: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    expand_roots_in(cat, home, app.platform.host())
+}
+
+fn exit_ok(status: std.sys.Exit) -> bool {
+    match status {
+        .Code { code } => code == 0u8,
+        _ => false,
+    }
+}
+
+fn proc_scan_linux(name: str) -> bool needs { std.sys.Fs } {
     let entries = try { std.sys.Fs.list("/proc")? } catch { std.sys.IoError { .. } => return false }
     for e in entries {
         if e.kind != .Dir { continue }
@@ -383,7 +818,37 @@ pub fn process_running(name: str) -> bool needs { std.sys.Fs } {
     false
 }
 
-pub fn running_process(cat: Category) -> Option<str> needs { std.sys.Fs } {
+fn proc_running_windows(name: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("tasklist")
+    std.sys.arg(mut cmd, "/FO")
+    std.sys.arg(mut cmd, "CSV")
+    std.sys.arg(mut cmd, "/NH")
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return false }
+    if !exit_ok(out.status) { return false }
+    let low = std.text.lower(out.stdout.clone())
+    let needle = "\"".clone()
+    needle.push(std.text.lower(name.clone()))
+    needle.push(".exe\"")
+    low.contains(needle)
+}
+
+fn proc_running_macos(name: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("pgrep")
+    std.sys.arg(mut cmd, "-x")
+    std.sys.arg(mut cmd, name)
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return false }
+    exit_ok(out.status)
+}
+
+pub fn process_running(name: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if name.is_empty() { return false }
+    let p = app.platform.host()
+    if p == .Windows { return proc_running_windows(name) }
+    if p == .MacOs { return proc_running_macos(name) }
+    proc_scan_linux(name)
+}
+
+pub fn running_process(cat: Category) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
     for p in cat.procs {
         if process_running(p) { return .Some(p.clone()) }
     }
@@ -396,16 +861,14 @@ fn is_dir_or_file(kind: std.sys.FileKind) -> bool {
 
 pub fn measure_inner(path: str, depth: u64) -> u64 needs { std.sys.Fs } {
     if depth > 32u64 { return 0 }
-    let st = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => return 0 }
+    let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => return 0 }
     if st.kind == .Symlink { return 0 }
     if st.kind == .File { return st.len }
     if st.kind != .Dir { return 0 }
-    let entries = try { std.sys.Fs.list(path)? } catch { std.sys.IoError { .. } => return 0 }
+    let entries = try { std.sys.Fs.list(path.clone())? } catch { std.sys.IoError { .. } => return 0 }
     let total: u64 = 0
     for e in entries {
-        let child = path.clone()
-        child.push("/")
-        child.push(e.name)
+        let child = app.platform.join(app.platform.host(), path.clone(), e.name.clone())
         total += measure_inner(child, depth + 1u64)
     }
     total
@@ -421,25 +884,21 @@ pub fn path_exists(path: str) -> bool needs { std.sys.Fs } {
 }
 
 pub fn join2(a: str, b: str) -> str {
-    let s = a.clone()
-    if !s.ends_with("/") { s.push("/") }
-    s.push(b)
-    s
+    app.platform.join(app.platform.host(), a, b)
 }
 
 fn parent_of(path: str) -> str {
-    try { std.path.parent(path)? } catch { std.NotFound { .. } => "" }
+    try { std.path.parent_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "" }
 }
 
 fn basename(path: str) -> str {
-    try { std.path.file_name(path)? } catch { std.NotFound { .. } => "" }
+    try { std.path.file_name_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "" }
 }
 
 fn info_for(files_path: str, name: str) -> str {
     let trash_root = parent_of(files_path)
-    let p = trash_root.clone()
-    p.push("/info/")
-    p.push(name)
+    let p = app.platform.join(app.platform.host(), trash_root, "info")
+    p = app.platform.join(app.platform.host(), p, name)
     p.push(".trashinfo")
     p
 }
@@ -447,16 +906,14 @@ fn info_for(files_path: str, name: str) -> str {
 fn corresponding_file(info_path: str) -> str {
     let name = basename(info_path)
     let trimmed = if name.ends_with(".trashinfo") {
-        name[0..name.len() - 10u64].clone()
+        name[0u64..name.len() - 10u64].clone()
     } else {
         name.clone()
     }
     let info_parent = parent_of(info_path)
     let trash_root = parent_of(info_parent)
-    let p = trash_root.clone()
-    p.push("/files/")
-    p.push(trimmed)
-    p
+    let p = app.platform.join(app.platform.host(), trash_root, "files")
+    app.platform.join(app.platform.host(), p, trimmed)
 }
 
 fn is_digits(s: str) -> bool {
@@ -465,21 +922,25 @@ fn is_digits(s: str) -> bool {
     while i < s.len() {
         let b = s.byte(i)
         if b < 48u8 || b > 57u8 { return false }
-        i += 1
+        i += 1u64
     }
     true
 }
 
-fn exit_ok(status: std.sys.Exit) -> bool {
-    match status {
-        .Code { code } => code == 0u8,
-        _ => false,
-    }
-}
-
 pub fn is_root() -> bool needs { std.sys.Process } {
+    if std.os.windows() { return windows_is_admin() }
     if current_uid() is .Some(u) { return u == "0" }
     false
+}
+
+fn windows_is_admin() -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("powershell")
+    std.sys.arg(mut cmd, "-NoProfile")
+    std.sys.arg(mut cmd, "-Command")
+    std.sys.arg(mut cmd, "(New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)")
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return false }
+    if !exit_ok(out.status) { return false }
+    std.text.lower(out.stdout.trim().clone()) == "true"
 }
 
 fn current_uid() -> Option<str> needs { std.sys.Process } {
@@ -492,8 +953,13 @@ fn current_uid() -> Option<str> needs { std.sys.Process } {
 
 fn file_uid(path: str) -> Option<str> needs { std.sys.Process } {
     let cmd = std.sys.command("stat")
-    std.sys.arg(mut cmd, "-c")
-    std.sys.arg(mut cmd, "%u")
+    if std.os.macos() {
+        std.sys.arg(mut cmd, "-f")
+        std.sys.arg(mut cmd, "%u")
+    } else {
+        std.sys.arg(mut cmd, "-c")
+        std.sys.arg(mut cmd, "%u")
+    }
     std.sys.arg(mut cmd, "--")
     std.sys.arg(mut cmd, path)
     let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return .None }
@@ -501,16 +967,40 @@ fn file_uid(path: str) -> Option<str> needs { std.sys.Process } {
     .Some(out.stdout.trim().clone())
 }
 
-/// Own files in /tmp and /var/tmp older than 7 days.
+/// Own files in temp roots older than 7 days.
 fn tmp_candidate_ok(path: str, now_ns: i64) -> bool needs { std.sys.Fs, std.sys.Process } {
-    let st = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => return false }
+    let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => return false }
     if st.kind == .Symlink { return false }
     let age_ns = now_ns - st.modified.ns
     let seven_days = 7i64 * 24i64 * 3600i64 * 1000000000i64
     if age_ns < seven_days { return false }
+    if std.os.windows() { return true }
     let me = current_uid() ?? return false
     let owner = file_uid(path) ?? return false
     owner == me
+}
+
+pub fn is_protected_bundle(name: str) -> bool {
+    let low = std.text.lower(name)
+    let prefixes = [
+        "com.1password.",
+        "com.bitwarden.",
+        "com.lastpass.",
+        "com.dashlane.",
+        "com.nordvpn.",
+        "com.expressvpn.",
+        "com.mullvad.",
+        "com.wireguard.",
+        "org.signal.",
+        "ru.keepcoder.",
+        "net.whatsapp.",
+        "com.tinyspeck.",
+        "com.apple.keychain",
+    ]
+    for p in prefixes {
+        if low.starts_with(p) { return true }
+    }
+    false
 }
 
 @derive(std.Json)
@@ -551,7 +1041,7 @@ fn stat_kind_name(kind: std.sys.FileKind) -> str {
 /// Enumerates and validates deletion candidates for one category.
 /// No filesystem mutation happens here: the same scan feeds both the
 /// dry-run preview and the real deletion pass.
-pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let candidates = Vec.new<Candidate>()
     let refused = Vec.new<ItemResult>()
     let whitelisted = Vec.new<ItemResult>()
@@ -559,50 +1049,58 @@ pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -
     if cat.is_command {
         return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: skipped, refused, whitelisted }
     }
-    if running_process(cat) is .Some(proc_name) {
+    if running_process(cat.clone()) is .Some(proc_name) {
         let reason = proc_name.clone()
         reason.push(" is running")
         return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: reason, refused, whitelisted }
     }
-    let roots = expand_roots(cat.clone(), home)
+    let p = app.platform.host()
+    let roots = expand_roots(cat.clone(), home.clone())
     let now_ns = std.sys.Clock.wall().ns
     for root in roots {
-        let rv = app.safety.validate_root(root, home)
+        let rv = app.safety.validate_root(root.clone(), home.clone())
         if !rv.allowed {
             refused.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "refused", reason: rv.reason.clone() })
             continue
         }
-        if !path_exists(root) { continue }
-        let entries = try { std.sys.Fs.list(root)? } catch { std.sys.IoError { .. } => continue }
+        if !path_exists(root.clone()) { continue }
+        let entries = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => continue }
         for e in entries {
-            let path = join2(root, e.name.clone())
-            if cat.id == "tmp.user" {
-                if !tmp_candidate_ok(path, now_ns) { continue }
+            if p == .MacOs && cat.id == "cache.user" {
+                if is_protected_bundle(e.name.clone()) {
+                    let path = app.platform.join(p, root.clone(), e.name.clone())
+                    whitelisted.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "skipped", reason: "protected app bundle".clone() })
+                    continue
+                }
             }
-            if cat.id == "trash" {
+            let path = app.platform.join(p, root.clone(), e.name.clone())
+            if cat.id == "tmp.user" {
+                if !tmp_candidate_ok(path.clone(), now_ns) { continue }
+            }
+            if cat.id == "trash" && p == .Linux {
                 if root.ends_with("/files") {
-                    let info = info_for(root, e.name.clone())
+                    let info = info_for(root.clone(), e.name.clone())
                     if !path_exists(info) { continue }
                 } else {
                     if !e.name.ends_with(".trashinfo") { continue }
-                    if !path_exists(corresponding_file(path)) { continue }
+                    if !path_exists(corresponding_file(path.clone())) { continue }
                 }
             }
-            if app.safety.is_whitelisted(path, whitelist) {
-                whitelisted.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "skipped", reason: "whitelisted" })
+            if app.safety.is_whitelisted(path.clone(), whitelist.clone()) {
+                whitelisted.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "skipped", reason: "whitelisted".clone() })
                 continue
             }
-            let verdict = app.safety.validate_candidate(path, root, home)
+            let verdict = app.safety.validate_candidate(path.clone(), root.clone(), home.clone())
             if !verdict.allowed {
                 refused.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "refused", reason: verdict.reason.clone() })
                 continue
             }
-            let st = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => continue }
+            let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => continue }
             if !is_dir_or_file(st.kind) {
-                refused.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "refused", reason: "unsupported file type" })
+                refused.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "refused", reason: "unsupported file type".clone() })
                 continue
             }
-            let bytes = measure_path(path)
+            let bytes = measure_path(path.clone())
             candidates.push(Candidate {
                 category: cat.id.clone()
                 path
@@ -617,9 +1115,9 @@ pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -
 
 /// The single removal funnel. Re-validates immediately before deleting.
 pub fn remove_path(path: str, root: str, home: str) -> (bool, str) needs { std.sys.Fs } {
-    let v = app.safety.validate_candidate(path, root, home)
+    let v = app.safety.validate_candidate(path.clone(), root, home)
     if !v.allowed { return (false, v.reason.clone()) }
-    let st = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => return (false, "cannot stat path") }
+    let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot stat path") }
     if st.kind == .Symlink { return (false, "candidate is a symlink") }
     if st.kind == .Dir {
         let res = try { std.sys.Fs.remove_tree(path)? } catch { std.sys.IoError { .. } => return (false, "remove failed") }
@@ -633,20 +1131,18 @@ pub fn remove_path(path: str, root: str, home: str) -> (bool, str) needs { std.s
     (true, "")
 }
 
-/// Moves a file or directory into the freedesktop trash. Used by flows
-/// that route recoverable items to Trash rather than deleting permanently.
-pub fn move_to_trash(path: str, home: str) -> (bool, str) needs { std.sys.Fs, std.sys.Clock } {
+/// Moves a file or directory to the OS trash where feasible.
+pub fn move_to_trash(path: str, home: str) -> (bool, str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let p = app.platform.host()
+    if p == .Windows { return move_to_trash_windows(path) }
+    if p == .MacOs { return move_to_trash_macos(path, home) }
     let trash_files = join2(join2(home.clone(), ".local/share/Trash"), "files")
     let trash_info = join2(join2(home.clone(), ".local/share/Trash"), "info")
     try { std.sys.Fs.make_dir_all(trash_files.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot create trash") }
     try { std.sys.Fs.make_dir_all(trash_info.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot create trash info") }
-    let base = basename(path)
-    let dest = trash_files.clone()
-    dest.push("/")
-    dest.push(base.clone())
-    let info = trash_info.clone()
-    info.push("/")
-    info.push(base.clone())
+    let base = basename(path.clone())
+    let dest = join2(trash_files, base.clone())
+    let info = join2(trash_info, base.clone())
     info.push(".trashinfo")
     let now_ns = std.sys.Clock.wall().ns
     let body = "[Trash Info]\nPath=".clone()
@@ -657,4 +1153,37 @@ pub fn move_to_trash(path: str, home: str) -> (bool, str) needs { std.sys.Fs, st
     try { std.sys.Fs.rename(path, dest)? } catch { std.sys.IoError { .. } => return (false, "cannot move to trash") }
     try { std.sys.Fs.write(info, std.bytes.of_str(body))? } catch { std.sys.IoError { .. } => return (false, "moved but could not write trashinfo") }
     (true, "")
+}
+
+fn move_to_trash_macos(path: str, home: str) -> (bool, str) needs { std.sys.Fs, std.sys.Clock } {
+    let trash = join2(home, ".Trash")
+    try { std.sys.Fs.make_dir_all(trash.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot create trash") }
+    let base = basename(path.clone())
+    let dest = join2(trash.clone(), base.clone())
+    if path_exists(dest.clone()) {
+        let stamped = base.clone()
+        std.text.push_u64(mut stamped, std.sys.Clock.now())
+        dest = join2(trash, stamped)
+    }
+    try { std.sys.Fs.rename(path, dest)? } catch { std.sys.IoError { .. } => return (false, "cannot move to trash") }
+    (true, "")
+}
+
+fn move_to_trash_windows(path: str) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
+    let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot stat path") }
+    let escaped = path.replace("'", "''")
+    let script = "Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::".clone()
+    if st.kind == .Dir {
+        script.push("DeleteDirectory('")
+    } else {
+        script.push("DeleteFile('")
+    }
+    script.push(escaped)
+    script.push("','OnlyErrorDialogs','SendToRecycleBin')")
+    let cmd = std.sys.command("powershell")
+    std.sys.arg(mut cmd, "-NoProfile")
+    std.sys.arg(mut cmd, "-Command")
+    std.sys.arg(mut cmd, script)
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return (false, "powershell not available") }
+    if exit_ok(out.status) { (true, "") } else { (false, "cannot move to trash") }
 }

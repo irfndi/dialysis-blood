@@ -26,6 +26,7 @@ fn make_fixture(home: str) needs { std.sys.Fs } {
 }
 
 test "dry-run reports the plan without deleting anything" {
+    if !std.os.linux() { return }
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("dialysis-dry")?
         defer t.close()?
@@ -45,6 +46,7 @@ test "dry-run reports the plan without deleting anything" {
 }
 
 test "real clean removes only allow-listed entries and records history" {
+    if !std.os.linux() { return }
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("dialysis-real")?
         defer t.close()?
@@ -105,8 +107,8 @@ test "category resolver fuzz rejects unknown names" (seed: u64) {
         assert sel.cats.len() == 0u64
         n += 1u64
     }
-    let known = ["cache.user", "cache.devtools", "cache.browsers", "cache.electron", "cache.desktop", "cache.flatpak", "cache.package", "tmp.user", "trash", "gpu_shaders", "system.journal"]
-    for id in known {
+    for c in cats.clone() {
+        let id = c.id.clone()
         let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, only: [id.clone()], skip: [], categories: [] }
         let sel = app.cleaner.select_categories(opts, cats.clone())
         assert sel.error.is_empty()
@@ -116,6 +118,7 @@ test "category resolver fuzz rejects unknown names" (seed: u64) {
 }
 
 test "expanded linux categories remove only declared caches and preserve app data" {
+    if !std.os.linux() { return }
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("dialysis-expand")?
         defer t.close()?
