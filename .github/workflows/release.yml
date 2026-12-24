@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   build:
@@ -150,3 +151,30 @@ jobs:
           files: |
             dist/dialysis-*
             dist/SHA256SUMS.txt
+
+      - name: Update packaging manifests
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          bash scripts/update-packaging.sh "$TAG" dist/SHA256SUMS.txt
+          if git diff --quiet -- packaging; then
+            echo "Packaging manifests already match $TAG"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BRANCH="chore/packaging-${TAG}"
+          git checkout -B "$BRANCH"
+          git add packaging
+          git commit -m "chore(packaging): update manifests for ${TAG}"
+          git push origin "$BRANCH" --force-with-lease
+          if ! gh pr list --head "$BRANCH" --json number --jq '.[].number' | grep -q .; then
+            gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore(packaging): update manifests for ${TAG}" \
+              --body "Regenerated packaging/homebrew/dialysis.rb, packaging/scoop/dialysis.json and packaging/aur/PKGBUILD from ${TAG}'s SHA256SUMS.txt using scripts/update-packaging.sh."
+          fi

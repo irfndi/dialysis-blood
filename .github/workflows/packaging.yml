@@ -1,0 +1,174 @@
+name: Packaging
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packaging/**"
+      - "scripts/update-packaging.sh"
+      - ".github/workflows/packaging.yml"
+  pull_request:
+    paths:
+      - "packaging/**"
+      - "scripts/update-packaging.sh"
+      - ".github/workflows/packaging.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to verify against (default: version in packaging/homebrew/dialysis.rb)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  manifests:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve release tag
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            VERSION="$(sed -n 's/^  version "\(.*\)"/\1/p' packaging/homebrew/dialysis.rb | head -1)"
+            [ -n "$VERSION" ] || { echo "cannot read version from packaging/homebrew/dialysis.rb" >&2; exit 1; }
+            TAG="v$VERSION"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch release checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release download "${{ steps.version.outputs.tag }}" \
+            --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir dist --clobber
+          cat dist/SHA256SUMS.txt
+
+      - name: Manifests match release checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/update-packaging.sh --check "${{ steps.version.outputs.tag }}" dist/SHA256SUMS.txt
+          if grep -R "REPLACE_WITH" packaging/; then
+            echo "placeholder SHA-256 values remain in packaging/" >&2
+            exit 1
+          fi
+          python3 -m json.tool packaging/scoop/dialysis.json >/dev/null
+          bash -n scripts/update-packaging.sh
+          bash -n packaging/aur/PKGBUILD
+          ruby -c packaging/homebrew/dialysis.rb
+
+  homebrew:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install formula from the packaged file
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          set -euo pipefail
+          tap_dir="$(brew --repository)/Library/Taps/irfndi/homebrew-tap"
+          mkdir -p "$tap_dir/Formula"
+          cp packaging/homebrew/dialysis.rb "$tap_dir/Formula/dialysis.rb"
+          brew install --formula irfndi/tap/dialysis
+          brew list --versions dialysis
+          dialysis --version
+          for alias in mo mole bleachbit; do
+            "$alias" --version
+            test "$(command -v "$alias")" = "$(command -v dialysis)" -o -L "$(command -v "$alias")"
+          done
+          brew test dialysis
+
+  homebrew-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Homebrew on Linux
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o /tmp/brew-install.sh
+          NONINTERACTIVE=1 bash /tmp/brew-install.sh
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
+
+      - name: Install formula from the packaged file (Linux)
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          set -euo pipefail
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          tap_dir="$(brew --repository)/Library/Taps/irfndi/homebrew-tap"
+          mkdir -p "$tap_dir/Formula"
+          cp packaging/homebrew/dialysis.rb "$tap_dir/Formula/dialysis.rb"
+          brew install --formula irfndi/tap/dialysis
+          brew list --versions dialysis
+          dialysis --version
+          for alias in mo mole bleachbit; do
+            "$alias" --version
+          done
+          brew test dialysis
+
+  scoop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install manifest with Scoop on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Command scoop -ErrorAction SilentlyContinue)) {
+            Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
+            Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
+          }
+          $env:PATH = "$env:USERPROFILE\scoop\shims;$env:PATH"
+          $manifest = Get-Content -Raw packaging/scoop/dialysis.json | ConvertFrom-Json
+          Write-Host "Manifest version: $($manifest.version)"
+          Write-Host "Expected hash: $($manifest.architecture.'64bit'.hash)"
+          $manifestPath = (Resolve-Path ".\packaging\scoop\dialysis.json").Path
+          scoop install $manifestPath
+          scoop list dialysis
+          dialysis --version
+          foreach ($alias in @("mo", "mole", "bleachbit")) {
+            & $alias --version
+          }
+
+  aur:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and install PKGBUILD on Arch Linux
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/packaging/aur:/pkg:ro" archlinux:base-devel \
+            bash -euxo pipefail -c '
+              useradd -m builder
+              cp -a /pkg /home/builder/dialysis
+              chown -R builder:builder /home/builder/dialysis
+              su - builder -c "cd /home/builder/dialysis && makepkg --noconfirm --force"
+              pacman -U --noconfirm /home/builder/dialysis/dialysis-*.pkg.tar.zst
+              dialysis --version
+              for alias in mo mole bleachbit; do "$alias" --version; done
+              pacman -Ql dialysis
+            '

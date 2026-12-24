@@ -103,35 +103,99 @@ macOS. Options:
 curl -fsSL https://raw.githubusercontent.com/irfndi/dialysis-blood/main/install.sh | sh -s -- --version v0.0.1 --prefix /usr/local/bin
 ```
 
-### Homebrew (tap)
+### Homebrew (macOS arm64 & Linux x64/arm64)
+
+Once the tap is published (`irfndi/homebrew-tap`, see maintainer steps below):
 
 ```sh
 brew install irfndi/tap/dialysis
 ```
 
-Tap repository setup (manual, one-time): create `irfndi/homebrew-tap`, copy
-[`packaging/homebrew/dialysis.rb`](packaging/homebrew/dialysis.rb) to
-`Formula/dialysis.rb`, and replace the `sha256` placeholders with the values
-from the release's `SHA256SUMS.txt`.
+Install the checked-in formula from a checkout without publishing the tap by
+creating it locally:
+
+```sh
+tap_dir="$(brew --repository)/Library/Taps/irfndi/homebrew-tap"
+mkdir -p "$tap_dir/Formula"
+cp packaging/homebrew/dialysis.rb "$tap_dir/Formula/dialysis.rb"
+brew install --formula irfndi/tap/dialysis
+```
+
+Both install the `dialysis` binary plus the `mo`, `mole`, and `bleachbit`
+compatibility symlinks. Intel macOS is not supported by v0.0.1.
 
 ### Scoop (Windows)
+
+Once the bucket is published (`irfndi/scoop-bucket`, see maintainer steps below):
 
 ```powershell
 scoop bucket add irfndi https://github.com/irfndi/scoop-bucket
 scoop install dialysis
 ```
 
-Copy [`packaging/scoop/dialysis.json`](packaging/scoop/dialysis.json) into an
-`irfndi/scoop-bucket` repository and replace the hash placeholder from the
-release's `SHA256SUMS.txt`. The Windows binary ships the same CLI, TUI, and
-tier-A Windows catalog (`clean`, `analyze`, `status`, `history`, `config`),
-with admin-only system categories intentionally out of scope.
+Or install the checked-in manifest from a checkout:
+
+```powershell
+scoop install .\packaging\scoop\dialysis.json
+```
+
+The Windows binary ships the same CLI, TUI, and tier-A Windows catalog
+(`clean`, `analyze`, `status`, `history`, `config`), with admin-only system
+categories intentionally out of scope.
 
 ### AUR (Arch Linux)
 
-Copy [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) into an AUR repository
-named `dialysis`, update `pkgver`/`sha256sums` from the release checksums, and
-publish with the usual AUR workflow.
+Once the AUR package is published (maintainer step below):
+
+```sh
+yay -S dialysis      # or: paru -S dialysis
+```
+
+The PKGBUILD in [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) supports
+`x86_64` and `aarch64` and installs the same `mo`/`mole`/`bleachbit` symlinks.
+
+### Maintainer steps: updating and publishing channels
+
+All three manifests are generated from the release's `SHA256SUMS.txt`:
+
+```sh
+scripts/update-packaging.sh v0.0.1                      # fetch from GitHub Releases
+scripts/update-packaging.sh v0.0.1 path/to/SHA256SUMS.txt
+scripts/update-packaging.sh --check v0.0.1 path/to/SHA256SUMS.txt
+```
+
+The release workflow runs the script after publishing the GitHub Release and
+opens a PR with any manifest changes. The `.github/workflows/packaging.yml`
+workflow verifies every channel in CI: `brew install` on macOS, `scoop install`
+on Windows, and a full `makepkg` build + `pacman -U` install in an
+`archlinux:base-devel` container. Use its **Run workflow** dispatch with a tag
+input to re-verify a published release.
+
+Publishing is optional and driven by **Actions → Publish packaging**:
+
+1. Create the tap and bucket repositories once (public):
+   ```sh
+   gh repo create irfndi/homebrew-tap --public --description "Homebrew tap for Dialysis"
+   gh repo create irfndi/scoop-bucket --public --description "Scoop bucket for Dialysis"
+   ```
+2. Run the **Publish packaging** workflow with the release tag and
+   `homebrew,scoop` channels. Add a `PACKAGING_PUSH_TOKEN` repository secret
+   (PAT with `contents:write` on those two repos) unless the default
+   `GITHUB_TOKEN` has access to them. It copies
+   `packaging/homebrew/dialysis.rb` → `Formula/dialysis.rb` in `homebrew-tap`
+   and `packaging/scoop/dialysis.json` → `bucket/dialysis.json` in
+   `scoop-bucket`.
+3. AUR requires an AUR account and SSH key registered at
+   <https://aur.archlinux.org>. Add the private key as the
+   `AUR_SSH_PRIVATE_KEY` repository secret and dispatch **Publish packaging**
+   with `aur` in the channels. It pushes `PKGBUILD` and `.SRCINFO` to
+   `ssh://aur@aur.archlinux.org/dialysis.git`. Manual equivalent:
+   ```sh
+   git clone ssh://aur@aur.archlinux.org/dialysis.git
+   cp packaging/aur/PKGBUILD dialysis/ && cd dialysis
+   makepkg --printsrcinfo > .SRCINFO
+   git add PKGBUILD .SRCINFO && git commit -m "dialysis 0.0.1" && git push
+   ```
 
 ### winget
 

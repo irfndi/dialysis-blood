@@ -1,0 +1,121 @@
+name: Publish packaging
+
+# Optional publishing path for the external package channels.
+# Configure repository secrets first:
+#   PACKAGING_PUSH_TOKEN  PAT with contents:write on irfndi/homebrew-tap and
+#                         irfndi/scoop-bucket (falls back to GITHUB_TOKEN,
+#                         which only works when both repos live in this repo's
+#                         owner namespace and the App has access)
+#   AUR_SSH_PRIVATE_KEY   private key registered on your AUR account
+#                         (only needed for the aur channel)
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v0.0.1)"
+        required: true
+      channels:
+        description: "Comma-separated channels: homebrew,scoop,aur"
+        required: true
+        default: "homebrew,scoop"
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Download release checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release download "${{ inputs.tag }}" \
+            --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir dist --clobber
+          cat dist/SHA256SUMS.txt
+
+      - name: Regenerate manifests
+        shell: bash
+        run: bash scripts/update-packaging.sh "${{ inputs.tag }}" dist/SHA256SUMS.txt
+
+      - name: Publish Homebrew tap
+        if: contains(inputs.channels, 'homebrew')
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.PACKAGING_PUSH_TOKEN || secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          git clone "https://x-access-token:${TOKEN}@github.com/irfndi/homebrew-tap.git" tap
+          mkdir -p tap/Formula
+          cp packaging/homebrew/dialysis.rb tap/Formula/dialysis.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/dialysis.rb
+          if git diff --cached --quiet; then
+            echo "homebrew-tap already at ${TAG}"
+            exit 0
+          fi
+          git commit -m "chore: dialysis ${TAG}"
+          git push
+
+      - name: Publish Scoop bucket
+        if: contains(inputs.channels, 'scoop')
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.PACKAGING_PUSH_TOKEN || secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          git clone "https://x-access-token:${TOKEN}@github.com/irfndi/scoop-bucket.git" bucket
+          mkdir -p bucket/bucket
+          cp packaging/scoop/dialysis.json bucket/bucket/dialysis.json
+          cd bucket
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bucket/dialysis.json
+          if git diff --cached --quiet; then
+            echo "scoop-bucket already at ${TAG}"
+            exit 0
+          fi
+          git commit -m "chore: dialysis ${TAG}"
+          git push
+
+      - name: Publish AUR package
+        if: contains(inputs.channels, 'aur')
+        shell: bash
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
+            echo "publish: AUR_SSH_PRIVATE_KEY secret is not configured" >&2
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+          ssh-keyscan -t rsa,ed25519 aur.archlinux.org >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes"
+          git clone ssh://aur@aur.archlinux.org/dialysis.git aur-repo
+          cp packaging/aur/PKGBUILD aur-repo/PKGBUILD
+          cd aur-repo
+          docker run --rm -v "$PWD:/pkg:ro" archlinux:base-devel \
+            bash -c 'useradd -m builder && cp -a /pkg /home/builder/dialysis && chown -R builder:builder /home/builder/dialysis && su - builder -c "cd /home/builder/dialysis && makepkg --printsrcinfo"' > .SRCINFO
+          git config user.name "Irfandi M"
+          git config user.email "join.mantap@gmail.com"
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then
+            echo "AUR package already at ${TAG}"
+            exit 0
+          fi
+          git commit -m "dialysis ${TAG#v}"
+          git push
