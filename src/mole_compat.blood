@@ -6,7 +6,7 @@ namespace app.mole
 // (--json, --limit), --help, --version. Everything else is refused honestly
 // with exit 1 and names the TODO tracker item; nothing is silently ignored.
 
-const HELP_TEXT: str = "Mole-compatible front-end (Dialysis)\n\nUsage: mo <command> [options]\n\nSupported:\n  clean [--dry-run|-n] [--debug] [--whitelist]   Clean tier-A caches\n  uninstall --list | <APP> [--dry-run]          List apps or remove one with leftovers\n  optimize [--dry-run] [--whitelist]            Bounded cache refresh + report-only checks\n  purge [DIR ...] [--dry-run] [--paths]         Guarded project build-artifact cleanup\n  installer [--dry-run]                         Find/remove installer files (.dmg/.pkg/.exe/.msi/.deb/.rpm)\n  slim [--dry-run]                              Report-only universal binary check\n  analyze|analyse [PATH] [--json]               Read-only disk usage breakdown\n  status [--json]                               Read-only snapshot\n  history [--json] [--limit N]                  Show the operations log\n  completion bash|zsh|fish                      Print shell completion\n  --help, -h                                    This help\n  --version, -V                                 Print version\n\nHonest refusals (exit 1, nothing changed):\n  touchid, update, remove\n\nEnvironment:\n  MO_DEBUG=1       Same as --debug\n  MO_NO_OPLOG=1    Do not write the operations log\n\nWhitelist: ~/.config/mole/whitelist is read (never written) and merged into\nDialysis' protected-path list. `mo clean --whitelist` lists it.\n"
+const HELP_TEXT: str = "Mole-compatible front-end (Dialysis)\n\nUsage: mo <command> [options]\n\nSupported:\n  clean [--dry-run|-n] [--debug] [--whitelist]   Clean tier-A caches\n  uninstall --list | <APP> [--dry-run]          List apps or remove one with leftovers\n  optimize [--dry-run] [--whitelist]            Bounded cache refresh + report-only checks\n  purge [DIR ...] [--dry-run] [--paths]         Guarded project build-artifact cleanup\n  installer [--dry-run]                         Find/remove installer files (.dmg/.pkg/.exe/.msi/.deb/.rpm)\n  slim [--dry-run]                              Report-only universal binary check\n  analyze|analyse [PATH] [--json]               Read-only disk usage breakdown\n  status [--json]                               Read-only snapshot\n  history [--json] [--limit N]                  Show the operations log\n  completion bash|zsh|fish                      Print shell completion\n  --help, -h                                    This help\n  --version, -V                                 Print version\n\nHonest refusals (exit 1, nothing changed):\n  touchid, update, remove\n\nEnvironment:\n  MO_DEBUG=1       Same as --debug\n  MO_NO_OPLOG=1    Do not write the operations log\n\nWhitelist: ~/.config/mole/whitelist and ~/.config/mole/whitelist_optimize are\nread (never written) and merged into Dialysis' protected-path list.\n`mo clean --whitelist` and `mo optimize --whitelist` list them.\n"
 
 const CLEAN_HELP: str = "Usage: mo clean [--dry-run|-n] [--debug] [--whitelist] [--help|-h]\n\n  --dry-run, -n   Preview the plan; remove nothing\n  --debug         Debug output (or MO_DEBUG=1)\n  --whitelist     List the mole-compatible whitelist (read-only)\n\nReads ~/.config/mole/whitelist (never writes it).\n"
 
@@ -25,6 +25,10 @@ pub fn whitelist_path(home: str) -> str {
     app.platform.join(app.platform.host(), home, ".config/mole/whitelist")
 }
 
+pub fn whitelist_optimize_path(home: str) -> str {
+    app.platform.join(app.platform.host(), home, ".config/mole/whitelist_optimize")
+}
+
 fn expand_pattern(raw: str, home: str) -> str {
     let s = raw.clone()
     if s.starts_with("~/") {
@@ -41,8 +45,7 @@ fn expand_pattern(raw: str, home: str) -> str {
 // the `# mole_whitelist_format=N` header are accepted; sentinel rows and
 // malformed entries (relative, traversal, control characters) are ignored.
 // A file that exists but cannot be read fails closed (ok = false).
-pub fn load_whitelist(home: str) -> app.safety.Whitelist needs { std.sys.Fs } {
-    let path = whitelist_path(home.clone())
+fn load_whitelist_file(path: str, home: str) -> app.safety.Whitelist needs { std.sys.Fs } {
     let exists = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => return app.safety.Whitelist { ok: false, entries: [] } }
     if !exists { return app.safety.Whitelist { ok: true, entries: [] } }
     let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return app.safety.Whitelist { ok: false, entries: [] }, std.Malformed { .. } => return app.safety.Whitelist { ok: false, entries: [] } }
@@ -62,6 +65,32 @@ pub fn load_whitelist(home: str) -> app.safety.Whitelist needs { std.sys.Fs } {
     app.safety.Whitelist { ok: true, entries }
 }
 
+pub fn load_whitelist(home: str) -> app.safety.Whitelist needs { std.sys.Fs } {
+    load_whitelist_file(whitelist_path(home.clone()), home)
+}
+
+pub fn load_whitelist_optimize(home: str) -> app.safety.Whitelist needs { std.sys.Fs } {
+    load_whitelist_file(whitelist_optimize_path(home.clone()), home)
+}
+
+fn show_whitelist_section(title: str, path: str, entries: Vec<str>) needs { std.sys.Stdio } {
+    let head = title.clone()
+    head.push(" · ".clone())
+    head.push(path.clone())
+    head.push("\n")
+    app.compat.out_text(head)
+    if entries.len() == 0u64 {
+        app.compat.out_text("  (no protected patterns)\n")
+    } else {
+        for e in entries {
+            let line = "  - ".clone()
+            line.push(e.clone())
+            line.push("\n")
+            app.compat.out_text(line)
+        }
+    }
+}
+
 pub fn show_whitelist(home: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let wl = load_whitelist(home.clone())
     if !wl.ok {
@@ -71,36 +100,19 @@ pub fn show_whitelist(home: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
         eprint(m)
         return 1u8
     }
+    let opt = load_whitelist_optimize(home.clone())
+    if !opt.ok {
+        let m = "mo: cannot read ".clone()
+        m.push(whitelist_optimize_path(home.clone()))
+        m.push("; refusing to guess what is protected\n")
+        eprint(m)
+        return 1u8
+    }
     let own = app.safety.load_whitelist(home.clone())
-    let head = "Mole whitelist (read-only) · ".clone()
-    head.push(whitelist_path(home.clone()))
-    head.push("\n")
-    app.compat.out_text(head)
-    if wl.entries.len() == 0u64 {
-        app.compat.out_text("  (no protected patterns)\n")
-    } else {
-        for e in wl.entries {
-            let line = "  - ".clone()
-            line.push(e.clone())
-            line.push("\n")
-            app.compat.out_text(line)
-        }
-    }
-    let ownhead = "Dialysis whitelist · ".clone()
-    ownhead.push(app.safety.whitelist_path(home.clone()))
-    ownhead.push("\n")
-    app.compat.out_text(ownhead)
-    if own.entries.len() == 0u64 {
-        app.compat.out_text("  (no protected patterns)\n")
-    } else {
-        for e in own.entries {
-            let line = "  - ".clone()
-            line.push(e.clone())
-            line.push("\n")
-            app.compat.out_text(line)
-        }
-    }
-    app.compat.out_text("Both files are plain text (one pattern per line, '#' comments). Edit them directly; Dialysis never writes the mole file.\n")
+    show_whitelist_section("Mole whitelist (read-only)".clone(), whitelist_path(home.clone()), wl.entries.clone())
+    show_whitelist_section("Mole optimize whitelist (read-only)".clone(), whitelist_optimize_path(home.clone()), opt.entries.clone())
+    show_whitelist_section("Dialysis whitelist".clone(), app.safety.whitelist_path(home.clone()), own.entries.clone())
+    app.compat.out_text("These files are plain text (one pattern per line, '#' comments). Edit them directly; Dialysis never writes the mole files.\n")
     0u8
 }
 

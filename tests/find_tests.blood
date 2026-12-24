@@ -20,6 +20,12 @@ test "find parser accepts czkawka-compatible flags" {
         assert big.ok
         assert big.opts.minimal_size == 10u64 * 1024u64 * 1024u64
         assert big.opts.number_of_files == 10u64
+        assert !big.opts.smallest
+
+        let big_small = app.find.parse_args(["big".clone(), "-d".clone(), "/tmp/find-a".clone(), "-J".clone()])
+        assert big_small.ok && big_small.opts.smallest
+        let big_small_long = app.find.parse_args(["big".clone(), "-d".clone(), "/tmp/find-a".clone(), "--smallest".clone()])
+        assert big_small_long.ok && big_small_long.opts.smallest
 
         let recent = app.find.parse_args(["recent".clone(), "--directories=/tmp/find-a".clone(), "--days".clone(), "3".clone(), "--depth".clone(), "1".clone()])
         assert recent.ok
@@ -155,6 +161,12 @@ test "find tools scan a fixture tree read-only" {
         let big = app.find.parse_args(["big".clone(), "-d".clone(), root.clone(), "-m".clone(), "5".clone(), "-n".clone(), "1".clone(), "--json".clone()])
         let bg = app.find.run_report(big.opts)
         assert bg.total_files == 1u64 && bg.items[0].path == f_big
+
+        let big_asc = app.find.parse_args(["big".clone(), "-d".clone(), root.clone(), "-m".clone(), "3".clone(), "-n".clone(), "2".clone(), "-J".clone(), "--json".clone()])
+        let bga = app.find.run_report(big_asc.opts)
+        assert bga.total_files == 2u64
+        assert bga.items[0].size <= bga.items[1].size
+        assert bga.items[0].size == 3u64
 
         let no_rec = app.find.parse_args(["dup".clone(), "-d".clone(), root.clone(), "-R".clone(), "--json".clone()])
         let nr = app.find.run_report(no_rec.opts)
