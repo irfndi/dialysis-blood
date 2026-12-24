@@ -308,3 +308,86 @@ test "find policy fuzz never accepts delete actions" (seed: u64) {
         }
     }
 }
+
+fn test_bytes(s: str) -> Vec<u8> {
+    let v = Vec.new<u8>()
+    let i: u64 = 0
+    while i < s.len() {
+        v.push(s.byte(i))
+        i += 1u64
+    }
+    v
+}
+
+test "find media, extension and metadata helpers" {
+    let png = test_bytes("PNG".clone())
+    let mut_png = Vec.new<u8>()
+    mut_png.push(137u8)
+    for b in png { mut_png.push(b) }
+    assert app.find.content_kind(mut_png) == "png"
+    let jpg = Vec.new<u8>()
+    jpg.push(255u8)
+    jpg.push(216u8)
+    jpg.push(255u8)
+    jpg.push(224u8)
+    assert app.find.content_kind(jpg.clone()) == "jpg"
+    let text_bytes = test_bytes("hello world, not an image".clone())
+    let reason = app.find.bad_extension_reason("png".clone(), jpg.clone())
+    assert reason.contains("disagrees")
+    assert app.find.bad_extension_reason("txt".clone(), test_bytes("plain".clone())).is_empty()
+    let png_bytes = Vec.new<u8>()
+    png_bytes.push(137u8)
+    png_bytes.push(80u8)
+    png_bytes.push(78u8)
+    png_bytes.push(71u8)
+    assert app.find.ext_matches_content("png".clone(), "png".clone())
+    assert !app.find.ext_matches_content("jpg".clone(), "png".clone())
+    assert app.find.hamming_distance(0u64, 1u64) == 1u64
+    assert app.find.hamming_distance(7u64, 7u64) == 0u64
+
+    let id3 = Vec.new<u8>()
+    for b in test_bytes("ID3".clone()) { id3.push(b) }
+    id3.push(0u8)
+    id3.push(0u8)
+    id3.push(0u8)
+    id3.push(0u8)
+    id3.push(0u8)
+    id3.push(0u8)
+    id3.push(30u8)
+    for b in test_bytes("TIT2".clone()) { id3.push(b) }
+    id3.push(0u8)
+    id3.push(0u8)
+    id3.push(0u8)
+    id3.push(5u8)
+    id3.push(0u8)
+    id3.push(0u8)
+    for b in test_bytes("xSong".clone()) { id3.push(b) }
+    for b in test_bytes("TPE1".clone()) { id3.push(b) }
+    id3.push(0u8)
+    id3.push(0u8)
+    id3.push(0u8)
+    id3.push(5u8)
+    id3.push(0u8)
+    id3.push(0u8)
+    for b in test_bytes("xBand".clone()) { id3.push(b) }
+    let pair = app.find.id3_title_artist(id3)
+    assert pair.0 == "song"
+    assert pair.1 == "band"
+
+    let exif = Vec.new<u8>()
+    for b in test_bytes("junkExif".clone()) { exif.push(b) }
+    exif.push(0u8)
+    exif.push(0u8)
+    assert app.find.exif_present(exif)
+    assert !app.find.exif_present(test_bytes("no metadata here".clone()))
+
+    for t in ["similar-images", "similar-videos", "same-music", "bad-extensions", "video-optimizer", "exif-remover"] {
+        assert app.find.is_tool(t.clone())
+    }
+    provide { std.sys.Host } {
+        for t in ["similar-images", "similar-videos", "same-music", "bad-extensions", "video-optimizer", "exif-remover"] {
+            let r = app.find.parse_args([t.clone(), "-d".clone(), "/tmp".clone(), "--json".clone()])
+            assert r.ok && r.opts.tool == t
+        }
+    }
+}

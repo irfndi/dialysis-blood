@@ -232,7 +232,7 @@ pub fn run_clean_cmd(c: CleanCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std
     outcome.exit_code
 }
 
-pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc } {
+pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Clock, std.sys.Process } {
     let home = app.safety.user_home()
     let path = home.clone()
     for p in c.paths { path = p.clone() }

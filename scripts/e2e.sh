@@ -897,4 +897,90 @@ code=$?
 set -e
 [ "$code" = "2" ] || fail "find unknown tool exit $code (want 2)"
 [ -f "$FIND_DIR/dup-a.txt" ] && [ -f "$FIND_DIR/sub/work.tmp" ] && [ -L "$FIND_DIR/broken-link" ] || fail "find deleted or mutated fixture files"
+
+# 13. Wave 3: media finders, reverse-path orphans, status dashboard and dua mark-delete
+MEDIA_DIR="$TMP/media"
+python3 - "$MEDIA_DIR" <<'PYM'
+import os, sys
+base = sys.argv[1]
+def w(rel, data):
+    p = os.path.join(base, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "wb") as f:
+        f.write(data)
+png = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 4
+w("img/a.png", png)
+w("img/b.png", png)
+w("img/other.png", b"\x89PNG\r\n\x1a\n" + bytes(reversed(range(256))) * 4)
+mp4 = b"\x00\x00\x00\x18ftypisom" + b"\x00\x00\x00\x20mvhd" + bytes(range(64)) * 20
+w("vid/a.mp4", mp4)
+w("vid/b.mp4", mp4)
+mp3 = b"ID3\x04\x00\x00\x00\x00\x00\x24" + b"TIT2" + (5).to_bytes(4, "big") + b"\x00\x00\x00Song" + b"TPE1" + (5).to_bytes(4, "big") + b"\x00\x00\x00Band"
+w("music/one.mp3", mp3)
+w("music/two.mp3", mp3)
+w("fake.png", b"this is plain text")
+w("photo.jpg", b"\xff\xd8\xff\xe0" + b"Exif\x00\x00" + b"x" * 32)
+PYM
+"$BIN" find similar-images -d "$MEDIA_DIR" --json > "$TMP/media-img.json"
+"$BIN" find similar-videos -d "$MEDIA_DIR" --json > "$TMP/media-vid.json"
+"$BIN" find same-music -d "$MEDIA_DIR" --json > "$TMP/media-music.json"
+"$BIN" find bad-extensions -d "$MEDIA_DIR" --json > "$TMP/media-bad.json"
+"$BIN" find exif-remover -d "$MEDIA_DIR" --json > "$TMP/media-exif.json"
+"$BIN" find video-optimizer -d "$MEDIA_DIR" -m 1K --json > "$TMP/media-vidopt.json"
+python3 - "$TMP" <<'PY'
+import json, os, sys
+tmp = sys.argv[1]
+def load(name): return json.load(open(os.path.join(tmp, name)))
+si = load("media-img.json")
+assert any(len(g["files"]) >= 2 and any(f["path"].endswith("/a.png") for f in g["files"]) for g in si["groups"]), si
+sv = load("media-vid.json")
+assert any(len(g["files"]) >= 2 for g in sv["groups"]), sv
+sm = load("media-music.json")
+assert any("song" in g["key"] and len(g["files"]) == 2 for g in sm["groups"]), sm
+be = load("media-bad.json")
+assert any(i["path"].endswith("/fake.png") for i in be["items"]), be
+ex = load("media-exif.json")
+assert any(i["path"].endswith("/photo.jpg") for i in ex["items"]), ex
+vo = load("media-vidopt.json")
+assert any(i["path"].endswith(".mp4") for i in vo["items"]), vo
+assert os.path.exists(os.path.join(tmp, "media", "fake.png")), "find mutated media"
+PY
+
+HD="$TMP/home-wave3"
+export DIALYSIS_TEST_ROOT="$HD"
+export DIALYSIS_STATE_DIR="$TMP/state-wave3"
+mkdir -p "$HD/.config/autostart" "$HD/.config/systemd/user" "$HD/Applications/Example.app/Contents" \
+         "$HD/Library/Application Support/com.example.app" "$HD/Library/Caches/orphanapp" \
+         "$HD/Library/Preferences" "$HD/tree"
+printf '[Desktop Entry]\nName=Demo\n' > "$HD/.config/autostart/demo.desktop"
+printf '[Service]\n' > "$HD/.config/systemd/user/demo.service"
+printf '<plist><dict><key>CFBundleIdentifier</key><string>com.example.app</string><key>CFBundleExecutable</key><string>example</string></dict></plist>' > "$HD/Applications/Example.app/Contents/Info.plist"
+printf 'keep' > "$HD/Library/Application Support/com.example.app/keep.bin"
+printf 'orphan' > "$HD/Library/Caches/orphanapp/blob"
+printf 'plist' > "$HD/Library/Preferences/com.orphan.app.plist"
+printf 'victim' > "$HD/tree/victim.bin"
+
+"$BIN" status --json > "$TMP/status-w3.json"
+"$BIN" uninstall --orphans --json > "$TMP/orphans-dry.json"
+[ -f "$HD/Library/Caches/orphanapp/blob" ] || fail "orphan dry-run removed data"
+"$BIN" uninstall --orphans --yes --json > "$TMP/orphans-real.json"
+printf 'm 1\nd\nq\n' | "$BIN" analyze "$HD/tree" --interactive > "$TMP/mark-delete.txt"
+python3 - "$TMP" "$HD" <<'PY'
+import json, os, sys
+tmp, home = sys.argv[1], sys.argv[2]
+st = json.load(open(os.path.join(tmp, "status-w3.json")))
+assert any(e["name"] == "demo.desktop" for e in st["startup_apps"]), st["startup_apps"]
+assert any(e["name"] == "demo.service" for e in st["services"]), st["services"]
+assert isinstance(st["processes"], list) and "process_count" in st
+od = json.load(open(os.path.join(tmp, "orphans-dry.json")))
+planned = [i["path"] for i in od["items"] if i["status"] == "planned"]
+assert any(p.endswith("orphanapp") for p in planned), planned
+assert any(p.endswith("com.orphan.app.plist") for p in planned), planned
+assert not any("com.example.app" in p for p in planned), planned
+orun = json.load(open(os.path.join(tmp, "orphans-real.json")))
+assert any(i["status"] == "removed" and i["path"].endswith("orphanapp") for i in orun["items"]), orun
+assert not os.path.exists(os.path.join(home, "Library/Caches/orphanapp")), "orphan not removed"
+assert os.path.exists(os.path.join(home, "Library/Application Support/com.example.app/keep.bin")), "known app data removed"
+assert not os.path.exists(os.path.join(home, "tree/victim.bin")), "interactive mark-delete did not remove"
+PY
 echo "e2e: PASS"

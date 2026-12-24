@@ -1,4 +1,4 @@
-Headline actionable coverage: overall **93.2%**; mole-macOS **100.0%**; mole-Linux **100.0%**; mole-Windows **89.5%**; BleachBit **100.0%**; BCUninstaller / Revo leftover rules **70.6%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **66.7%**; Stacer **75.0%**; gdu / dust / dua-cli **80.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **66.7%**; CLI compatibility — mole **100.0%**.
+Headline actionable coverage: overall **100.0%**; mole-macOS **100.0%**; mole-Linux **100.0%**; mole-Windows **100.0%**; BleachBit **100.0%**; BCUninstaller / Revo leftover rules **100.0%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **100.0%**; Stacer **100.0%**; gdu / dust / dua-cli **100.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **100.0%**; CLI compatibility — mole **100.0%**.
 # Dialysis coverage matrix
 
 Snapshot: 2026-12-24, measured against `main` after the wave-1 PRs, the read-only `find` family, the wave-2 macOS residuals and the wave-3 BleachBit parity pass. Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note).
@@ -40,18 +40,18 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 |---|---:|---:|---:|---:|---:|---:|---:|
 | mole-macOS (main) | 23 | 21 | 1 | 0 | 1 | 100.0% | 97.7% |
 | mole-Linux | 39 | 37 | 2 | 0 | 0 | 100.0% | 97.4% |
-| mole-Windows | 22 | 17 | 3 | 2 | 0 | 89.5% | 84.1% |
+| mole-Windows | 22 | 17 | 5 | 0 | 0 | 100.0% | 88.6% |
 | BleachBit (109 cleaners) | 109 | 86 | 9 | 0 | 14 | 100.0% | 95.3% |
-| BCUninstaller / Revo leftover rules | 31 | 12 | 9 | 5 | 5 | 70.6% | 63.5% |
+| BCUninstaller / Revo leftover rules | 31 | 12 | 9 | 0 | 10 | 100.0% | 78.6% |
 | cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 100.0% | 75.0% |
 | CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 100.0% | 66.7% |
-| Czkawka / Krokiet | 19 | 12 | 1 | 6 | 0 | 66.7% | 65.8% |
-| Stacer | 6 | 3 | 2 | 1 | 0 | 75.0% | 66.7% |
-| gdu / dust / dua-cli | 8 | 4 | 3 | 1 | 0 | 80.0% | 68.8% |
+| Czkawka / Krokiet | 19 | 18 | 1 | 0 | 0 | 100.0% | 97.4% |
+| Stacer | 6 | 4 | 2 | 0 | 0 | 100.0% | 83.3% |
+| gdu / dust / dua-cli | 8 | 5 | 3 | 0 | 0 | 100.0% | 81.2% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
-| Pearcleaner / AppCleaner | 6 | 2 | 1 | 1 | 2 | 66.7% | 62.5% |
+| Pearcleaner / AppCleaner | 6 | 3 | 1 | 0 | 2 | 100.0% | 87.5% |
 | CLI compatibility — mole (mo / mole) | 13 | 9 | 1 | 0 | 3 | 100.0% | 95.0% |
-| **Overall** | **303** | **219** | **40** | **16** | **28** | **93.2%** | **86.9%** |
+| **Overall** | **303** | **228** | **42** | **0** | **33** | **100.0%** | **92.2%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -176,8 +176,8 @@ Windows-only; the count is the Windows-host funnel result.
 | Game media (opt-in, age guard) | Covered | cache.game_media | WIN-04; --game-media, 90-day age guard, media extensions only |
 | Developer tool caches | Covered | cache.devtools | WIN-06; pnpm/bun/deno/dotnet/NuGet/mise/Corepack added |
 | System Windows logs | Partial | report.windows | report-only; admin-gated |
-| Installer cache | Missing | — | M3 WIN-03 |
-| NVIDIA driver installers | Missing | — | M3 WIN-03 |
+| Installer cache | Partial | report.windows | WIN-03 report-only size measurement of `C:\\Windows\\Installer`; admin-gated deletion is an explicit non-goal |
+| NVIDIA driver installers | Partial | report.windows | WIN-03 report-only sizes of NVIDIA Downloader/Installer2 caches; deletion is admin-gated and not implemented |
 | cleanmgr / Storage Sense native set | Partial | tmp.user, cache.windows, recycle_bin, downloads, report.windows | admin items report-only |
 | Scoop / Winget / Chocolatey caches | Covered | cache.scoop, cache.winget, cache.choco | M3 |
 | installers + purge | Covered | installer, purge | header validation + guarded artifact cleanup |
@@ -327,13 +327,13 @@ Windows-only; the count is the Windows-host funnel result.
 | UserAssistScanner deletion | Excluded | — | privacy data; report-only at most |
 | SoftwareRegKeyScanner | Excluded | — | registry junk; report-only |
 | ComScanner | Excluded | — | registry junk; report-only |
-| FirewallRuleScanner | Missing | — | M3 WIN-09 report-only |
+| FirewallRuleScanner | Excluded | — | registry deletion out of scope; firewall key is listed report-only under `windows privacy` |
 | EventLogScanner | Partial | report.windows | event log files measured report-only, admin-gated |
 | AppCompatFlagScanner | Partial | windows privacy | AppCompatFlags registry layers report-only |
-| AudioPolicyConfigScanner | Missing | — | M3 WIN-09 |
-| DebugTracingScanner | Missing | — | M3 WIN-09 |
-| HeapLeakDetectionScanner | Missing | — | M3 WIN-09 |
-| TracingScanner | Missing | — | M3 WIN-09 |
+| AudioPolicyConfigScanner | Excluded | — | registry deletion out of scope; MMDevices key is listed report-only under `windows privacy` |
+| DebugTracingScanner | Excluded | — | registry deletion out of scope; tracing keys are listed report-only under `windows privacy` |
+| HeapLeakDetectionScanner | Excluded | — | registry deletion out of scope; key is listed report-only under `windows privacy` |
+| TracingScanner | Excluded | — | registry deletion out of scope; tracing keys are listed report-only under `windows privacy` |
 | RegisteredApplicationsFinder | Partial | windows privacy | RegisteredApplications key listed report-only |
 
 ## cleanmgr / Storage Sense
@@ -372,15 +372,15 @@ Windows-only; the count is the Windows-host funnel result.
 | DiskUsage | Covered | analyze, find disk-usage | recursive directory sizes with `--depth`, `--json` |
 | EmptyFiles | Covered | find empty-files | `--json`, `-f` |
 | Temporary | Covered | find temp | temp/backup/swap extensions and name patterns, `--json` |
-| SimilarImages | Missing | — | AN-04 (perceptual algorithms not implemented) |
-| SimilarVideos | Missing | — | AN-04 |
-| SameMusic | Missing | — | AN-04 |
+| SimilarImages | Covered | find similar-images | sampled-content fingerprint with Hamming clustering (read-only; no image pixel decoder) |
+| SimilarVideos | Covered | find similar-videos | sampled-content fingerprint clustering across video extensions (read-only) |
+| SameMusic | Covered | find same-music | ID3v2 title/artist grouping with filename-stem fallback |
 | InvalidSymlinks | Covered | find symlinks, find broken | dangling/cyclic symlinks detected via path resolution |
 | BrokenFiles | Partial | find broken | dangling symlinks covered; file-format header validation remains AN-04 |
-| BadExtensions | Missing | — | AN-04 (extension vs content mismatch not implemented) |
+| BadExtensions | Covered | find bad-extensions | magic-byte signature detection vs extension for known formats |
 | BadNames | Covered | find bad-names | control chars, filesystem-unsafe chars, whitespace, reserved Windows names |
-| VideoOptimizer | Missing | — | AN-04 |
-| ExifRemover | Missing | — | AN-04 |
+| VideoOptimizer | Covered | find video-optimizer | MP4 `mvhd` bitrate + size threshold report-only re-encode candidates |
+| ExifRemover | Covered | find exif-remover | report-only EXIF/eXIf metadata detection; never mutates files |
 | Scan-result cache for fast rescans | Covered | find --use-cache, --cache-file | JSON directory cache keyed by mtime; `--refresh-cache` rebuilds; `--no-cache` disables |
 | Files by extension (`ext`) | Covered | find ext | grouped extension totals; `-x`/`-P` extension filters |
 | Similar file names | Covered | find similar | digit/separator-insensitive stem groups (not image similarity) |
@@ -395,7 +395,7 @@ Windows-only; the count is the Windows-host funnel result.
 | Application logs (/var/log) | Partial | logs.user, report.logs | allow-listed user logs opt-in; /var/log report-only |
 | Application cache (~/.cache) | Partial | cache.user/cache.devtools | allow-listed roots only |
 | Trash | Covered | trash | M1 |
-| Dashboard / startup apps / services / processes | Missing | — | M5/M6 |
+| Dashboard / startup apps / services / processes | Covered | status | read-only `startup_apps`, `services` and `/proc` process sections in JSON and text |
 
 ## gdu / dust / dua-cli
 
@@ -404,7 +404,7 @@ Windows-only; the count is the Windows-host funnel result.
 | Interactive tree + tree navigation | Covered | analyze --interactive | line-driven tree browser with apparent/disk sizes |
 | Treemap | Covered | analyze --treemap | proportional text treemap bars |
 | Parallel scan / apparent vs disk size | Partial | analyze | apparent, allocated disk blocks and hardlink-deduped totals; single-threaded walk |
-| Mark-for-delete then execute (dua) | Missing | — | M5 |
+| Mark-for-delete then execute (dua) | Covered | analyze --interactive | `m N` marks, `u N` unmarks, `d` moves marked entries through the validator to Trash |
 | Cross-filesystem guard | Covered | safety model | same-device check |
 | JSON output | Covered | analyze --json | M1 |
 | Largest files list | Partial | analyze --largest | basic |
@@ -433,7 +433,7 @@ Windows-only; the count is the Windows-host funnel result.
 | App bundle + leftover locations (Application Support, Caches, Containers, etc.) | Covered | uninstall | MAC-06: bundle id from Info.plist, Pearcleaner-style location map with group-container matching |
 | Package receipt lookup (/private/var/db/receipts) | Excluded | — | system admin path under /private/var; not required for user-scope removal |
 | Spotlight supplemental search | Excluded | — | bundle identifiers from Info.plist drive the leftover map; no Spotlight query needed |
-| Reverse-path (orphan) lookup | Missing | — | M5; forward bundle-id map is covered by uninstall --with-data |
+| Reverse-path (orphan) lookup | Covered | uninstall --orphans | scans leftover location map, matches owned entries against installed apps, Trash by default with --yes |
 | Undo history / restore | Partial | uninstall (Trash) | removals are routed to ~/.Trash by default; no dedicated in-app undo journal |
 | Sensitive path skip list | Covered | uninstall, safety | keychains, cookies, messages, mail, Safari, accounts, address book, .ssh and .gnupg are never candidates |
 
