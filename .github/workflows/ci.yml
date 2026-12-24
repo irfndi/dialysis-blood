@@ -21,6 +21,10 @@ jobs:
           sh /tmp/blood-install.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
+      - name: Fetch Blood dependencies
+        shell: bash
+        run: blood pkg fetch
+
       - name: Install Lean 4
         run: |
           if ! command -v lean >/dev/null 2>&1; then

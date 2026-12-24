@@ -21,6 +21,10 @@ jobs:
           sh /tmp/blood-install.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
+      - name: Fetch Blood dependencies
+        shell: bash
+        run: blood pkg fetch
+
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
