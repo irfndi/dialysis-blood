@@ -37,6 +37,8 @@ fn deep_cache_root(rel: str) -> RootSpec { spec(8u8, "".clone(), rel) }
 fn app_support_cache_root(rel: str) -> RootSpec { spec(14u8, "".clone(), rel) }
 fn container_cache_root(rel: str) -> RootSpec { spec(15u8, "".clone(), rel) }
 fn group_container_cache_root(rel: str) -> RootSpec { spec(16u8, "".clone(), rel) }
+fn home_glob_root(rel: str) -> RootSpec { spec(17u8, "".clone(), rel) }
+fn env_glob_root(env: str, rel: str) -> RootSpec { spec(18u8, env, rel) }
 
 /// Selects the OS catalog using Blood's compile-time target detection.
 pub fn categories() -> Vec<Category> {
@@ -45,11 +47,219 @@ pub fn categories() -> Vec<Category> {
 
 /// Selects a catalog for an explicit platform (used by tests and overrides).
 pub fn categories_for(p: app.platform.Platform) -> Vec<Category> {
-    match p {
+    let plat = p.clone()
+    let cats = match p {
         .Windows => windows_categories(),
         .MacOs => macos_categories(),
         .Linux => linux_categories(),
     }
+    with_cleaner_specs(cats, plat)
+}
+
+/// One BleachBit cleaner id mapped onto a Dialysis category with the roots
+/// that belong to it. `platform` is a bitmask: 1 Linux, 2 Windows, 4 macOS.
+/// The same table feeds catalog roots and the BleachBit alias front-end.
+pub struct CleanerSpec {
+    pub cleaner: str,
+    pub category: str,
+    pub description: str,
+    pub markers: Vec<str>,
+    pub platform: u8,
+    pub roots: Vec<RootSpec>,
+}
+
+fn cs(cleaner: str, category: str, description: str, markers: Vec<str>, platform: u8, roots: Vec<RootSpec>) -> CleanerSpec {
+    CleanerSpec { cleaner: cleaner.clone(), category: category.clone(), description: description.clone(), markers: markers.clone(), platform, roots: roots.clone() }
+}
+
+fn plat_bit(p: app.platform.Platform) -> u8 {
+    match p {
+        .Linux => 1u8,
+        .Windows => 2u8,
+        .MacOs => 4u8,
+    }
+}
+
+fn root_same(a: RootSpec, b: RootSpec) -> bool {
+    a.base == b.base && a.env == b.env && a.rel == b.rel
+}
+
+fn push_unique_root(mut out: Vec<RootSpec>, r: RootSpec) {
+    for e in out.clone() {
+        if root_same(e.clone(), r.clone()) { return }
+    }
+    out.push(r.clone())
+}
+
+fn with_cleaner_specs(cats: Vec<Category>, p: app.platform.Platform) -> Vec<Category> {
+    let out = Vec.new<Category>()
+    let bit = plat_bit(p.clone())
+    for c in cats {
+        let roots = Vec.new<RootSpec>()
+        for r in c.roots.clone() { push_unique_root(mut roots, r.clone()) }
+        for s in cleaner_specs() {
+            if s.category != c.id { continue }
+            if (s.platform & bit) == 0u8 { continue }
+            for r in s.roots.clone() { push_unique_root(mut roots, r.clone()) }
+        }
+        out.push(Category {
+            id: c.id.clone()
+            title: c.title.clone()
+            tier: c.tier
+            default_on: c.default_on
+            privilege: c.privilege.clone()
+            description: c.description.clone()
+            roots
+            procs: c.procs.clone()
+            is_command: c.is_command
+            command: c.command.clone()
+        })
+    }
+    out
+}
+
+/// BleachBit cleaners that were previously missing from the catalog, mapped
+/// onto our opt-in cache/log/report categories. Privacy-only cleaners stay
+/// excluded in the coverage matrix and have no entry here.
+pub fn cleaner_specs() -> Vec<CleanerSpec> {
+    let out = Vec.new<CleanerSpec>()
+
+    out.push(cs("adobe_reader".clone(), "cache.apps".clone(), "Adobe Reader caches (opt-in); recent-files MRU excluded".clone(), [".adobe/acrobat".clone()], 1u8, [home_glob_root(".adobe/Acrobat/*/Cache")]))
+    out.push(cs("adobe_reader".clone(), "cache.apps".clone(), "Adobe Reader caches (opt-in); recent-files MRU excluded".clone(), ["adobe/acrobat".clone()], 2u8, [env_glob_root("LOCALAPPDATA".clone(), "Adobe/Acrobat/*/Cache".clone())]))
+    let adobe_mac = Vec.new<RootSpec>()
+    adobe_mac.push(home_root("Library/Application Support/Adobe/Acrobat/DC/JSCache"))
+    adobe_mac.push(home_root("Library/Application Support/Adobe/Acrobat/DC/Security/CRLCache"))
+    adobe_mac.push(home_root("Library/Application Support/Adobe/Acrobat/DC/ThumbCache"))
+    adobe_mac.push(home_root("Library/Application Support/Adobe/Acrobat/DC/BHCache"))
+    adobe_mac.push(home_root("Library/Application Support/Adobe/Acrobat/DC/ConnectorIcons"))
+    adobe_mac.push(home_glob_root("Library/Application Support/Adobe/Acrobat/DC/IconCacheAcro*.dat"))
+    adobe_mac.push(home_glob_root("Library/Application Support/Adobe/Acrobat/DC/Adobe*Fnt*.lst"))
+    adobe_mac.push(home_glob_root("Library/Application Support/Adobe/Acrobat/DC/UserCache64.bin"))
+    adobe_mac.push(home_glob_root("Library/Application Support/Adobe/Acrobat/DC/DCAPIDiscoveryCacheAcrobat"))
+    adobe_mac.push(home_root("Library/Logs/Adobe"))
+    adobe_mac.push(home_root("Library/Containers/com.adobe.Acrobat.Pro/Data/Library/Logs"))
+    out.push(cs("adobe_reader".clone(), "cache.apps".clone(), "Adobe Reader caches (opt-in); recent-files MRU excluded".clone(), ["application support/adobe/acrobat".clone(), "library/logs/adobe".clone(), "containers/com.adobe.acrobat.pro".clone()], 4u8, adobe_mac))
+
+    out.push(cs("amsn".clone(), "cache.apps".clone(), "aMSN display-picture cache (opt-in); chat logs excluded".clone(), [".amsn".clone()], 1u8, [home_glob_root(".amsn/*/displaypic/cache")]))
+
+    let chatgpt_roots = Vec.new<RootSpec>()
+    chatgpt_roots.push(home_root("Library/Application Support/Codex/GPUPersistentCache"))
+    chatgpt_roots.push(home_root("Library/Application Support/Codex/GraphiteDawnCache"))
+    chatgpt_roots.push(home_root("Library/Application Support/Codex/Default/DawnGraphiteCache"))
+    chatgpt_roots.push(home_root("Library/Application Support/Codex/Default/DawnWebGPUCache"))
+    chatgpt_roots.push(home_root("Library/Application Support/Codex/Default/GPUCache"))
+    out.push(cs("chatgpt".clone(), "cache.apps".clone(), "ChatGPT/Codex GPU caches (opt-in)".clone(), ["application support/codex".clone()], 4u8, chatgpt_roots))
+
+    out.push(cs("emesene".clone(), "cache.apps".clone(), "emesene cache dirs (opt-in); chat logs excluded".clone(), ["emesene".clone()], 1u8, [home_glob_root(".config/emesene1.0/*/cache"), env_glob_root("XDG_CONFIG_HOME".clone(), "emesene1.0/*/cache".clone())]))
+
+    let flash_linux = Vec.new<RootSpec>()
+    flash_linux.push(home_root(".adobe/Flash_Player/AssetCache"))
+    flash_linux.push(home_root(".adobe/Flash_Player/APSPrivateData2"))
+    flash_linux.push(home_root(".adobe/Flash_Player/NativeCache"))
+    flash_linux.push(home_root(".adobe/Flash_Player/AFCache"))
+    flash_linux.push(home_root(".adobe/Flash_Player/Icon Cache"))
+    out.push(cs("flash".clone(), "cache.apps".clone(), "Flash Player caches (opt-in); site cookies/data excluded".clone(), ["flash_player".clone(), "flash player".clone()], 1u8, flash_linux))
+    let flash_win = Vec.new<RootSpec>()
+    flash_win.push(env_root("APPDATA".clone(), "Adobe/Flash Player/AssetCache".clone()))
+    flash_win.push(env_root("APPDATA".clone(), "Adobe/Flash Player/APSPrivateData2".clone()))
+    flash_win.push(env_root("APPDATA".clone(), "Adobe/Flash Player/NativeCache".clone()))
+    flash_win.push(env_root("APPDATA".clone(), "Adobe/Flash Player/AFCache".clone()))
+    flash_win.push(env_root("APPDATA".clone(), "Adobe/Flash Player/Icon Cache".clone()))
+    out.push(cs("flash".clone(), "cache.apps".clone(), "Flash Player caches (opt-in); site cookies/data excluded".clone(), ["flash_player".clone(), "flash player".clone()], 2u8, flash_win))
+
+    out.push(cs("gl-117".clone(), "logs.user".clone(), "GL-117 debug log (opt-in)".clone(), [".gl-117".clone()], 1u8, [home_glob_root(".gl-117/logfile.txt")]))
+
+    let gwen = Vec.new<RootSpec>()
+    gwen.push(home_glob_root(".kde4/share/apps/gwenview/recentfolders/*rc"))
+    gwen.push(home_glob_root(".kde4/share/apps/gwenview/recenturls/*rc"))
+    gwen.push(home_glob_root(".kde/share/apps/gwenview/recentfolders/*rc"))
+    gwen.push(home_glob_root(".kde/share/apps/gwenview/recenturls/*rc"))
+    gwen.push(home_glob_root(".local/share/gwenview/recentfolders/*rc"))
+    gwen.push(env_glob_root("XDG_DATA_HOME".clone(), "gwenview/recentfolders/*rc".clone()))
+    out.push(cs("gwenview".clone(), "report.privacy".clone(), "Gwenview recent folders/URLs (report-only)".clone(), ["gwenview".clone()], 1u8, gwen))
+
+    let miro_linux = Vec.new<RootSpec>()
+    miro_linux.push(home_root(".miro/icon-cache"))
+    miro_linux.push(home_root(".miro/mozilla/Cache"))
+    out.push(cs("miro".clone(), "cache.apps".clone(), "Miro caches and logs (opt-in)".clone(), [".miro".clone(), "participatory culture foundation/miro".clone()], 1u8, miro_linux))
+    let miro_win = Vec.new<RootSpec>()
+    miro_win.push(env_root("APPDATA".clone(), "Participatory Culture Foundation/Miro/Support/icon-cache".clone()))
+    miro_win.push(env_root("APPDATA".clone(), "Participatory Culture Foundation/Miro/Support/mozilla/Cache".clone()))
+    out.push(cs("miro".clone(), "cache.apps".clone(), "Miro caches and logs (opt-in)".clone(), [".miro".clone(), "participatory culture foundation/miro".clone()], 2u8, miro_win))
+    let miro_logs = Vec.new<RootSpec>()
+    miro_logs.push(home_glob_root(".miro/miro-log"))
+    miro_logs.push(home_glob_root(".miro/miro-log.1"))
+    miro_logs.push(home_glob_root(".miro/miro-downloader-log"))
+    out.push(cs("miro".clone(), "logs.user".clone(), "Miro caches and logs (opt-in)".clone(), [".miro".clone(), "participatory culture foundation/miro".clone()], 1u8, miro_logs))
+    let miro_wlogs = Vec.new<RootSpec>()
+    miro_wlogs.push(env_glob_root("TEMP".clone(), "Miro*.log*".clone()))
+    miro_wlogs.push(env_glob_root("TEMP".clone(), "Miro_Download_Daemon_a.txt".clone()))
+    out.push(cs("miro".clone(), "logs.user".clone(), "Miro caches and logs (opt-in)".clone(), [".miro".clone(), "participatory culture foundation/miro".clone()], 2u8, miro_wlogs))
+
+    let rp_win_logs = Vec.new<RootSpec>()
+    rp_win_logs.push(env_glob_root("APPDATA".clone(), "Real/RealPlayer/RealPlayer-log.txt".clone()))
+    rp_win_logs.push(env_root("APPDATA".clone(), "Real/RealPlayer/ErrorLogs".clone()))
+    out.push(cs("realplayer".clone(), "logs.user".clone(), "RealPlayer logs (opt-in); cookies/history report-only".clone(), ["real/realplayer".clone(), ".config/real".clone()], 2u8, rp_win_logs))
+    let rp_linux_privacy = Vec.new<RootSpec>()
+    rp_linux_privacy.push(home_glob_root(".config/real/rpcookies.txt"))
+    rp_linux_privacy.push(env_glob_root("XDG_CONFIG_HOME".clone(), "real/rpcookies.txt".clone()))
+    out.push(cs("realplayer".clone(), "report.privacy".clone(), "RealPlayer logs (opt-in); cookies/history report-only".clone(), [".config/real".clone()], 1u8, rp_linux_privacy))
+    let rp_win_privacy = Vec.new<RootSpec>()
+    rp_win_privacy.push(env_glob_root("APPDATA".clone(), "Real/RealPlayer/cookies.txt".clone()))
+    rp_win_privacy.push(env_glob_root("APPDATA".clone(), "Real/RealPlayer/realplayer.ste".clone()))
+    rp_win_privacy.push(env_glob_root("APPDATA".clone(), "Real/RealPlayer/History/*.lnk".clone()))
+    out.push(cs("realplayer".clone(), "report.privacy".clone(), "RealPlayer logs (opt-in); cookies/history report-only".clone(), ["real/realplayer".clone()], 2u8, rp_win_privacy))
+
+    out.push(cs("safari".clone(), "cache.browsers".clone(), "Safari caches (macOS); cookies/history/session excluded".clone(), ["com.apple.safari".clone(), "library/safari/metadata cache".clone()], 4u8, [home_root("Library/Safari/Metadata Cache")]))
+    out.push(cs("safari_windows".clone(), "cache.browsers".clone(), "Safari for Windows cache (opt-in); cookies/history excluded".clone(), ["apple computer/safari".clone()], 2u8, [env_glob_root("LOCALAPPDATA".clone(), "Apple Computer/Safari/Cache.db".clone())]))
+
+    out.push(cs("screenlets".clone(), "logs.user".clone(), "Screenlets logs (opt-in)".clone(), ["screenlets".clone()], 1u8, [home_glob_root(".config/Screenlets/*.log"), env_glob_root("XDG_CONFIG_HOME".clone(), "Screenlets/*.log".clone())]))
+
+    out.push(cs("silverlight".clone(), "logs.user".clone(), "Silverlight temp logs (opt-in); isolated-storage/cookies excluded".clone(), ["silverlight".clone()], 2u8, [env_glob_root("TEMP".clone(), "Silverlight*.log".clone())]))
+
+    out.push(cs("smartftp".clone(), "cache.apps".clone(), "SmartFTP cache/log (opt-in); MRU registry excluded".clone(), ["smartftp".clone()], 2u8, [env_root("LOCALAPPDATA".clone(), "SmartFTP/Client 2.0/Cache".clone()), env_root("LOCALAPPDATA".clone(), "SmartFTP/Client 2.0/Log".clone())]))
+
+    out.push(cs("teamviewer".clone(), "cache.apps".clone(), "TeamViewer HTTP storage and logs (opt-in); cookies/site data/MRU excluded".clone(), ["teamviewer".clone()], 2u8, [env_glob_root("APPDATA".clone(), "TeamViewer/TeamViewer*_Logfile.log".clone())]))
+    out.push(cs("teamviewer".clone(), "cache.apps".clone(), "TeamViewer HTTP storage and logs (opt-in); cookies/site data/MRU excluded".clone(), ["teamviewer".clone()], 4u8, [home_root("Library/HTTPStorages/com.teamviewer.TeamViewer")]))
+
+    out.push(cs("tremulous".clone(), "cache.apps".clone(), "Tremulous server cache (opt-in)".clone(), [".tremulous".clone()], 1u8, [home_glob_root(".tremulous/servercache.dat")]))
+
+    let vuze_linux = Vec.new<RootSpec>()
+    vuze_linux.push(home_root(".azureus/cache"))
+    vuze_linux.push(home_glob_root(".azureus/ipfilter.cache"))
+    out.push(cs("vuze".clone(), "cache.apps".clone(), "Vuze caches and logs (opt-in); profile backup/state excluded".clone(), [".azureus".clone(), "azureus/".clone(), "com.azureus.vuze".clone(), "application support/vuze".clone()], 1u8, vuze_linux))
+    let vuze_win = Vec.new<RootSpec>()
+    vuze_win.push(env_root("APPDATA".clone(), "Azureus/cache".clone()))
+    vuze_win.push(env_glob_root("APPDATA".clone(), "Azureus/ipfilter.cache".clone()))
+    out.push(cs("vuze".clone(), "cache.apps".clone(), "Vuze caches and logs (opt-in); profile backup/state excluded".clone(), [".azureus".clone(), "azureus/".clone(), "com.azureus.vuze".clone(), "application support/vuze".clone()], 2u8, vuze_win))
+    let vuze_mac = Vec.new<RootSpec>()
+    vuze_mac.push(home_root("Library/HTTPStorages/com.azureus.vuze"))
+    vuze_mac.push(home_root("Library/Application Support/Vuze/cache"))
+    out.push(cs("vuze".clone(), "cache.apps".clone(), "Vuze caches and logs (opt-in); profile backup/state excluded".clone(), [".azureus".clone(), "azureus/".clone(), "com.azureus.vuze".clone(), "application support/vuze".clone()], 4u8, vuze_mac))
+    let vuze_logs = Vec.new<RootSpec>()
+    vuze_logs.push(home_root(".azureus/logs"))
+    vuze_logs.push(env_root("APPDATA".clone(), "Azureus/logs".clone()))
+    vuze_logs.push(home_root("Library/Application Support/Vuze/logs"))
+    out.push(cs("vuze".clone(), "logs.user".clone(), "Vuze caches and logs (opt-in); profile backup/state excluded".clone(), [".azureus".clone(), "azureus/".clone(), "com.azureus.vuze".clone(), "application support/vuze".clone()], 7u8, vuze_logs))
+
+    let warzone = Vec.new<RootSpec>()
+    warzone.push(home_glob_root(".warzone2100*/logs"))
+    warzone.push(env_glob_root("USERPROFILE".clone(), "My Documents/Warzone 2100*/logs".clone()))
+    warzone.push(env_glob_root("USERPROFILE".clone(), "Documents/Warzone 2100*/logs".clone()))
+    out.push(cs("warzone2100".clone(), "logs.user".clone(), "Warzone 2100 logs (opt-in)".clone(), [".warzone2100".clone(), "warzone 2100".clone()], 7u8, warzone))
+
+    out.push(cs("winamp".clone(), "report.privacy".clone(), "Winamp playlist MRU (report-only)".clone(), ["winamp".clone()], 2u8, [env_glob_root("APPDATA".clone(), "Winamp/winamp.m3u".clone()), env_glob_root("APPDATA".clone(), "Winamp/winamp.m3u8".clone())]))
+
+    let wmp = Vec.new<RootSpec>()
+    wmp.push(env_glob_root("LOCALAPPDATA".clone(), "Microsoft/Media Player/Cache*".clone()))
+    wmp.push(env_root("LOCALAPPDATA".clone(), "Microsoft/Media Player/Grafikcache/LocalMLS".clone()))
+    wmp.push(env_root("LOCALAPPDATA".clone(), "Microsoft/Media Player/Transcoded Files Cache".clone()))
+    wmp.push(env_glob_root("TEMP".clone(), "wmsetup.log".clone()))
+    out.push(cs("windows_media_player".clone(), "cache.apps".clone(), "Windows Media Player caches (opt-in); registry MRU excluded".clone(), ["media player".clone(), "wmsetup.log".clone()], 2u8, wmp))
+
+    out.push(cs("xine".clone(), "cache.apps".clone(), "Xine catalog cache (opt-in)".clone(), [".xine".clone()], 1u8, [home_glob_root(".xine/catalog.cache")]))
+
+    out
 }
 
 /// Static Linux catalog. Tier 1 = A (on by default), Tier 2 = B (opt-in).
@@ -1399,6 +1609,19 @@ fn macos_categories() -> Vec<Category> {
     })
 
     cats.push(Category {
+        id: "cache.apps"
+        title: "Cache · desktop apps"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Opt-in app caches and logs for Adobe Reader, ChatGPT/Codex, TeamViewer HTTP storage and Vuze (privacy data excluded)"
+        roots: []
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
         id: "cache.ai_versions"
         title: "Cache · AI CLI old versions"
         tier: 2u8
@@ -1570,6 +1793,39 @@ fn expand_deep_cache(mut out: Vec<str>, base: str) needs { std.sys.Fs } {
     }
 }
 
+fn glob_parts(rel: str) -> Vec<str> {
+    let parts = Vec.new<str>()
+    for seg in rel.split("/") {
+        if !seg.is_empty() { parts.push(seg.clone()) }
+    }
+    parts
+}
+
+fn expand_glob_parts(mut out: Vec<str>, p: app.platform.Platform, cur: str, parts: Vec<str>, idx: u64) needs { std.sys.Fs } {
+    if out.len() >= 1024u64 { return }
+    if idx >= parts.len() {
+        if path_exists(cur.clone()) { push_unique(mut out, cur.clone()) }
+        return
+    }
+    let part = parts[idx].clone()
+    if app.safety.find_glob(part.clone()) {
+        let entries = try { std.sys.Fs.list(cur.clone())? } catch { std.sys.IoError { .. } => return }
+        for e in entries {
+            if app.safety.glob_match(part.clone(), e.name.clone()) {
+                let child = app.platform.join(p.clone(), cur.clone(), e.name.clone())
+                expand_glob_parts(mut out, p.clone(), child, parts.clone(), idx + 1u64)
+            }
+        }
+    } else {
+        let child = app.platform.join(p.clone(), cur.clone(), part.clone())
+        expand_glob_parts(mut out, p.clone(), child, parts.clone(), idx + 1u64)
+    }
+}
+
+fn expand_glob_in(mut out: Vec<str>, p: app.platform.Platform, base: str, rel: str) needs { std.sys.Fs } {
+    expand_glob_parts(mut out, p, base, glob_parts(rel), 0u64)
+}
+
 fn is_protected_app_dir(name: str) -> bool {
     if is_protected_bundle(name.clone()) { return true }
     let low = std.text.lower(name)
@@ -1711,6 +1967,14 @@ pub fn expand_roots_in(cat: Category, home: str, p: app.platform.Platform) -> Ve
             16u8 => {
                 let base = app.platform.join(p, home.clone(), s.rel.clone())
                 expand_group_container_caches(mut out, base)
+            },
+            17u8 => {
+                expand_glob_in(mut out, p, home.clone(), s.rel.clone())
+            },
+            18u8 => {
+                let d = env_dir(s.env.clone())
+                if d.is_empty() { continue }
+                expand_glob_in(mut out, p, d.clone(), s.rel.clone())
             },
             _ => {}
         }
@@ -2290,6 +2554,30 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
             continue
         }
         if !path_exists(root.clone()) { continue }
+        let root_st = try { std.sys.Fs.lstat(root.clone())? } catch { std.sys.IoError { .. } => continue }
+        if root_st.kind == .File {
+            if owner_of(owner_roots.clone(), root.clone(), self_idx) != self_idx { continue }
+            let blocked = blocked_reason(blocked_roots.clone(), root.clone())
+            if !blocked.is_empty() {
+                if blocked_seen.is_empty() { blocked_seen = blocked.clone() }
+                whitelisted.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "skipped", reason: blocked })
+                continue
+            }
+            if app.safety.is_whitelisted(root.clone(), whitelist.clone()) {
+                whitelisted.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "skipped", reason: "whitelisted".clone() })
+                continue
+            }
+            let parent = parent_of(root.clone())
+            let verdict = app.safety.validate_candidate(root.clone(), parent.clone(), home.clone())
+            if !verdict.allowed {
+                refused.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "refused", reason: verdict.reason.clone() })
+                continue
+            }
+            let bytes = measure_path(root.clone())
+            candidates.push(Candidate { category: cat.id.clone(), path: root.clone(), root: parent, bytes, kind: "file".clone() })
+            continue
+        }
+        if root_st.kind != .Dir { continue }
         if cat.id == "cache.game_media" {
             collect_game_media(root.clone(), root.clone(), 0u64, home.clone(), now_ns, whitelist.clone(), cat.id.clone(), mut candidates, mut refused, mut whitelisted)
             continue

@@ -78,6 +78,17 @@ engine. Checkbox items are independent unless marked "depends on".
       `~/.cache/omarchy` in `cache.devtools` (tier A, hardlink-safe delete);
       opt-in `cache.headless_chrome` for headless Chrome/Chrome for Testing
       caches with process guard.
+- [x] **LX-18** BleachBit remaining cleaners (wave 3): a data-driven
+      cleaner-to-category/path table feeds both the catalog and the BleachBit
+      alias front-end, with glob and single-file roots handled by the same
+      fail-closed funnel. Implemented opt-in caches/logs for Adobe Reader, aMSN,
+      ChatGPT/Codex, emesene, Flash Player, GL-117, Miro, Screenlets, SmartFTP,
+      TeamViewer, Tremulous, Vuze, Warzone 2100, Windows Media Player and Xine;
+      report-only privacy roots for Gwenview, RealPlayer and Winamp; Safari
+      `Metadata Cache` and Windows `Cache.db`. Excluded deepscan (whole-home
+      regex scan) and the registry/Program-Files-only cleaners (Paint,
+      TortoiseSVN, WinRAR, WinZip, WordPad, Yahoo! Messenger). BleachBit rows
+      now 86 Covered / 0 Missing (100% actionable).
 
 ## P1 — Windows catalog (M3)
 

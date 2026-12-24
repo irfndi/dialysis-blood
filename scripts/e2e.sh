@@ -335,6 +335,10 @@ write(".local/share/Trash/info/old.txt.trashinfo", 40)
 write(".cache/rulecache/a.bin", 64)
 write(".cache/rulecache/keep.bin", 32)
 write(".cache/rulecache/keep/Login Data", 16)
+write(".xine/catalog.cache", 64)
+write(".xine/config", 32)
+write(".gl-117/logfile.txt", 48)
+write(".gl-117/config.cfg", 16)
 PYFIX
 printf '# mole whitelist\n# mole_whitelist_format=2\n~/.cache/thumbnails\n' > "$HOME2/.config/mole/whitelist"
 
@@ -438,6 +442,21 @@ set -e
 [ "$code" = "1" ] || fail "bleachbit conflicting commands exit $code (want 1)"
 "$ALIAS/bleachbit" --sysinfo --json > "$TMP/bb_sysinfo.json" || fail "bleachbit --sysinfo"
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["os"]=="linux" and d["home"]==sys.argv[2], d' "$TMP/bb_sysinfo.json" "$HOME2"
+
+# remaining BleachBit cleaners: file/glob roots stay scoped to their own path
+"$ALIAS/bleachbit" --preview xine --json > "$TMP/bb_xine.json" || fail "bleachbit --preview xine"
+python3 - "$TMP/bb_xine.json" <<'PYX'
+import json, sys
+d = json.load(open(sys.argv[1]))
+planned = [i for i in d["items"] if i["status"] == "dry-run"]
+assert planned and all(i["path"].endswith(".xine/catalog.cache") for i in planned), planned
+PYX
+"$ALIAS/bleachbit" --clean xine --no-delete-confirmation > /dev/null || fail "bleachbit --clean xine"
+[ ! -f "$HOME2/.xine/catalog.cache" ] || fail "xine cleaner did not remove catalog.cache"
+[ -f "$HOME2/.xine/config" ] || fail "xine cleaner removed unrelated config"
+"$ALIAS/bleachbit" --clean gl-117 --no-delete-confirmation > /dev/null || fail "bleachbit --clean gl-117"
+[ ! -f "$HOME2/.gl-117/logfile.txt" ] || fail "gl-117 cleaner did not remove logfile"
+[ -f "$HOME2/.gl-117/config.cfg" ] || fail "gl-117 cleaner removed unrelated config"
 
 cat > "$TMP/rules.toml" <<'RULES'
 [rule]

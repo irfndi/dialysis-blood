@@ -99,6 +99,23 @@ pub fn aliases() -> Vec<CleanerAlias> {
     out.push(alias("links2".clone(), "report.privacy".clone(), "Links history (report-only)".clone(), ["links".clone()]))
     out.push(alias("elinks".clone(), "report.privacy".clone(), "ELinks history/cookies (report-only)".clone(), [".elinks".clone()]))
     out.push(alias("filezilla".clone(), "report.privacy".clone(), "FileZilla recent servers (report-only)".clone(), ["filezilla".clone()]))
+    out.push(alias("chatgpt_classic".clone(), "cache.user".clone(), "ChatGPT Classic caches (macOS); conversation stores excluded".clone(), []))
+    let specs = app.catalog.cleaner_specs()
+    for s in specs.clone() {
+        let exists = false
+        for a in out.clone() { if a.name == s.cleaner { exists = true } }
+        if exists { continue }
+        let markers = Vec.new<str>()
+        for t in specs.clone() {
+            if t.cleaner != s.cleaner { continue }
+            for m in t.markers.clone() {
+                let dup = false
+                for x in markers.clone() { if x == m { dup = true } }
+                if !dup { markers.push(m.clone()) }
+            }
+        }
+        out.push(alias(s.cleaner.clone(), s.category.clone(), s.description.clone(), markers))
+    }
     out
 }
 
