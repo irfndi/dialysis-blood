@@ -111,10 +111,14 @@ Once the tap is published (`irfndi/homebrew-tap`, see maintainer steps below):
 brew install irfndi/tap/dialysis
 ```
 
-Install the checked-in formula directly from a checkout without the tap:
+Install the checked-in formula from a checkout without publishing the tap by
+creating it locally:
 
 ```sh
-brew install --formula ./packaging/homebrew/dialysis.rb
+tap_dir="$(brew --repository)/Library/Taps/irfndi/homebrew-tap"
+mkdir -p "$tap_dir/Formula"
+cp packaging/homebrew/dialysis.rb "$tap_dir/Formula/dialysis.rb"
+brew install --formula irfndi/tap/dialysis
 ```
 
 Both install the `dialysis` binary plus the `mo`, `mole`, and `bleachbit`
