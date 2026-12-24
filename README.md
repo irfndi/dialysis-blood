@@ -5,12 +5,12 @@
 <p align="center">
   <a href="https://github.com/irfndi/dialysis-blood/actions/workflows/ci.yml"><img src="https://github.com/irfndi/dialysis-blood/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/version-v0.0.1-38bdf8" alt="Version v0.0.1">
-  <img src="https://img.shields.io/badge/license-MIT-green" alt="License MIT">
+  <img src="https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-green" alt="License PolyForm Noncommercial 1.0.0">
   <img src="https://img.shields.io/badge/written%20in-Blood-7dd3fc" alt="Written in Blood">
 </p>
 
 <p align="center">
-  <strong>A fast, safe, open-source disk cleaner with a CLI and TUI.</strong><br>
+  <strong>A fast, safe, source-available disk cleaner with a CLI and TUI.</strong><br>
   Written in <a href="https://blood-lang.org">Blood</a> — one native executable, no runtime, no telemetry.
 </p>
 
@@ -314,6 +314,12 @@ assets/              banner/logo and captured screenshots
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Dialysis is a clean-room implementation in Blood;
-it copies behaviour and safety posture from prior art (mole, BleachBit,
-Czkawka, gdu, dust), never GPL code.
+[PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`)
+— free for personal and other noncommercial use. Commercial use, resale, or
+monetized distribution requires a paid commercial license; see
+[LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md) or contact Irfandi M
+<join.mantap@gmail.com>.
+
+Dialysis is a clean-room implementation in Blood; it copies behaviour and
+safety posture from prior art (mole, BleachBit, Czkawka, gdu, dust), never GPL
+code.

@@ -5,10 +5,10 @@
 pkgname=dialysis
 pkgver=0.0.1
 pkgrel=1
-pkgdesc="Fast, safe, open-source disk cleaner with a CLI and TUI, written in Blood"
+pkgdesc="Fast, safe, source-available disk cleaner with a CLI and TUI, written in Blood"
 arch=('x86_64' 'aarch64')
 url="https://github.com/irfndi/dialysis-blood"
-license=('MIT')
+license=('custom:PolyForm-Noncommercial-1.0.0')
 options=('!strip')
 
 _archmap_x86_64="x64"

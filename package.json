@@ -2,8 +2,8 @@
   "name": "dialysis",
   "version": "0.0.1",
   "private": true,
-  "description": "Fast, safe, open-source cross-platform disk cleaner with a CLI and TUI, written in Blood",
-  "license": "MIT",
+  "description": "Fast, safe, source-available cross-platform disk cleaner with a CLI and TUI, written in Blood",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/irfndi/dialysis-blood.git"
