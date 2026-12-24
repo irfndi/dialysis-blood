@@ -113,8 +113,9 @@ engine. Checkbox items are independent unless marked "depends on".
       Electron app-support caches, saved state, Trash and user temp are
       covered; generic Application Support caches and containers remain.
 - [x] **MAC-02** Browsers + Electron apps.
-- [x] **MAC-03** Homebrew cache, npm/pnpm/yarn/pip/uv/Go/Rust, Xcode
-      DerivedData/Archives/Simulator/DeviceSupport, AI CLI old versions.
+- [x] **MAC-03** Homebrew cache, npm/pnpm/yarn/pip/uv/bun/Go/Rust,
+      `~/.cache` allow-list, Xcode DerivedData/Archives/Simulator/DeviceSupport,
+      AI CLI old versions and opt-in old rustup toolchains.
 - [ ] **MAC-04** Installers + project `purge`.
 - [x] **MAC-05** APFS/TM snapshot advisory.
 - [ ] **MAC-06** Pearcleaner leftover map under `uninstall`.

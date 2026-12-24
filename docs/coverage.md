@@ -46,16 +46,18 @@ Headline coverage: **44.5%** overall; mole Linux **97.4%**; mole Windows **65.9%
 
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
-| ~/Library/Caches user caches | Covered | cache.user | allow-list + protected bundle skip |
+| ~/Library/Caches user caches | Covered | cache.user | allow-list + protected bundle skip; paths owned by other categories excluded |
 | ~/Library/Logs + DiagnosticReports | Covered | cache.user | ~/Library/Logs |
-| Application Support/<app>/Cache | Partial | cache.browsers, cache.electron | browser/Electron app-support caches only |
+| Application Support/<app>/Cache | Partial | cache.browsers, cache.electron | browser/Electron app-support caches (Code/Cursor/Slack/Discord/Obsidian/T3 Code/LM Studio/Trae/OpenCode) |
 | Containers / Group Containers caches | Missing | — | M4 |
 | Saved Application State | Covered | saved_state | M4 |
 | Browser caches (Safari, Chrome, Firefox, Brave, Edge) | Covered | cache.browsers | M4 |
-| Electron app caches | Covered | cache.electron | M4 |
+| Electron app caches | Covered | cache.electron | M4; including `t3code-v2` Cache/Code Cache |
 | Homebrew cache | Covered | cache.devtools | M4 |
 | Xcode DerivedData / Archives / Simulator / DeviceSupport | Covered | cache.devtools, xcode_archives, device_support | Archives/DeviceSupport opt-in |
 | AI coding CLI old versions | Partial | cache.ai_versions | Claude Code/Cursor Agent opt-in |
+| ~/.bun/install/cache, ~/.cache allow-list, ms-playwright-mcp, Caches/deno | Covered | cache.devtools | added after macOS dogfooding |
+| Old rustup toolchains | Covered | rustup_toolchains | opt-in tier B; keeps active default and newest |
 | Trash ~/.Trash | Covered | trash | M4 |
 | User temp /private/tmp + per-user temp | Covered | tmp.user | M4 |
 | Installers (.dmg/.pkg/.mpkg/.iso/.xip) | Missing | — | M4 |

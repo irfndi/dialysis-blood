@@ -37,6 +37,9 @@ from the exact same scan that performs real deletion.
 
 Single-column category list with live sizes, selection, dry-run toggle
 (default **on**), review/confirm, and quit. Built on Blood's `pkg/tui`.
+The TUI preselects only tier-1 default-on categories, marks tier-2 opt-in
+categories as opt-in (unchecked), and a permanent-delete confirmation requires
+typing `delete` then Enter (dry-run confirmation stays a single key).
 
 ### `dialysis clean --dry-run`
 
@@ -160,7 +163,7 @@ dialysis config                # show roots, allow-list and whitelist
 | Command | Purpose | Key flags | Deletes? |
 |---|---|---|---|
 | `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--system`, `--docker`, `--json`, `--verbose/-v`, `--debug`, `--no-color`, `--mole-whitelist`, `--rules-path FILE` | Yes, permanently, after confirmation |
-| `analyze [path]` | Directory tree sizes and largest files | `--depth N`, `--top N`, `--largest N`, `--json` | No |
+| `analyze [path]` | Directory tree sizes and largest files | `--depth N`, `--top N`, `--largest N`, `--json`, `--no-color` | No |
 | `status` | Disk free/total, top cache consumers, last cleanup | `--json`, `--watch`, `--interval 2s` | No |
 | `history` | Operations log from `history.jsonl` | `--json`, `--limit N` | No |
 | `config` | Declared roots, allow-list categories, whitelist status | `--json` | No |
@@ -322,10 +325,10 @@ device names.
 
 | Category | Default | Roots / behavior | Priv |
 |---|---|---|---|
-| `cache.user` | on | `~/Library/Caches` allow-list by immediate child (protected bundle IDs skipped), `~/Library/Logs` | U |
-| `cache.browsers` | on | Safari, Chrome, Firefox, Brave, Edge caches and app-support `Cache`/`Code Cache`/`GPUCache` dirs; skipped while running | U |
-| `cache.electron` | on | Known Electron app caches under `~/Library/Application Support` | U |
-| `cache.devtools` | on | Homebrew cache, `~/.npm`, pnpm store, Yarn/uv/bun, pip/Go/Playwright/puppeteer/JetBrains caches, Cargo/Gradle, Xcode `DerivedData`, CoreSimulator caches | U |
+| `cache.user` | on | `~/Library/Caches` allow-list by immediate child (protected bundle IDs skipped; paths owned by other macOS categories are excluded), `~/Library/Logs` | U |
+| `cache.browsers` | on | Safari, Chrome, Firefox, Brave (including `BraveSoftware` and `com.brave.Browser`), Edge caches and app-support `Cache`/`Code Cache`/`GPUCache` dirs; skipped while running | U |
+| `cache.electron` | on | Known Electron app caches under `~/Library/Application Support`, including T3 Code (`t3code-v2`), LM Studio, Trae, OpenCode; skipped while running | U |
+| `cache.devtools` | on | Homebrew cache, `~/.npm`, pnpm store, `~/.bun/install/cache`, `~/.cache` allow-list (opencode/pip/uv/yarn/pnpm/Playwright/deno/…), Yarn/uv/bun, pip/Go/Playwright/puppeteer/JetBrains/deno caches, Cargo/Gradle, Xcode `DerivedData`, CoreSimulator caches | U |
 | `cache.ai_versions` | off (B) | Claude Code / Cursor Agent old version dirs, keeping active symlink target and newest | U |
 | `logs.user` | off (B) | Allow-listed app log directories only | U |
 | `xcode_archives` | off (B) | `~/Library/Developer/Xcode/Archives` (opt-in; may hold release builds) | U |
@@ -335,6 +338,7 @@ device names.
 | `trash` | on | `~/.Trash` (volume trashes under `/Volumes/*/.Trashes` are never touched) | U |
 | `saved_state` | on | `~/Library/Saved Application State` | U |
 | `device_support` | off | `~/Library/Developer/Xcode/iOS DeviceSupport` and `CoreSimulator/Devices` behind tier-B opt-in | U |
+| `rustup_toolchains` | off (B) | Old `~/.rustup/toolchains` directories, keeping the active `rustup` default and newest | U |
 
 `/System`, `/Applications`, `/Library`, `/private/etc`, and `/private/var`
 (except `/private/var/folders`) are protected by the deny-list. Symlinks and
