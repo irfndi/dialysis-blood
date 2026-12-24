@@ -220,7 +220,7 @@ fn clean_cmd(args: Vec<str>, debug_env: bool) -> u8 needs { std.sys.Fs, std.sys.
     app.compat.compat_exit(app.run_clean_cmd(cc))
 }
 
-fn analyze_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc } {
+fn analyze_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Clock, std.sys.Process } {
     let json = false
     let path = "".clone()
     let i: u64 = 1

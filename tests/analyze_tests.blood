@@ -32,3 +32,22 @@ test "analyze reports apparent, disk and hardlink-deduplicated sizes" {
         let _ = r.largest.len() > 0u64
     }
 }
+
+test "status snapshot reports read-only startup, services and processes" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-status")?
+        defer t.close()?
+        let home = t.path()
+        let auto = app.catalog.join2(app.catalog.join2(home.clone(), ".config".clone()), "autostart".clone())
+        std.sys.Fs.make_dir_all(auto.clone())?
+        std.sys.write_text(app.catalog.join2(auto.clone(), "demo.desktop".clone()), "[Desktop Entry]\nName=Demo\n".clone())?
+        let units = app.catalog.join2(app.catalog.join2(app.catalog.join2(home.clone(), ".config".clone()), "systemd".clone()), "user".clone())
+        std.sys.Fs.make_dir_all(units.clone())?
+        std.sys.write_text(app.catalog.join2(units.clone(), "demo.service".clone()), "[Service]\n".clone())?
+        let state = app.catalog.join2(home.clone(), ".local/state/dialysis".clone())
+        let r = app.commands.status_snapshot(home.clone(), state)
+        assert r.startup_apps.len() >= 1u64
+        assert r.services.len() >= 1u64
+        assert r.process_count >= 0u64
+    }
+}

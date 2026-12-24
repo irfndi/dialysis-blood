@@ -6,7 +6,7 @@ namespace app.find
 
 const HELP_TEXT: str = "Dialysis find — read-only, Czkawka-compatible finders\n\nUsage: dialysis find <tool> -d DIR [DIR ...] [options]\n\nTools:\n  dup             Duplicate files (size, partial hash, BLAKE3 content hash)\n  empty-folders   Directories with no entries\n  big             Files at or above --minimal-file-size\n  disk-usage      Recursive directory sizes\n  empty-files     Zero-byte files\n  temp            Temporary/backup/swap files\n  symlinks        All symbolic links\n  broken          Dangling or cyclic symbolic links\n  ext             Files grouped by extension\n  bad-names       Names with unsafe or problematic characters\n  similar         Files with similar (digit-insensitive) names\n  recent          Files modified within --days (default 7)\n\nCommon options (Czkawka flag names):\n  -d, --directories DIR ...          Directories to scan (required, repeatable)\n  -e, --excluded-directories DIR ... Excluded directory subtrees\n  -E, --excluded-items GLOB ...      Excluded globs (DEFAULT, $$TRASH macros)\n  -x, --allowed-extensions EXT ...   Only these file extensions\n  -P, --excluded-extensions EXT ...  Skip these file extensions\n  -T, --thread-number N              Accepted for compatibility (scan is sequential)\n  -R, --not-recursive                Do not descend into subdirectories\n  -f, --file-to-save FILE            Write the JSON report to FILE\n      --json                         Print the JSON report to stdout\n  -m, --minimal-file-size BYTES      Minimum size (K/M/G suffix accepted)\n  -n, --number-of-files N            Limit results (0 = all)\n  -A, --allow-hardlinks              Count hardlinks as duplicates\n      --days N                       Recent-file window in days (default 7)\n      --depth N                      Disk-usage directory depth (default 2)\n  -h, --help                         This help\n\nRead-only guarantee: -D/--delete-files is refused (exit 1) and nothing is\nremoved. Exit codes: 0 ok, 1 refused/runtime error, 2 usage error.\n"
 
-const TOOL_HELP: str = "Supported tools: dup, empty-folders, big, disk-usage, empty-files, temp, symlinks, broken, ext, bad-names, similar, recent\n"
+const TOOL_HELP: str = "Supported tools: dup, empty-folders, big, disk-usage, empty-files, temp, symlinks, broken, ext, bad-names, similar, recent, similar-images, similar-videos, same-music, bad-extensions, video-optimizer, exif-remover\n"
 
 pub struct Opts {
     pub tool: str,
@@ -78,7 +78,8 @@ pub fn is_tool(name: str) -> bool {
     if name == "temp" || name == "symlinks" || name == "broken" || name == "ext" || name == "bad-names" {
         return true
     }
-    name == "similar" || name == "recent"
+    if name == "similar" || name == "recent" { return true }
+    name == "similar-images" || name == "similar-videos" || name == "same-music" || name == "bad-extensions" || name == "video-optimizer" || name == "exif-remover"
 }
 
 fn starts_dash(s: str) -> bool {
@@ -238,6 +239,9 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
         o.minimal_size = 1u64
     } else if tool == "recent" {
         o.days = 7u64
+    } else if tool == "video-optimizer" {
+        o.minimal_size = 100u64 * 1024u64 * 1024u64
+        o.number_of_files = 50u64
     }
     let i: u64 = 1
     while i < args.len() {
@@ -1142,6 +1146,393 @@ fn dir_usage_items(sweep_data: Sweep, opts: Opts) -> Vec<FindItem> {
     sort_items_by_size(mut items)
 }
 
+
+fn read_prefix(path: str, max: u64) -> Vec<u8> needs { std.sys.Fs } {
+    let outb = Vec.new<u8>()
+    let fd = try { std.sys.Fs.open(path.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => return outb }
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.with_capacity(max)
+    let got = try { std.sys.Fs.read_at(fd, 0u64, max, mut buf)? } catch { std.sys.IoError { .. } => return outb }
+    if got == 0u64 { return outb }
+    let view = buf.view_of()
+    let i: u64 = 0
+    while i < view.len() && i < got {
+        outb.push(view[i])
+        i += 1u64
+    }
+    outb
+}
+
+fn bytes_match(d: Vec<u8>, off: u64, s: str) -> bool {
+    if off + s.len() > d.len() { return false }
+    let i: u64 = 0
+    while i < s.len() {
+        if d[off + i] != s.byte(i) { return false }
+        i += 1u64
+    }
+    true
+}
+
+fn u32be_at(d: Vec<u8>, off: u64) -> u64 {
+    if off + 4u64 > d.len() { return 0u64 }
+    d[off].to_u64() * 16777216u64 + d[off + 1u64].to_u64() * 65536u64 + d[off + 2u64].to_u64() * 256u64 + d[off + 3u64].to_u64()
+}
+
+fn u64be_at(d: Vec<u8>, off: u64) -> u64 {
+    if off + 8u64 > d.len() { return 0u64 }
+    u32be_at(d.clone(), off) * 4294967296u64 + u32be_at(d, off + 4u64)
+}
+
+pub fn content_kind(d: Vec<u8>) -> str {
+    if d.len() < 4u64 { return "".clone() }
+    if d[0] == 137u8 && bytes_match(d.clone(), 1u64, "PNG".clone()) { return "png".clone() }
+    if d[0] == 255u8 && d[1] == 216u8 && d[2] == 255u8 { return "jpg".clone() }
+    if bytes_match(d.clone(), 0u64, "GIF8".clone()) { return "gif".clone() }
+    if bytes_match(d.clone(), 0u64, "%PDF".clone()) { return "pdf".clone() }
+    if bytes_match(d.clone(), 0u64, "PK".clone()) && (d[2] == 3u8 || d[2] == 5u8 || d[2] == 7u8) { return "zip".clone() }
+    if d[0] == 31u8 && d[1] == 139u8 { return "gz".clone() }
+    if bytes_match(d.clone(), 0u64, "BZh".clone()) { return "bz2".clone() }
+    if d[0] == 253u8 && bytes_match(d.clone(), 1u64, "7zXZ".clone()) { return "xz".clone() }
+    if bytes_match(d.clone(), 0u64, "7z".clone()) && d[2] == 188u8 { return "7z".clone() }
+    if bytes_match(d.clone(), 0u64, "Rar!".clone()) { return "rar".clone() }
+    if d[0] == 127u8 && bytes_match(d.clone(), 1u64, "ELF".clone()) { return "elf".clone() }
+    if bytes_match(d.clone(), 0u64, "BM".clone()) { return "bmp".clone() }
+    if bytes_match(d.clone(), 0u64, "II".clone()) && d[2] == 42u8 && d[3] == 0u8 { return "tiff".clone() }
+    if bytes_match(d.clone(), 0u64, "MM".clone()) && d[2] == 0u8 && d[3] == 42u8 { return "tiff".clone() }
+    if bytes_match(d.clone(), 0u64, "RIFF".clone()) {
+        if bytes_match(d.clone(), 8u64, "WEBP".clone()) { return "webp".clone() }
+        if bytes_match(d.clone(), 8u64, "WAVE".clone()) { return "wav".clone() }
+        if bytes_match(d.clone(), 8u64, "AVI ".clone()) { return "avi".clone() }
+    }
+    if bytes_match(d.clone(), 0u64, "OggS".clone()) { return "ogg".clone() }
+    if bytes_match(d.clone(), 0u64, "fLaC".clone()) { return "flac".clone() }
+    if bytes_match(d.clone(), 0u64, "ID3".clone()) { return "mp3".clone() }
+    if d[0] == 255u8 && (d[1] == 251u8 || d[1] == 243u8 || d[1] == 242u8) { return "mp3".clone() }
+    if bytes_match(d.clone(), 4u64, "ftyp".clone()) { return "mp4".clone() }
+    if d[0] == 26u8 && d[1] == 69u8 && d[2] == 223u8 && d[3] == 163u8 { return "mkv".clone() }
+    if bytes_match(d.clone(), 0u64, "SQLite format 3".clone()) { return "sqlite".clone() }
+    "".clone()
+}
+
+fn ext_is_known(ext: str) -> bool {
+    if ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "jpe" || ext == "gif" || ext == "pdf" { return true }
+    if ext == "zip" || ext == "jar" || ext == "apk" || ext == "docx" || ext == "xlsx" || ext == "pptx" || ext == "odt" { return true }
+    if ext == "gz" || ext == "tgz" || ext == "bz2" || ext == "xz" || ext == "zst" || ext == "7z" || ext == "rar" { return true }
+    if ext == "bmp" || ext == "tif" || ext == "tiff" || ext == "webp" || ext == "ico" { return true }
+    if ext == "ogg" || ext == "oga" || ext == "ogv" || ext == "opus" || ext == "flac" || ext == "mp3" || ext == "wav" { return true }
+    if ext == "mp4" || ext == "m4a" || ext == "m4v" || ext == "mov" || ext == "3gp" || ext == "mkv" || ext == "webm" || ext == "avi" { return true }
+    if ext == "sqlite" || ext == "db" || ext == "exe" || ext == "dll" { return true }
+    false
+}
+
+pub fn ext_matches_content(ext: str, kind: str) -> bool {
+    if kind == "png" { return ext == "png" }
+    if kind == "jpg" { return ext == "jpg" || ext == "jpeg" || ext == "jpe" }
+    if kind == "gif" { return ext == "gif" }
+    if kind == "pdf" { return ext == "pdf" }
+    if kind == "zip" {
+        if ext == "zip" || ext == "jar" || ext == "apk" || ext == "docx" || ext == "xlsx" || ext == "pptx" || ext == "odt" { return true }
+        return ext == "epub" || ext == "whl" || ext == "xpi"
+    }
+    if kind == "gz" { return ext == "gz" || ext == "tgz" }
+    if kind == "bz2" { return ext == "bz2" || ext == "tbz2" }
+    if kind == "xz" { return ext == "xz" || ext == "txz" }
+    if kind == "7z" { return ext == "7z" }
+    if kind == "rar" { return ext == "rar" }
+    if kind == "elf" { return ext == "elf" || ext == "so" || ext == "o" || ext.is_empty() }
+    if kind == "bmp" { return ext == "bmp" || ext == "dib" }
+    if kind == "tiff" { return ext == "tif" || ext == "tiff" }
+    if kind == "webp" { return ext == "webp" }
+    if kind == "wav" { return ext == "wav" }
+    if kind == "avi" { return ext == "avi" }
+    if kind == "ogg" { return ext == "ogg" || ext == "oga" || ext == "ogv" || ext == "opus" }
+    if kind == "flac" { return ext == "flac" }
+    if kind == "mp3" { return ext == "mp3" }
+    if kind == "mp4" { return ext == "mp4" || ext == "m4a" || ext == "m4v" || ext == "mov" || ext == "3gp" || ext == "f4v" }
+    if kind == "mkv" { return ext == "mkv" || ext == "webm" || ext == "mka" }
+    if kind == "sqlite" { return ext == "sqlite" || ext == "sqlite3" || ext == "db" }
+    true
+}
+
+fn strict_magic_ext(ext: str) -> bool {
+    if ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "gif" || ext == "pdf" || ext == "bmp" { return true }
+    if ext == "tif" || ext == "tiff" || ext == "webp" || ext == "zip" || ext == "gz" || ext == "bz2" || ext == "xz" { return true }
+    if ext == "7z" || ext == "rar" || ext == "wav" || ext == "ogg" || ext == "flac" || ext == "mp3" { return true }
+    ext == "mp4" || ext == "mkv" || ext == "avi" || ext == "sqlite"
+}
+
+pub fn bad_extension_reason(ext: str, d: Vec<u8>) -> str {
+    if ext.is_empty() || !ext_is_known(ext.clone()) { return "".clone() }
+    let kind = content_kind(d)
+    if kind.is_empty() {
+        if strict_magic_ext(ext.clone()) {
+            let r0 = "extension .".clone()
+            r0.push(ext.clone())
+            r0.push(" has no matching content signature".clone())
+            return r0
+        }
+        return "".clone()
+    }
+    if ext_matches_content(ext.clone(), kind.clone()) { return "".clone() }
+    let r = "extension .".clone()
+    r.push(ext.clone())
+    r.push(" disagrees with content (".clone())
+    r.push(kind.clone())
+    r.push(")".clone())
+    r
+}
+
+fn image_ext(ext: str) -> bool {
+    ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "bmp" || ext == "gif" || ext == "webp" || ext == "tif" || ext == "tiff"
+}
+
+fn video_ext(ext: str) -> bool {
+    ext == "mp4" || ext == "m4v" || ext == "mov" || ext == "mkv" || ext == "webm" || ext == "avi" || ext == "wmv" || ext == "flv" || ext == "3gp"
+}
+
+fn audio_ext(ext: str) -> bool {
+    ext == "mp3" || ext == "flac" || ext == "ogg" || ext == "oga" || ext == "opus" || ext == "m4a" || ext == "wav" || ext == "aac"
+}
+
+fn fingerprint_from(d: Vec<u8>) -> u64 {
+    if d.len() == 0u64 { return 0u64 }
+    let n = d.len()
+    let step = if n >= 64u64 { n / 64u64 } else { 1u64 }
+    let count = if n >= 64u64 { 64u64 } else { n }
+    let mean_sum: u64 = 0
+    let i: u64 = 0
+    while i < count {
+        let at = if i * step < n { i * step } else { n - 1u64 }
+        mean_sum += d[at].to_u64()
+        i += 1u64
+    }
+    let mean = mean_sum / count
+    let fp: u64 = 0
+    let j: u64 = 0
+    while j < count {
+        let at = if j * step < n { j * step } else { n - 1u64 }
+        if d[at].to_u64() >= mean { fp = fp | (1u64 << j.to_u32()) }
+        j += 1u64
+    }
+    fp
+}
+
+pub fn hamming_distance(a: u64, b: u64) -> u64 {
+    let x = a ^ b
+    let n: u64 = 0
+    while x != 0u64 {
+        if (x & 1u64) == 1u64 { n += 1u64 }
+        // unsigned shift by one
+        x = x / 2u64
+    }
+    n
+}
+
+fn hex16(x: u64) -> str {
+    let hex = "0123456789abcdef"
+    let s = "".clone()
+    let i: u64 = 0
+    while i < 16u64 {
+        let shift = (15u64 - i) * 4u64
+        let v = (x / (1u64 << shift.to_u32())) % 16u64
+        s.push(hex[v..v + 1u64].clone())
+        i += 1u64
+    }
+    s
+}
+
+fn media_groups(files: Vec<RawFile>, media_kind: str, label: str, mut groups: Vec<FindGroup>) needs { std.sys.Fs } {
+    let reps = Vec.new<u64>()
+    let buckets = Vec.new<Vec<FindItem>>()
+    for f in files {
+        let ok = if media_kind == "image" { image_ext(f.ext.clone()) } else { video_ext(f.ext.clone()) }
+        if !ok { continue }
+        let fp = fingerprint_from(read_prefix(f.path.clone(), 65536u64))
+        let at: u64 = std.u64.MAX
+        let bi: u64 = 0
+        while bi < reps.len() {
+            if hamming_distance(reps[bi], fp) <= 4u64 { at = bi }
+            bi += 1u64
+        }
+        if at == std.u64.MAX {
+            reps.push(fp)
+            let v = Vec.new<FindItem>()
+            v.push(item_for(f, "fingerprint ".clone()))
+            buckets.push(v)
+        } else {
+            buckets[at].push(item_for(f, "fingerprint ".clone()))
+        }
+    }
+    let gi: u64 = 0
+    while gi < reps.len() {
+        if buckets[gi].len() >= 2u64 {
+            let fs = item_sort_path(mut buckets[gi].clone())
+            let total: u64 = 0
+            for x in fs.clone() { total += x.size }
+            groups.push(FindGroup { key: label.clone(), hash: hex16(reps[gi]), size: total, total_bytes: total, files: fs })
+        }
+        gi += 1u64
+    }
+    groups.sort_by { (a, b) -> std.Ordering => {
+        let c = b.files.len().cmp(a.files.len())
+        if c == .Equal { return std.text.cmp(a.hash.clone(), b.hash.clone()) }
+        c
+    } }
+}
+
+fn clean_text(raw: str) -> str {
+    let out = "".clone()
+    let i: u64 = 0
+    while i < raw.len() {
+        let b = raw.byte(i)
+        if b >= 32u8 && b < 127u8 {
+            out.push(raw[i..i + 1u64].clone())
+        }
+        i += 1u64
+    }
+    std.text.lower(out.trim())
+}
+
+fn id3_frame_text(d: Vec<u8>, start: u64, end: u64) -> str {
+    if start >= end || end > d.len() { return "".clone() }
+    let text_start = start + 1u64
+    if text_start >= end { return "".clone() }
+    let raw = std.text.from_utf8_lossy(d.clone().view_range(text_start, end))
+    clean_text(raw)
+}
+
+pub fn id3_title_artist(d: Vec<u8>) -> (str, str) {
+    let title = "".clone()
+    let artist = "".clone()
+    if d.len() < 10u64 || !bytes_match(d.clone(), 0u64, "ID3".clone()) { return (title, artist) }
+    let size = (d[6].to_u64() % 128u64) * 2097152u64 + (d[7].to_u64() % 128u64) * 16384u64 + (d[8].to_u64() % 128u64) * 128u64 + (d[9].to_u64() % 128u64)
+    let end = if 10u64 + size < d.len() { 10u64 + size } else { d.len() }
+    let off: u64 = 10u64
+    while off + 10u64 <= end {
+        let fsize = u32be_at(d.clone(), off + 4u64)
+        if fsize == 0u64 || off + 10u64 + fsize > end { break }
+        if bytes_match(d.clone(), off, "TIT2".clone()) {
+            let t = id3_frame_text(d.clone(), off + 10u64, off + 10u64 + fsize)
+            if !t.is_empty() { title = t }
+        } else if bytes_match(d.clone(), off, "TPE1".clone()) {
+            let a = id3_frame_text(d.clone(), off + 10u64, off + 10u64 + fsize)
+            if !a.is_empty() { artist = a }
+        }
+        off += 10u64 + fsize
+    }
+    (title, artist)
+}
+
+fn music_stem_key(name: str) -> str {
+    let stem = similar_stem(name)
+    let out = "".clone()
+    let i: u64 = 0
+    while i < stem.len() {
+        let b = stem.byte(i)
+        if b >= 97u8 && b <= 122u8 { out.push(stem[i..i + 1u64].clone()) }
+        i += 1u64
+    }
+    out
+}
+
+fn same_music_groups(files: Vec<RawFile>, mut groups: Vec<FindGroup>) needs { std.sys.Fs } {
+    let keys = Vec.new<str>()
+    let buckets = Vec.new<Vec<FindItem>>()
+    for f in files {
+        if !audio_ext(f.ext.clone()) { continue }
+        let d = read_prefix(f.path.clone(), 65536u64)
+        let pair = id3_title_artist(d)
+        let key = if !pair.0.is_empty() {
+            let k = "".clone()
+            k.push(pair.1.clone())
+            k.push(" | ".clone())
+            k.push(pair.0.clone())
+            k
+        } else {
+            music_stem_key(f.name.clone())
+        }
+        if key.is_empty() { continue }
+        let at: u64 = std.u64.MAX
+        let bi: u64 = 0
+        while bi < keys.len() {
+            if keys[bi] == key { at = bi }
+            bi += 1u64
+        }
+        if at == std.u64.MAX {
+            keys.push(key.clone())
+            let v = Vec.new<FindItem>()
+            v.push(item_for(f, "same music".clone()))
+            buckets.push(v)
+        } else {
+            buckets[at].push(item_for(f, "same music".clone()))
+        }
+    }
+    let gi: u64 = 0
+    while gi < keys.len() {
+        if buckets[gi].len() >= 2u64 {
+            let fs = item_sort_path(mut buckets[gi].clone())
+            let total: u64 = 0
+            for x in fs.clone() { total += x.size }
+            groups.push(FindGroup { key: keys[gi].clone(), hash: "".clone(), size: total, total_bytes: total, files: fs })
+        }
+        gi += 1u64
+    }
+    groups.sort_by { (a, b) -> std.Ordering => {
+        let c = b.files.len().cmp(a.files.len())
+        if c == .Equal { return std.text.cmp(a.key.clone(), b.key.clone()) }
+        c
+    } }
+}
+
+fn find_sub_bytes(d: Vec<u8>, needle: Vec<u8>, from: u64) -> u64 {
+    if needle.len() == 0u64 || d.len() < needle.len() { return std.u64.MAX }
+    let i: u64 = from
+    while i + needle.len() <= d.len() {
+        let ok = true
+        let j: u64 = 0
+        while j < needle.len() {
+            if d[i + j] != needle[j] { ok = false }
+            j += 1u64
+        }
+        if ok { return i }
+        i += 1u64
+    }
+    std.u64.MAX
+}
+
+fn seq_bytes(s: str) -> Vec<u8> {
+    let v = Vec.new<u8>()
+    let i: u64 = 0
+    while i < s.len() {
+        v.push(s.byte(i))
+        i += 1u64
+    }
+    v
+}
+
+pub fn exif_present(d: Vec<u8>) -> bool {
+    let exif = seq_bytes("Exif".clone())
+    let at = find_sub_bytes(d.clone(), exif, 0u64)
+    if at != std.u64.MAX {
+        if at + 6u64 <= d.len() && d[at + 4u64] == 0u8 && d[at + 5u64] == 0u8 { return true }
+    }
+    let ex = seq_bytes("eXIf".clone())
+    find_sub_bytes(d, ex, 0u64) != std.u64.MAX
+}
+
+fn mp4_bitrate_kbps(d: Vec<u8>, size: u64) -> u64 {
+    let id = seq_bytes("mvhd".clone())
+    let at = find_sub_bytes(d.clone(), id, 0u64)
+    if at == std.u64.MAX || at + 32u64 > d.len() { return 0u64 }
+    let version = d[at + 4u64]
+    let timescale = if version == 1u8 { u32be_at(d.clone(), at + 24u64) } else { u32be_at(d.clone(), at + 16u64) }
+    let duration = if version == 1u8 { u64be_at(d.clone(), at + 28u64) } else { u32be_at(d.clone(), at + 20u64) }
+    if timescale == 0u64 || duration == 0u64 { return 0u64 }
+    let ms = (duration / timescale) * 1000u64 + ((duration % timescale) * 1000u64) / timescale
+    if ms == 0u64 { return 0u64 }
+    (size * 8u64) / ms
+}
+
 pub fn run_report(opts: Opts) -> FindReport needs { std.sys.Fs, std.sys.Clock } {
     let data = sweep(opts.clone())
     let items = Vec.new<FindItem>()
@@ -1280,20 +1671,56 @@ pub fn run_report(opts: Opts) -> FindReport needs { std.sys.Fs, std.sys.Clock } 
         }
         let sorted = sort_items_by_modified(mut items)
         items = limit_items(sorted, opts.number_of_files)
+    } else if tool == "similar-images" {
+        media_groups(data.files.clone(), "image".clone(), "sampled image fingerprint".clone(), mut groups)
+    } else if tool == "similar-videos" {
+        media_groups(data.files.clone(), "video".clone(), "sampled video fingerprint".clone(), mut groups)
+    } else if tool == "same-music" {
+        same_music_groups(data.files.clone(), mut groups)
+    } else if tool == "bad-extensions" {
+        for f in data.files {
+            if f.ext.is_empty() { continue }
+            let d = read_prefix(f.path.clone(), 512u64)
+            let r = bad_extension_reason(f.ext.clone(), d)
+            if !r.is_empty() { items.push(item_for(f, r)) }
+        }
+        item_sort_path(mut items)
+    } else if tool == "exif-remover" {
+        for f in data.files {
+            if !image_ext(f.ext.clone()) { continue }
+            let d = read_prefix(f.path.clone(), 65536u64)
+            if exif_present(d) { items.push(item_for(f, "EXIF metadata present (report-only; file not modified)".clone())) }
+        }
+        item_sort_path(mut items)
+    } else if tool == "video-optimizer" {
+        for f in data.files {
+            if !video_ext(f.ext.clone()) { continue }
+            let d = read_prefix(f.path.clone(), 65536u64)
+            let kbps = mp4_bitrate_kbps(d, f.size)
+            if f.size >= opts.minimal_size || kbps >= 6000u64 {
+                let reason = "re-encode candidate: ".clone()
+                if kbps > 0u64 {
+                    std.text.push_u64(mut reason, kbps)
+                    reason.push(" kbps".clone())
+                } else {
+                    reason.push("large video".clone())
+                }
+                items.push(item_for(f, reason))
+            }
+        }
+        let sorted = sort_items_by_size(mut items)
+        items = limit_items(sorted, opts.number_of_files)
     } else if tool == "disk-usage" {
         items = dir_usage_items(data.clone(), opts.clone())
         items = limit_items(items, opts.number_of_files)
     }
-    let total_files: u64 = if tool == "dup" {
-        let n: u64 = 0
-        for g in groups.clone() { n += g.files.len() }
-        n
-    } else if tool == "ext" || tool == "similar" {
+    let grouped_tool = tool == "dup" || tool == "ext" || tool == "similar" || tool == "similar-images" || tool == "similar-videos" || tool == "same-music"
+    let total_files: u64 = if grouped_tool {
         let n: u64 = 0
         for g in groups.clone() { n += g.files.len() }
         n
     } else { items.len() }
-    let total_bytes: u64 = if tool == "dup" || tool == "ext" || tool == "similar" {
+    let total_bytes: u64 = if grouped_tool {
         let n: u64 = 0
         for g in groups.clone() { n += g.total_bytes }
         n

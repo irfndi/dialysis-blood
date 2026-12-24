@@ -256,6 +256,19 @@ pub struct CacheUsage {
 }
 
 @derive(std.Json)
+pub struct SystemEntry {
+    pub name: str,
+    pub path: str,
+    pub kind: str,
+}
+
+@derive(std.Json)
+pub struct ProcessEntry {
+    pub pid: u64,
+    pub name: str,
+}
+
+@derive(std.Json)
 pub struct StatusReport {
     pub command: str,
     pub os: str,
@@ -269,6 +282,10 @@ pub struct StatusReport {
     pub last_cleanup_bytes: u64,
     pub last_cleanup_items: u64,
     pub history_entries: u64,
+    pub startup_apps: Vec<SystemEntry>,
+    pub services: Vec<SystemEntry>,
+    pub processes: Vec<ProcessEntry>,
+    pub process_count: u64,
 }
 
 fn tokens(line: str) -> Vec<str> {
@@ -313,6 +330,64 @@ fn disk_usage(path: str) -> (u64, u64, str) needs { std.sys.Process } {
     (avail_kb * 1024u64, total_kb * 1024u64, last[5].clone())
 }
 
+fn scan_autostart_dir(dir: str, kind: str, mut out: Vec<SystemEntry>) needs { std.sys.Fs } {
+    if !try { std.sys.Fs.exists(dir.clone())? } catch { std.sys.IoError { .. } => false } { return }
+    let listing = try { std.sys.Fs.list(dir.clone())? } catch { std.sys.IoError { .. } => return }
+    for e in listing {
+        if e.kind != .File { continue }
+        if kind == "startup" && !e.name.ends_with(".desktop") { continue }
+        if kind == "service" && !e.name.ends_with(".service") { continue }
+        out.push(SystemEntry { name: e.name.clone(), path: app.catalog.join2(dir.clone(), e.name.clone()), kind: kind.clone() })
+    }
+}
+
+fn collect_startup_services(home: str) -> (Vec<SystemEntry>, Vec<SystemEntry>) needs { std.sys.Fs } {
+    let startup = Vec.new<SystemEntry>()
+    let services = Vec.new<SystemEntry>()
+    if std.os.windows() {
+        return (startup, services)
+    }
+    let mut_dir = app.catalog.join2(app.catalog.join2(home.clone(), ".config".clone()), "autostart".clone())
+    scan_autostart_dir(mut_dir, "startup".clone(), mut startup)
+    if !std.os.macos() {
+        scan_autostart_dir("/etc/xdg/autostart".clone(), "startup".clone(), mut startup)
+        let units = app.catalog.join2(app.catalog.join2(app.catalog.join2(home.clone(), ".config".clone()), "systemd".clone()), "user".clone())
+        scan_autostart_dir(units, "service".clone(), mut services)
+    } else {
+        let agents = app.catalog.join2(app.catalog.join2(home.clone(), "Library".clone()), "LaunchAgents".clone())
+        scan_autostart_dir(agents, "service".clone(), mut services)
+    }
+    (startup, services)
+}
+
+fn collect_processes() -> (Vec<ProcessEntry>, u64) needs { std.sys.Fs } {
+    let procs = Vec.new<ProcessEntry>()
+    if std.os.windows() || std.os.macos() {
+        return (procs, 0u64)
+    }
+    let listing = try { std.sys.Fs.list("/proc".clone())? } catch { std.sys.IoError { .. } => return (procs, 0u64) }
+    let count: u64 = 0
+    for e in listing {
+        if e.kind != .Dir { continue }
+        let is_num = e.name.len() > 0u64
+        let i: u64 = 0
+        while i < e.name.len() {
+            let b = e.name.byte(i)
+            if b < 48u8 || b > 57u8 { is_num = false }
+            i += 1u64
+        }
+        if !is_num { continue }
+        count += 1u64
+        if procs.len() >= 50u64 { continue }
+        let pid = try { std.num.parse_u64(e.name.clone())? } catch { _ => 0u64 }
+        let comm = app.catalog.join2(app.catalog.join2("/proc".clone(), e.name.clone()), "comm".clone())
+        let name = try { std.sys.Fs.read_text(comm)? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
+        procs.push(ProcessEntry { pid, name: name.trim() })
+    }
+    procs.sort_by { (a, b) -> std.Ordering => a.pid.cmp(b.pid) }
+    (procs, count)
+}
+
 pub fn status_snapshot(home: str, state_dir: str) -> StatusReport needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let (free, total, mount) = disk_usage(home.clone())
     let usages = Vec.new<CacheUsage>()
@@ -347,6 +422,8 @@ pub fn status_snapshot(home: str, state_dir: str) -> StatusReport needs { std.sy
         last_items = run.items
     }
     let entries = app.history.read_entries(state_dir)
+    let (startup, services) = collect_startup_services(home.clone())
+    let (procs, process_count) = collect_processes()
     StatusReport {
         command: "status".clone(),
         os: app.platform.name(app.platform.host()),
@@ -360,6 +437,10 @@ pub fn status_snapshot(home: str, state_dir: str) -> StatusReport needs { std.sy
         last_cleanup_bytes: last_bytes,
         last_cleanup_items: last_items,
         history_entries: entries.len(),
+        startup_apps: startup,
+        services,
+        processes: procs,
+        process_count,
     }
 }
 
@@ -653,6 +734,18 @@ pub fn print_analyze_csv(r: AnalyzeReport) needs { std.sys.Stdio } {
     }
 }
 
+fn base_dir_of(path: str) -> str {
+    let idx: u64 = std.u64.MAX
+    let i: u64 = 0
+    while i < path.len() {
+        let b = path.byte(i)
+        if b == 47u8 || b == 92u8 { idx = i }
+        i += 1u64
+    }
+    if idx == std.u64.MAX || idx == 0u64 { return "/".clone() }
+    path[0u64..idx].clone()
+}
+
 fn read_line() -> str needs { std.sys.Stdio } {
     let buf = std.bytes.Bytes.new()
     let n = try { std.sys.Stdio.read_in(mut buf)? } catch { std.sys.IoError { .. } => return "".clone() }
@@ -660,12 +753,15 @@ fn read_line() -> str needs { std.sys.Stdio } {
     try { buf.to_str()? } catch { std.Malformed { .. } => "".clone() }
 }
 
-pub fn run_interactive_tree(start: str, depth: u64, largest_n: u64) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+pub fn run_interactive_tree(start: str, depth: u64, largest_n: u64) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc, std.sys.Env, std.sys.Clock, std.sys.Process } {
     let current = start.clone()
     let stack = Vec.new<str>()
     let pending = Vec.new<str>()
     let pending_idx: u64 = 0
+    let marked = Vec.new<str>()
     let quit = false
+    let home = app.safety.user_home()
+    let wl = app.safety.load_whitelist(home.clone())
     while !quit {
         let report = analyze_dir_ext(current.clone(), 1u64, 0u64, 0u64, false)
         if report.scan_status == "unavailable" {
@@ -695,7 +791,13 @@ pub fn run_interactive_tree(start: str, depth: u64, largest_n: u64) -> u8 needs 
             out(line)
             idx += 1u64
         }
-        out("Enter a number to open a directory, b to go up, q to quit: ".clone())
+        if marked.len() > 0u64 {
+            let ml = "Marked for delete: ".clone()
+            std.text.push_u64(mut ml, marked.len())
+            ml.push("\n")
+            out(ml)
+        }
+        out("Enter a number to open a directory, m N to mark, u N to unmark, d to delete marked, b to go up, q to quit: ".clone())
         if pending_idx >= pending.len() {
             let raw = read_line()
             if raw.is_empty() { quit = true; continue }
@@ -705,6 +807,64 @@ pub fn run_interactive_tree(start: str, depth: u64, largest_n: u64) -> u8 needs 
         pending_idx += 1u64
         if cmd == "q" || cmd == "quit" || cmd.is_empty() {
             quit = true
+        } else if cmd == "m" || cmd.starts_with("m ") {
+            let num = cmd[if cmd.len() > 2u64 { 2u64 } else { 1u64 }..cmd.len()].trim()
+            let n = try { std.num.parse_u64(num.clone())? } catch { _ => 0u64 }
+            if n >= 1u64 && n <= report.entries.len() {
+                let p = report.entries[n - 1u64].path.clone()
+                let already = false
+                for x in marked.clone() { if x == p { already = true } }
+                if !already {
+                    marked.push(p.clone())
+                    out("marked\n".clone())
+                }
+            } else {
+                out("invalid selection\n".clone())
+            }
+        } else if cmd == "u" || cmd.starts_with("u ") {
+            let num = cmd[if cmd.len() > 2u64 { 2u64 } else { 1u64 }..cmd.len()].trim()
+            let n = try { std.num.parse_u64(num.clone())? } catch { _ => 0u64 }
+            if n >= 1u64 && n <= report.entries.len() && marked.len() > 0u64 {
+                let p = report.entries[n - 1u64].path.clone()
+                let kept = Vec.new<str>()
+                for x in marked.clone() { if x != p { kept.push(x.clone()) } }
+                marked = kept
+                out("unmarked\n".clone())
+            } else {
+                out("invalid selection\n".clone())
+            }
+        } else if cmd == "d" || cmd == "delete" {
+            if marked.len() == 0u64 {
+                out("nothing marked\n".clone())
+            } else if !wl.ok {
+                out("whitelist unreadable; refusing to delete\n".clone())
+            } else {
+                for p in marked.clone() {
+                    let root = app.catalog.join2(p.clone(), "..".clone())
+                    let pr = base_dir_of(p.clone())
+                    let check = app.safety.validate_candidate(p.clone(), pr.clone(), home.clone())
+                    if app.safety.is_whitelisted(p.clone(), wl.entries.clone()) || !check.allowed {
+                        let l = "refused ".clone()
+                        l.push(p.clone())
+                        if !check.allowed { l.push(" ("); l.push(check.reason.clone()); l.push(")") }
+                        l.push("\n")
+                        out(l)
+                        continue
+                    }
+                    let (ok, reason) = app.catalog.move_to_trash(p.clone(), home.clone())
+                    let l = if ok { "removed (trash) ".clone() } else { "skipped ".clone() }
+                    l.push(p.clone())
+                    if !ok && !reason.is_empty() { l.push(" ("); l.push(reason.clone()); l.push(")") }
+                    l.push("\n")
+                    out(l)
+                    let _ = root
+                }
+                let kept = Vec.new<str>()
+                for p in marked.clone() {
+                    if try { std.sys.Fs.exists(p.clone())? } catch { std.sys.IoError { .. } => true } { kept.push(p.clone()) }
+                }
+                marked = kept
+            }
         } else if cmd == "b" || cmd == ".." {
             if stack.len() > 0u64 {
                 current = stack.pop() ?? current.clone()
@@ -772,6 +932,42 @@ pub fn print_status(r: StatusReport) needs { std.sys.Stdio } {
     std.text.push_u64(mut h, r.history_entries)
     h.push("\n")
     out(h)
+    let s1 = "Startup apps: ".clone()
+    std.text.push_u64(mut s1, r.startup_apps.len())
+    s1.push("\n")
+    out(s1)
+    for e in r.startup_apps {
+        let line = "  ".clone()
+        line.push(e.name.clone())
+        line.push(" — ")
+        line.push(e.path.clone())
+        line.push("\n")
+        out(line)
+    }
+    let s2 = "Services: ".clone()
+    std.text.push_u64(mut s2, r.services.len())
+    s2.push("\n")
+    out(s2)
+    for e in r.services {
+        let line = "  ".clone()
+        line.push(e.name.clone())
+        line.push(" — ")
+        line.push(e.path.clone())
+        line.push("\n")
+        out(line)
+    }
+    let s3 = "Processes: ".clone()
+    std.text.push_u64(mut s3, r.process_count)
+    s3.push("\n")
+    out(s3)
+    for p in r.processes {
+        let line = "  ".clone()
+        std.text.push_u64(mut line, p.pid)
+        line.push(" ")
+        line.push(p.name.clone())
+        line.push("\n")
+        out(line)
+    }
 }
 
 pub fn print_history(r: HistoryReport) needs { std.sys.Stdio } {

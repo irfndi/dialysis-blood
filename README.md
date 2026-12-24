@@ -180,14 +180,14 @@ dialysis audit gargantua --rules-dir DIR       # Gargantua macOS cross-check
 |---|---|---|---|
 | `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--system`, `--docker`, `--json`, `--verbose/-v`, `--debug`, `--no-color`, `--mole-whitelist`, `--rules-path FILE` | Yes, permanently, after confirmation |
 | `analyze [path]` | Directory tree sizes and largest files with apparent vs allocated disk bytes and hardlink dedupe | `--depth N`, `--top N`, `--largest N`, `--tree`, `--treemap`, `--interactive`, `--csv`, `--json`, `--no-color` | No |
-| `find <tool> -d DIR ...` | Czkawka-compatible finders (`dup`, `empty-folders`, `big`, `disk-usage`, `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`, `similar`, `recent`) | `-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `-s size/partial/hash`, `--same-basename`, `--max-file-size`, `--partial-bytes`, `--cache-file`, `--use-cache`, `--refresh-cache`, `--no-cache`, `--days`, `--depth`, `--json` | No (delete flags refused) |
+| `find <tool> -d DIR ...` | Czkawka-compatible finders (`dup`, `empty-folders`, `big`, `disk-usage`, `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`, `similar`, `recent`, `similar-images`, `similar-videos`, `same-music`, `bad-extensions`, `video-optimizer`, `exif-remover`) | `-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `-s size/partial/hash`, `--same-basename`, `--max-file-size`, `--partial-bytes`, `--cache-file`, `--use-cache`, `--refresh-cache`, `--no-cache`, `--days`, `--depth`, `--json` | No (delete flags refused) |
 | `status` | Disk free/total, top cache consumers, last cleanup total (`bytes · items · time` of the last run) | `--json`, `--watch`, `--interval 2s` | No |
 | `history` | Operations log from `history.jsonl` (real removals only) | `--json`, `--limit N` | No |
 | `config` | Declared roots, allow-list categories, whitelist status | `--json` | No |
 | `rules --rules-path FILE` | Parse and validate a rule corpus (mcdu TOML, FreeMyDisk TOML, winapp2 INI) | `--rules-path` (repeatable), `--json` | No |
 | `installers` | macOS installer files (`.dmg/.pkg/.mpkg/.iso/.xip`) with header validation | `--dry-run/-n`, `--yes/-y`, `--permanent`, `--path DIR`, `--json` | Yes, to Trash by default |
 | `purge [DIR ...]` | Project build artifacts with age, nested-repo, empty and deploy-key guards | `--paths`, `--dry-run/-n`, `--yes/-y`, `--include-empty`, `--permanent`, `--min-age-days N`, `--json` | Yes, to Trash by default |
-| `uninstall <APP>` | User `.app` bundle plus Pearcleaner-style leftovers (sensitive paths skipped) | `--list`, `--dry-run/-n`, `--with-data`, `--keep-data`, `--permanent`, `--yes/-y`, `--json` | Yes, to Trash by default |
+| `uninstall <APP>` | User `.app` bundle plus Pearcleaner-style leftovers (sensitive paths skipped); `--orphans` reverse-path scan | `--list`, `--orphans`, `--dry-run/-n`, `--with-data`, `--keep-data`, `--permanent`, `--yes/-y`, `--json` | Yes, to Trash by default |
 | `optimize` | QuickLook refresh, DNS/SQLite/package reports, opt-in `/Library/Caches` | `--dry-run/-n`, `--system`, `--vacuum PATH`, `--whitelist`, `--json` | Only QuickLook refresh and explicit `--vacuum` |
 | `audit gargantua` | Read-only macOS catalog cross-check against user-supplied Gargantua YAML | `--rules-dir DIR`, `--json` | No |
 
@@ -223,7 +223,7 @@ named `mo`, `mole` and `bleachbit` next to `dialysis`. The same binary inspects
 `argv[0]` (or `DIALYSIS_FRONTEND=mo|bleachbit`) and switches front-end.
 
 **mole (`mo` / `mole`)**: `clean [--dry-run|-n] [--debug] [--whitelist]`,
-`uninstall --list|<app> [--dry-run] [--with-data|--keep-data] [--permanent]`,
+`uninstall --list|--orphans|<app> [--dry-run] [--with-data|--keep-data] [--permanent]`,
 `optimize [--dry-run] [--whitelist]`, `purge [DIR ...] [--paths] [--dry-run]
 [--include-empty] [--permanent] [--min-age-days N]`, `installer [--dry-run]
 [--permanent]`, report-only `slim`, `analyze`/`analyse [PATH] [--json]`,

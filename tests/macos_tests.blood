@@ -188,3 +188,35 @@ test "macOS catalog expands Application Support and container caches safely" {
         assert sys.is_some()
     }
 }
+
+test "Pearcleaner reverse-path orphan lookup matches installed apps" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-orphans")?
+        defer t.close()?
+        let home = t.path()
+        let app_dir = app.catalog.join2(app.catalog.join2(home.clone(), "Applications".clone()), "Example.app".clone())
+        let contents = app.catalog.join2(app_dir.clone(), "Contents".clone())
+        std.sys.Fs.make_dir_all(contents.clone())?
+        std.sys.write_text(app.catalog.join2(contents.clone(), "Info.plist".clone()), "<plist><dict><key>CFBundleIdentifier</key><string>com.example.app</string><key>CFBundleExecutable</key><string>example</string></dict></plist>".clone())?
+        let lib = app.catalog.join2(home.clone(), "Library".clone())
+        let known = app.catalog.join2(app.catalog.join2(lib.clone(), "Application Support".clone()), "com.example.app".clone())
+        let orphan_cache = app.catalog.join2(app.catalog.join2(lib.clone(), "Caches".clone()), "oldapp".clone())
+        let orphan_conf = app.catalog.join2(app.catalog.join2(lib.clone(), "Preferences".clone()), "com.orphan.app.plist".clone())
+        let sensitive = app.catalog.join2(app.catalog.join2(lib.clone(), "Keychains".clone()), "login.keychain-db".clone())
+        let prefs = app.catalog.join2(lib.clone(), "Preferences".clone())
+        for d in [known.clone(), orphan_cache.clone(), sensitive.clone(), prefs.clone()] { std.sys.Fs.make_dir_all(d.clone())? }
+        let blob = app.catalog.join2(orphan_cache.clone(), "blob".clone())
+        std.sys.write_text(blob, "xxxx")?
+        std.sys.write_text(orphan_conf.clone(), "plist")?
+        let items = app.macos.scan_orphan_leftovers(home.clone(), [])
+        let planned = Vec.new<str>()
+        for it in items.clone() {
+            if it.status == "planned" { planned.push(it.path.clone()) }
+        }
+        let joined = std.text.join(std.slice.to_vec(planned.clone()), "\n".clone())
+        assert joined.contains("oldapp".clone())
+        assert joined.contains("com.orphan.app.plist".clone())
+        assert !joined.contains("com.example.app".clone())
+        assert !joined.contains("login.keychain-db".clone())
+    }
+}

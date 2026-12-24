@@ -102,7 +102,8 @@ engine. Checkbox items are independent unless marked "depends on".
       user logs. (mole Windows)
 - [x] **WIN-03** Windows logs, installer cache, NVIDIA driver installers —
       exposed as report-only sizes under `report.windows`; deletion needs admin
-      and is intentionally not implemented. (mole Windows)
+      and is intentionally not implemented. Coverage rows are Partial to match
+      the report-only contract. (mole Windows)
 - [x] **WIN-04** App caches (Office, OneDrive, Google Drive, Adobe, Autodesk,
       Feishu), gaming platforms, game media behind `--game-media`.
       Implemented: expanded opt-in `cache.apps` and `cache.games`, plus
@@ -157,7 +158,8 @@ engine. Checkbox items are independent unless marked "depends on".
       `--with-data`, bundle-id resolution from Info.plist, Application
       Support/Caches/Containers/Group Containers/Preferences/Logs/Saved
       State/WebKit/HTTPStorages/LaunchAgents map, sensitive skip list,
-      running-app guard and system-app refusal.
+      running-app guard and system-app refusal; reverse-path `--orphans`
+      finds leftover-map entries no installed app owns (Trash by default).
 - [x] **MAC-07** `optimize`: `/Library/Caches` opt-in `system.caches`
       category, QuickLook cache refresh, DNS flush report-only, SQLite VACUUM
       only for an explicit validated `--vacuum PATH`.
@@ -175,21 +177,26 @@ engine. Checkbox items are independent unless marked "depends on".
 - [x] **AN-03** `find` command family modelled on Czkawka's tools; read-only
       preview first. Covered: `dup`, `empty-folders`, `big`, `disk-usage`,
       `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`,
-      `similar`, `recent` with Czkawka flags (`-d/-e/-E/-x/-P/-T/-R/-f`)
-      and JSON output; delete flags refused. Image/video/music/EXIF tools
-      remain open (AN-04).
+      `similar`, `recent`, `similar-images`, `similar-videos`, `same-music`,
+      `bad-extensions`, `video-optimizer`, `exif-remover` with Czkawka flags
+      (`-d/-e/-E/-x/-P/-T/-R/-f`) and JSON output; delete flags refused.
 - [ ] **AN-04** Duplicate finder algorithms beyond size+BLAKE3 (rmlint/fclones/jdupes)
-      and format-header checks for `find broken` / media similarity tools.
-      Progress: `find dup -s size|partial|hash`, `--partial-bytes`,
-      `--same-basename`, `--max-size`; media similarity tools remain.
+      and format-header checks for `find broken`. Progress: `find dup -s
+      size|partial|hash`, `--partial-bytes`, `--same-basename`, `--max-size`;
+      media similarity tools added (`similar-images`, `similar-videos`,
+      `same-music`, `bad-extensions`, `video-optimizer`, `exif-remover`) using
+      sampled fingerprints, ID3 tags and magic-byte signatures; full image
+      pixel decoding / perceptual hashes remain open.
 - [x] **AN-05** `purge` age/nested-repo/deploy-key guards (plus `--include-empty`,
       `--paths`, `--min-age-days`); `installer` header validation for
       `.dmg/.pkg/.exe/.msi/.deb/.rpm`. (mole)
-- [ ] **AN-06** `optimize` bounded maintenance is done (`mo optimize`: allow-listed
-      cache refresh + report-only checks, no privileged changes); `status`
-      dashboard sections remain.
+- [x] **AN-06** `optimize` bounded maintenance is done (`mo optimize`: allow-listed
+      cache refresh + report-only checks, no privileged changes); `status` now
+      includes read-only startup apps, services and `/proc` process sections.
 - [x] **AN-07** Recycle Bin/Trash routing for `purge`/`installer`/`uninstall`
       (trash by default, `--permanent` opt-in; collision-safe trash names).
+      `analyze --interactive` also supports dua-style mark/unmark/delete through
+      the validator (`m N`, `u N`, `d`).
 
 ## P4 — rule engine and infrastructure (M6)
 

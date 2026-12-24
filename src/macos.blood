@@ -963,6 +963,93 @@ pub fn collect_leftovers(entry: AppEntry, home: str, entries: Vec<str>, mut item
     }
 }
 
+
+// ---------------------------------------------------------------------------
+// Pearcleaner reverse-path (orphan) lookup: walk the leftover location map and
+// report entries that no installed application owns.
+
+fn installed_identities(apps: Vec<AppEntry>, home: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    let ids = Vec.new<str>()
+    for a in apps {
+        ids.push(std.text.lower(a.name.clone()))
+        let (bid, _exec) = bundle_info(a.path.clone(), home.clone())
+        if !bid.is_empty() {
+            ids.push(std.text.lower(bid.clone()))
+        }
+    }
+    ids
+}
+
+fn identity_matches(base_low: str, ids: Vec<str>) -> bool {
+    for id in ids.clone() {
+        if base_low == id { return true }
+        let dot_id = id.clone()
+        dot_id.push(".")
+        if base_low.starts_with(dot_id) { return true }
+        let dot_base = base_low.clone()
+        dot_base.push(".")
+        if id.starts_with(dot_base) { return true }
+    }
+    false
+}
+
+fn strip_leftover_suffix(name: str) -> str {
+    let n = name.clone()
+    if n.ends_with(".plist") { n = n[0u64..n.len() - 6u64].clone() }
+    if n.ends_with(".savedState") { n = n[0u64..n.len() - 11u64].clone() }
+    n
+}
+
+fn orphan_scan_roots(home: str) -> Vec<str> {
+    let lib = home_path(home.clone(), "Library".clone())
+    let roots = Vec.new<str>()
+    roots.push(join(lib.clone(), "Application Support".clone()))
+    roots.push(join(lib.clone(), "Caches".clone()))
+    roots.push(join(lib.clone(), "Containers".clone()))
+    roots.push(join(lib.clone(), "Group Containers".clone()))
+    roots.push(join(lib.clone(), "Preferences".clone()))
+    roots.push(join(lib.clone(), "Saved Application State".clone()))
+    roots.push(join(lib.clone(), "WebKit".clone()))
+    roots.push(join(lib.clone(), "HTTPStorages".clone()))
+    roots.push(join(lib.clone(), "Application Scripts".clone()))
+    roots.push(join(lib.clone(), "LaunchAgents".clone()))
+    roots.push(join(lib.clone(), "Logs".clone()))
+    roots
+}
+
+pub fn scan_orphan_leftovers(home: str, entries: Vec<str>) -> Vec<MacItem> needs { std.sys.Fs, std.sys.Process } {
+    let items = Vec.new<MacItem>()
+    let apps = list_apps(home.clone())
+    let ids = installed_identities(apps, home.clone())
+    for root in orphan_scan_roots(home.clone()) {
+        if !path_exists(root.clone()) { continue }
+        let listing = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => continue }
+        for e in listing {
+            let is_plist = e.name.ends_with(".plist")
+            if !is_plist && e.kind != .Dir { continue }
+            let base = strip_leftover_suffix(e.name.clone())
+            let low = std.text.lower(base.clone())
+            if low.is_empty() { continue }
+            if low.starts_with("com.apple.") || low == "cloudkit" || low == "apple" { continue }
+            if low.starts_with("diagnosticreports") || low.starts_with("crashreporter") { continue }
+            if identity_matches(low.clone(), ids.clone()) { continue }
+            let p = join(root.clone(), e.name.clone())
+            if is_sensitive_leftover(p.clone(), home.clone()) { continue }
+            let pr = parent_of(p.clone())
+            if pr.is_empty() { continue }
+            let check = validate_target(p.clone(), pr.clone(), home.clone(), entries.clone())
+            if !check.0 {
+                let status = if check.1 == "whitelisted" { "skipped".clone() } else { "refused".clone() }
+                items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
+                continue
+            }
+            let bytes = app.catalog.measure_path(p.clone())
+            items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: bytes, status: "planned".clone(), reason: "orphan leftover (no installed app)".clone() })
+        }
+    }
+    items
+}
+
 fn print_apps(apps: Vec<AppEntry>) needs { std.sys.Stdio } {
     let head = "dialysis uninstall · ".clone()
     std.text.push_u64(mut head, apps.len())
@@ -988,6 +1075,7 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
     let permanent = false
     let yes = false
     let json = false
+    let orphans = false
     let target = "".clone()
     let i: u64 = 1
     while i < args.len() {
@@ -1006,8 +1094,10 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
             yes = true
         } else if a == "--json" {
             json = true
+        } else if a == "--orphans" {
+            orphans = true
         } else if a == "--help" || a == "-h" {
-            out("Usage: dialysis uninstall --list [--json]\n       dialysis uninstall <APP|APP_PATH> [--dry-run|-n] [--with-data|--keep-data] [--permanent] [--yes] [--json]\n\nLists installed application bundles and removes a user-scoped .app bundle plus (with --with-data) validated Pearcleaner-style leftovers (Application Support, Caches, Containers, Group Containers, Preferences, Logs, Saved State, WebKit, HTTPStorages, LaunchAgents). Sensitive locations (Keychains, Cookies, Messages, Mail, Safari, Accounts, AddressBook) are always skipped. System apps are refused and need their vendor uninstaller.\n".clone())
+            out("Usage: dialysis uninstall --list [--json]\n       dialysis uninstall --orphans [--dry-run] [--permanent] [--yes] [--json]\n       dialysis uninstall <APP|APP_PATH> [--dry-run|-n] [--with-data|--keep-data] [--permanent] [--yes] [--json]\n\nLists installed application bundles and removes a user-scoped .app bundle plus (with --with-data) validated Pearcleaner-style leftovers (Application Support, Caches, Containers, Group Containers, Preferences, Logs, Saved State, WebKit, HTTPStorages, LaunchAgents). Sensitive locations (Keychains, Cookies, Messages, Mail, Safari, Accounts, AddressBook) are always skipped. System apps are refused and need their vendor uninstaller.\n".clone())
             return 0u8
         } else if a.starts_with("-") {
             let m = "uninstall: unknown option: ".clone()
@@ -1027,6 +1117,50 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
     if home.is_empty() {
         eprint("uninstall: HOME is not set\n".clone())
         return 1u8
+    }
+    if orphans {
+        let wl = load_whitelists(home.clone())
+        if !wl.ok {
+            eprint("uninstall: whitelist file exists but is unreadable; refusing to run\n".clone())
+            return 1u8
+        }
+        let found = scan_orphan_leftovers(home.clone(), wl.entries.clone())
+        let report = refresh_totals(MacReport { command: "uninstall".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: true, total_bytes: 0u64, items: found.clone(), refusals: 0u64 })
+        if dry || !yes {
+            if json { out(std.json.encode(report.clone())) } else { print_report("dialysis uninstall (orphans)".clone(), report.clone()) }
+            if json { out("\n".clone()) }
+            if report.refusals > 0u64 { return 3u8 }
+            return 0u8
+        }
+        let run_id = app.history.new_run_id()
+        let ts = app.history.now_rfc3339()
+        let final_items = Vec.new<MacItem>()
+        let failed = false
+        for it in found {
+            if it.status != "planned" {
+                final_items.push(it.clone())
+                continue
+            }
+            let root = parent_of(it.path.clone())
+            let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
+            if ok {
+                let how = if permanent { "permanent" } else { "trash" }
+                final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
+                log_item(home.clone(), run_id.clone(), ts.clone(), "uninstall".clone(), "uninstall".clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
+            } else if reason == "remove failed" || reason == "cannot move to trash" {
+                failed = true
+                final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
+            } else {
+                failed = true
+                final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
+            }
+        }
+        let final_report = refresh_totals(MacReport { command: "uninstall".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: false, total_bytes: 0u64, items: final_items, refusals: 0u64 })
+        if json { out(std.json.encode(final_report.clone())) } else { print_report("dialysis uninstall (orphans)".clone(), final_report.clone()) }
+        if json { out("\n".clone()) }
+        if final_report.refusals > 0u64 { return 3u8 }
+        if failed { return 4u8 }
+        return 0u8
     }
     if list {
         let apps = list_apps(home.clone())

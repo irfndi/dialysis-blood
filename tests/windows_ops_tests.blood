@@ -123,3 +123,12 @@ test "windows inventory parser fuzz" (seed: u64) {
         n += 1u64
     }
 }
+
+test "BCUninstaller registry leftover scanners are report-only keys" {
+    let keys = app.windows_ops.BCU_LEFTOVER_KEYS.clone()
+    assert keys.contains("FirewallRules".clone())
+    assert keys.contains("MMDevices".clone())
+    assert keys.contains("HeapLeakDetection".clone())
+    assert keys.contains("Tracing".clone())
+    assert keys.contains("AppCompatFlags".clone())
+}

@@ -745,7 +745,9 @@ pub fn undo_backup(backup_id: str, home: str, state_dir: str) -> UndoReport need
     UndoReport { command: "undo".clone(), backup_id: id, restored, failed, items }
 }
 
-const REGISTRY_PRIVACY_KEYS: str = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RunMRU|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RecentDocs|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Mru|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StreamMRU|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32\\OpenSavePidlMRU|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32\\LastVisitedPidlMRU|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\TypedPaths|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Search\\RecentApps|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ShellBags|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run|HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run|HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers|HKLM:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers|HKLM:\\SOFTWARE\\RegisteredApplications"
+pub const BCU_LEFTOVER_KEYS: str = "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules|HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio|HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Tracing|HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Tracing|HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\HeapLeakDetection|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\AppCompatFlags\\Layers|HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppCompatFlags\\Layers|HKLM:\\SOFTWARE\\RegisteredApplications"
+
+const REGISTRY_PRIVACY_KEYS: str = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RunMRU|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RecentDocs|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Mru|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StreamMRU|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32\\OpenSavePidlMRU|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32\\LastVisitedPidlMRU|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\TypedPaths|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Search\\RecentApps|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ShellBags|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run|HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 
 fn privacy_file_roots(home: str) -> Vec<str> needs { std.sys.Env } {
     let out = Vec.new<str>()
@@ -770,6 +772,7 @@ pub fn privacy_report(home: str) -> PrivacyReport needs { std.sys.Fs, std.sys.Pr
     }
     if app.platform.host() == .Windows {
         let keys = REGISTRY_PRIVACY_KEYS.split("|")
+        for k in BCU_LEFTOVER_KEYS.split("|") { keys.push(k.clone()) }
         for k in keys {
             let script = r#"if (Test-Path '"#
             script.push(k.clone())
