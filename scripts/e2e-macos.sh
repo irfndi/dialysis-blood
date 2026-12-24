@@ -62,11 +62,13 @@ write("Library/Application Support/com.1password.1password/Cache/p.bin", 50)
 write("Library/Containers/com.example.sandbox/Data/Library/Caches/c.bin", 120)
 write("Library/Group Containers/TEAM.com.example.sandbox/Library/Caches/g.bin", 80)
 write("Library/Containers/com.1password.1password/Data/Library/Caches/secret.bin", 60)
+os.makedirs(os.path.join(home, "Downloads"), exist_ok=True)
 with open(os.path.join(home, "Downloads/Install.dmg"), "wb") as f:
     f.write(b"koly" + b"x" * 508)
 write("Downloads/not-an-installer.dmg", 64)
 write("Projects/demo/node_modules/pkg/index.js", 140)
 write("Projects/demo/src/main.js", 20)
+os.makedirs(os.path.join(home, "Applications/Test.app/Contents"), exist_ok=True)
 with open(os.path.join(home, "Applications/Test.app/Contents/Info.plist"), "w") as f:
     f.write("<plist><dict><key>CFBundleIdentifier</key><string>com.example.test</string><key>CFBundleExecutable</key><string>Test</string></dict></plist>")
 write("Library/Application Support/com.example.test/data.bin", 40)
