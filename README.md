@@ -40,6 +40,8 @@ Single-column category list with live sizes, selection, dry-run toggle
 The TUI preselects only tier-1 default-on categories, marks tier-2 opt-in
 categories as opt-in (unchecked), and a permanent-delete confirmation requires
 typing `delete` then Enter (dry-run confirmation stays a single key).
+Report-only (`report.*`) rows are labelled `report only` and cannot be
+selected, matching the CLI's `✗ report only`; a dry-run confirm exits `0`.
 
 ### `dialysis clean --dry-run`
 
@@ -135,7 +137,8 @@ Publishing to `microsoft/winget-pkgs` is a manual step requiring a fork and PR.
 
 ### Build from source
 
-Requires Blood 0.0.22 and Clang 16+.
+Requires Blood 0.0.21 or newer (verified with 0.0.21 and 0.0.22) and Clang 16+.
+The installer below fetches the current Blood release.
 
 ```sh
 curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
@@ -144,6 +147,12 @@ blood pkg lock
 blood build -o dialysis
 ./dialysis --version
 ```
+
+The checked-in `package.lock` is current for Blood 0.0.22. `blood pkg lock`
+resolves the `tui`/`terminal` packages against the Blood repo and rewrites the
+pinned commits there when your Blood version points at different package
+revisions (0.0.21 rewrites all 9 pins); that is a local lock refresh, not a
+repository change — revert `package.lock` unless you intend to update the pin.
 
 ---
 
@@ -166,8 +175,8 @@ dialysis config                # show roots, allow-list and whitelist
 | `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--system`, `--docker`, `--json`, `--verbose/-v`, `--debug`, `--no-color`, `--mole-whitelist`, `--rules-path FILE` | Yes, permanently, after confirmation |
 | `analyze [path]` | Directory tree sizes and largest files | `--depth N`, `--top N`, `--largest N`, `--json`, `--no-color` | No |
 | `find <tool> -d DIR ...` | Czkawka-compatible finders (`dup`, `empty-folders`, `big`, `disk-usage`, `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`, `similar`, `recent`) | `-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `--days`, `--depth`, `--json` | No (delete flags refused) |
-| `status` | Disk free/total, top cache consumers, last cleanup | `--json`, `--watch`, `--interval 2s` | No |
-| `history` | Operations log from `history.jsonl` | `--json`, `--limit N` | No |
+| `status` | Disk free/total, top cache consumers, last cleanup total (`bytes · items · time` of the last run) | `--json`, `--watch`, `--interval 2s` | No |
+| `history` | Operations log from `history.jsonl` (real removals only) | `--json`, `--limit N` | No |
 | `config` | Declared roots, allow-list categories, whitelist status | `--json` | No |
 | `rules --rules-path FILE` | Parse and validate a rule corpus (mcdu TOML, FreeMyDisk TOML, winapp2 INI) | `--rules-path` (repeatable), `--json` | No |
 
@@ -189,7 +198,7 @@ respected.
 | `1` | Runtime error |
 | `2` | Usage error (unknown command/flag/category) |
 | `3` | Refused: validation or safety (root, failed validator, unreadable whitelist, missing `--yes` non-interactively) |
-| `4` | Partial: some categories or items were skipped |
+| `4` | Partial: a clean skipped a category or item (an in-use browser, an opt-in command, a rule that refused); a `--dry-run` preview of skipped or report-only categories still exits `0` |
 | `124` | A child command timed out (`DIALYSIS_COMMAND_TIMEOUT_SEC` / `MO_COMMAND_TIMEOUT_SEC`) |
 | `130` / `143` | Terminated by SIGINT / SIGTERM (default signal disposition) |
 
@@ -218,8 +227,13 @@ nothing.
 `--version/-v`, `--debug`, `--debug-log FILE`, `--no-delete-confirmation` (plus
 harmless no-ops such as `--no-uac`). Cleaner names are BleachBit-style aliases
 (`firefox.cache`, `system.tmp`, `thumbnails.cache`, ...) or native category ids
-(`cache.browsers`, `tmp.user`); `--list-cleaners` prints both. `--clean` removes
-without prompting, like BleachBit's CLI. `--shred`, `--overwrite`,
+(`cache.browsers`, `tmp.user`); `--list-cleaners` prints both. An alias is
+scoped to the cache roots its name implies: `npm.cache` only touches
+`~/.npm/_cacache` (not the rest of `cache.devtools`), `firefox.cache` only
+Firefox's caches (not Chrome/Brave), `yay.cache` only `~/.cache/yay`, and so on;
+naming a native category id cleans that whole category. The browser process
+guard is per browser, so a running Brave does not skip Firefox or Chrome
+cleaners. `--clean` removes without prompting, like BleachBit's CLI. `--shred`, `--overwrite`,
 `--wipe-empty-space`, `--gui`, `--update-winapp2` and `--comms-check` exit 1
 with a "not supported" message.
 
@@ -275,7 +289,7 @@ and never delete.
 | `cache.user` | on | `~/.cache/thumbnails`, `~/.cache/fontconfig` (allow-listed subdirectories only) | U |
 | `cache.devtools` | on | ~70 allow-listed dev caches: npm (`_cacache`, `_npx`)/yarn/pnpm/bun (including `~/.cache/.bun` and `~/.cache/bun`)/deno/node-gyp/electron, pip/uv/poetry/pyenv/rbenv, Go (`gotmp`, golangci-lint)/Cargo/rustup/zig, ffmpeg-sys/fframes, Blood, GitHub CLI, composer/bundler/rubygems/cpan/hex/opam, Gradle, Terraform, kubectl, Docker Buildx, cloud CLI logs, CI caches, Android, mise, Playwright, puppeteer, JetBrains, Omarchy, plus more | U |
 | `cache.headless_chrome` | off (B) | Headless Chrome and Chrome-for-Testing profile caches (`~/.cache/google-chrome-headless`, `~/.cache/google-chrome-for-testing-headless`); skipped while a headless browser runs | U |
-| `cache.browsers` | on | Firefox/Chrome/Chromium/Brave/Edge/Vivaldi/Zen caches, profile `Cache`/`Code Cache`/`GPUCache`/`Dawn*`/`GrShaderCache`/`GraphiteDawnCache` leaves, and root shader/component/crash caches; skipped while the browser is running | U |
+| `cache.browsers` | on | Firefox/Chrome/Chromium/Brave/Edge/Vivaldi/Zen caches, profile `Cache`/`Code Cache`/`GPUCache`/`Dawn*`/`GrShaderCache`/`GraphiteDawnCache` leaves, and root shader/component/crash caches; guarded per browser (a running Brave only skips Brave's roots) | U |
 | `cache.electron` | on | Slack, VS Code (+Insiders/Code-OSS/VSCodium), Cursor, Discord, Obsidian, Signal, Typora, Heroic caches and editor `CachedData`/`CachedExtensionVSIXs`/`logs`; skipped while running | U |
 | `cache.webkitgtk` | on | `~/.cache/webkitgtk/{WebKitCache,MediaCache}`; skipped while a WebKit app runs | U |
 | `cache.telegram` | on | Telegram Desktop `tdata/user_data*/{cache,media_cache}`; skipped while Telegram runs | U |
@@ -384,7 +398,10 @@ with exit code `3` (fail closed). The operations log is JSON Lines at
 `~/.local/state/dialysis/history.jsonl` on Linux/macOS and
 `%LOCALAPPDATA%\dialysis\state\history.jsonl` on Windows (override with
 `XDG_STATE_HOME` or `DIALYSIS_STATE_DIR`); disable logging with
-`DIALYSIS_NO_OPLOG=1` (or `MO_NO_OPLOG=1`).
+`DIALYSIS_NO_OPLOG=1` (or `MO_NO_OPLOG=1`). Only real removals (`result:
+"removed"`) are appended: dry-run previews, refused and skipped items stay out
+of the log and out of the `status` history counter. `status` reports the last
+clean run's total (`Last cleanup: 3.4 GB · 634 items · <time>`).
 
 ---
 
@@ -426,7 +443,10 @@ with exit code `3` (fail closed). The operations log is JSON Lines at
    `--yes`; running as root is refused.
 8. **Operations log.** JSONL with timestamp, command, category, path, bytes,
    result, reason, and run id. No network, no telemetry, no self-update.
-9. **Test hooks.** `DIALYSIS_TEST_ROOT` points the whole catalog at a sandbox
+9. **Skips are not refusals.** A symlink inside an allow-listed cache (for
+   example Arch's `~/.cache/fontconfig` symlink farm) is skipped and reported,
+   not treated as a safety refusal, and does not fail the exit code.
+10. **Test hooks.** `DIALYSIS_TEST_ROOT` points the whole catalog at a sandbox
    home; `DIALYSIS_DRY_RUN=1` forces dry-run.
 
 ---
@@ -439,7 +459,7 @@ The weight is on deep and adversarial checks rather than shallow unit coverage.
 |---|---|---|
 | Blood tests | `blood test` | CLI parsing, path validator adversarial cases, symlink attacks, size accounting, dry-run/real clean invariants, whitelist refusal, JSONL history, headless TUI |
 | Seeded fuzz | `./scripts/fuzz.sh` | Path-validator property fuzz (1000 cases/seed), category-resolver fuzz (200 cases/seed), rule-path property fuzz (400 cases/seed) and alias-name dispatch fuzz (500 cases/seed); override `DIALYSIS_FUZZ_SEEDS=0:64` |
-| End-to-end (Linux) | `./scripts/e2e.sh` | Builds the real binary and drives it against a temp fixture HOME: dry-run deletes nothing, real clean removes only allow-listed paths, history/analyze/status/config JSON, exit codes, unreadable whitelist, a TUI smoke under a real PTY, symlinked `mo`/`mole`/`bleachbit` alias dispatch with mole whitelist protection and honest refusals, BleachBit cleaner mapping, malicious-rule rejection, and the 124/143 exit codes |
+| End-to-end (Linux) | `./scripts/e2e.sh` | Builds the real binary and drives it against a temp fixture HOME: dry-run deletes nothing, real clean removes only allow-listed paths, history/analyze/status/config JSON, exit codes, unreadable whitelist, a TUI smoke under a real PTY, symlinked `mo`/`mole`/`bleachbit` alias dispatch with mole whitelist protection and honest refusals, BleachBit cleaner scoping and per-browser guarding, Arch-style fontconfig symlink skips, history/last-cleanup totals, malicious-rule rejection, and the 124/143 exit codes |
 | End-to-end (macOS) | `./scripts/e2e-macos.sh` | Runs on the macOS CI runner against a fixture HOME: `~/Library/Caches` allow-list with protected bundle skipping, `~/Library/Logs`, Xcode DerivedData, Homebrew cache, `~/.Trash`, saved state, history/status/config |
 | End-to-end (Windows) | `./scripts/e2e-windows.sh` | Cross-builds `dialysis.exe` on Ubuntu and smoke-runs it under Wine against a `C:\fixture` tree: `%TEMP%`, INetCache, dev-tool/Scoop caches, browser/Electron caches, Recycle Bin dry-run, history/status/config |
 | TLA+ model | `./scripts/check-tla.sh` | `specs/cleaner.tla` state machine (`SCAN → PLAN → CONFIRM → DELETE`, plus dry-run/cancel) checked with [everystate](https://github.com/mattzcarey/everystate); invariants: only allow-listed paths deleted, roots never deleted, dry-run and unconfirmed plans never delete. `cleaner_broken.tla` proves the check can fail |

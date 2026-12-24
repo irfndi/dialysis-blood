@@ -107,9 +107,12 @@ engine. Checkbox items are independent unless marked "depends on".
 - [ ] **WIN-09** Leftover scan with backup/undo: install location, Program
       Files orphans, uninstaller keys, shortcuts, startup, firewall, event log,
       tracing, COM, AppCompat flags. (BCUninstaller, Revo)
-- [ ] **WIN-10** Optional winapp2.ini ingestion (CC-BY-SA-4.0, opt-in,
+- [x] **WIN-10** Optional winapp2.ini ingestion (CC-BY-SA-4.0, opt-in,
       user-supplied; parser for detect/file/reg/exclude keys; deny private data
-      and registry deletion; safe cache/temp `FileKey` only).
+      and registry deletion; safe cache/temp `FileKey` only). Implemented with
+      case-insensitive env macros, `SpecialDetect`/`LangSecRef` ignored,
+      `RegKey`/`ExcludeKey` counted, privacy targets dropped, and 2,683/4,068
+      upstream sections honored on the Windows-host funnel.
 - [ ] **WIN-11** Report-only privacy list: MRU, recent documents, run dialog,
       search history, shellbags, jump lists.
 
@@ -150,14 +153,19 @@ engine. Checkbox items are independent unless marked "depends on".
 
 ## P4 — rule engine and infrastructure (M6)
 
-- [ ] **INF-01** Data-driven catalog/rule format validated by the single path
+- [x] **INF-01** Data-driven catalog/rule format validated by the single path
       funnel (CleanerML/winapp2 field semantics: detect, include, exclude,
-      selector, owner, age guard).
+      selector, owner, age guard). Implemented for mcdu/FreeMyDisk/winapp2/
+      CleanerML; detect/exclude metadata is skipped, include targets are
+      funnel-validated, locking processes and age guards are honored.
 - [ ] **INF-02** Rule selectors: `versions:<symlink>`, `obsolete`,
       `suffix:.ext`, `except:<name>`, `tool:<uv|go>`.
 - [ ] **INF-03** Process/ownership registry per OS; unknown process state ⇒
       skip.
-- [ ] **INF-04** Attribution + opt-in downloads for third-party rule corpora.
+- [x] **INF-04** Attribution + opt-in downloads for third-party rule corpora.
+      Attribution and license notes live in `corpora/README.md`; corpora are
+      user-supplied through `--rules-path` (no automatic download or bundled
+      CC-BY-SA/GPL data).
 
 ## P5 — drop-in compatibility (DD-01..DD-15)
 
@@ -193,11 +201,14 @@ under `corpora/mcdu/`.
       `default_selected`, `platform`, `min_age_hours`, `locking_processes`,
       targets (`path` + glob `pattern` + matcher), `protect_subpaths`,
       `skipped_keys`; every rule runs through the existing fail-closed funnel.
-- [ ] **DD-10 (P2)** winapp2.ini loader is implemented (user-supplied path,
+- [x] **DD-10 (P2)** winapp2.ini loader is implemented (user-supplied path,
       `FileKey` only, `RegKey`/`ExcludeKey` counted and never interpreted,
-      Windows-only). Remaining: attribution file and `--update-winapp2` download.
-- [ ] **DD-11 (P2)** CleanerML loader for BleachBit XMLs (allow-list of
+      Windows-only) with attribution in `corpora/README.md`. `--update-winapp2`
+      remains an honest refusal; load a local corpus with `--rules-path`.
+- [x] **DD-11 (P2)** CleanerML loader for BleachBit XMLs (allow-list of
       `delete`/`path`/`search` actions; reject command/shred/truncate/sqlite3).
+      Vars, glob/walk/file searches, OS filters and privacy filtering are
+      implemented; 75/109 upstream cleaners are honored on Linux.
 - [ ] **DD-12 (P2)** macOS catalog cross-check against Gargantua.
 - [x] **DD-13 (P2)** FreeMyDisk TOML loader supports `[rule]`/`[targets]`/
       `[disposal]` with `locking_processes` and `protect_subpaths`; GPL data is

@@ -1623,6 +1623,7 @@ pub struct Scan {
     pub roots: Vec<str>
     pub candidates: Vec<Candidate>
     pub skipped_reason: str
+    pub blocked_reason: str
     pub refused: Vec<ItemResult>
     pub whitelisted: Vec<ItemResult>
 }
@@ -1726,13 +1727,13 @@ fn rustup_candidate_ok(home: str, name: str) -> bool needs { std.sys.Fs } {
     active != name
 }
 
-struct OwnerRoot {
+pub struct OwnerRoot {
     cat_idx: u64,
     cat_id: str,
     root: str,
 }
 
-struct BlockedRoot {
+pub struct BlockedRoot {
     root: str,
     reason: str,
 }
@@ -1787,12 +1788,26 @@ fn owner_of(roots: Vec<OwnerRoot>, path: str, self_idx: u64) -> u64 {
 fn build_blocked_roots(home: str) -> Vec<BlockedRoot> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let out = Vec.new<BlockedRoot>()
     for c in categories() {
-        if c.is_command { continue }
-        if running_process(c.clone()) is .Some(proc_name) {
-            let reason = proc_name.clone()
-            reason.push(" is running")
-            for r in expand_roots(c.clone(), home.clone()) {
-                out.push(BlockedRoot { root: r.clone(), reason: reason.clone() })
+        if c.is_command || c.procs.len() == 0u64 { continue }
+        let running = Vec.new<str>()
+        for p in c.procs.clone() {
+            if process_running(p) {
+                let same = false
+                for r in running.clone() { if r == p { same = true } }
+                if !same { running.push(p.clone()) }
+            }
+        }
+        if running.len() == 0u64 { continue }
+        for r in expand_roots(c.clone(), home.clone()) {
+            for p in browser_guard_procs(r.clone(), c.procs.clone()) {
+                let is_up = false
+                for up in running.clone() { if up == p { is_up = true } }
+                if is_up {
+                    let reason = p.clone()
+                    reason.push(" is running")
+                    out.push(BlockedRoot { root: r.clone(), reason: reason.clone() })
+                    break
+                }
             }
         }
     }
@@ -1806,28 +1821,93 @@ fn blocked_reason(roots: Vec<BlockedRoot>, path: str) -> str {
     "".clone()
 }
 
+fn root_matches_scope(root: str, scope: Vec<str>) -> bool {
+    if scope.len() == 0u64 { return true }
+    let low = std.text.lower(root.clone())
+    for marker in scope {
+        if low.contains(std.text.lower(marker.clone())) { return true }
+    }
+    false
+}
+
+/// Narrows cache.browsers' category-wide guard to the browser owning `root`:
+/// a running Brave never blocks Firefox/Chrome caches and vice versa.
+pub fn browser_guard_procs(root: str, all: Vec<str>) -> Vec<str> {
+    let low = std.text.lower(root.clone())
+    let wanted = Vec.new<str>()
+    if low.contains("mozilla") || low.contains("firefox") {
+        wanted.push("firefox".clone())
+        wanted.push("firefox-esr".clone())
+    } else if low.contains("brave") {
+        wanted.push("brave".clone())
+    } else if low.contains("chromium") {
+        wanted.push("chromium".clone())
+    } else if low.contains("chrome") {
+        wanted.push("chrome".clone())
+    } else if low.contains("edge") {
+        wanted.push("msedge".clone())
+    } else if low.contains("vivaldi") {
+        wanted.push("vivaldi-bin".clone())
+    } else if low.contains("/zen") || low.contains("\\zen") {
+        wanted.push("zen".clone())
+        wanted.push("zen-bin".clone())
+    }
+    let out = Vec.new<str>()
+    for p in all.clone() {
+        for w in wanted.clone() {
+            if p == w { out.push(p.clone()) }
+        }
+    }
+    if out.len() == 0u64 { return all.clone() }
+    out
+}
+
+pub struct ScanCtx {
+    pub owner_roots: Vec<OwnerRoot>,
+    pub blocked_roots: Vec<BlockedRoot>,
+}
+
+/// Builds the root-ownership and running-app tables once per batch so a
+/// multi-category scan does not rebuild them for every category.
+pub fn scan_ctx(home: str) -> ScanCtx needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    ScanCtx { owner_roots: build_owner_roots(home.clone()), blocked_roots: build_blocked_roots(home.clone()) }
+}
+
 /// Enumerates and validates deletion candidates for one category.
 /// No filesystem mutation happens here: the same scan feeds both the
 /// dry-run preview and the real deletion pass.
 pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    scan_category_scoped(cat, home, whitelist, gpu, Vec.new<str>())
+}
+
+/// Like `scan_category`, but restricted to the declared roots containing one
+/// of `scope`'s path markers (an empty scope scans every root). Used by the
+/// BleachBit cleaner aliases so `npm.cache` only touches npm's cache.
+pub fn scan_category_scoped(cat: Category, home: str, whitelist: Vec<str>, gpu: bool, scope: Vec<str>) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    let ctx = scan_ctx(home.clone())
+    scan_category_with_ctx(cat, home, whitelist, gpu, scope, ctx)
+}
+
+/// Scoped scan reusing prebuilt root-ownership/running-app tables.
+pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu: bool, scope: Vec<str>, ctx: ScanCtx) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let candidates = Vec.new<Candidate>()
     let refused = Vec.new<ItemResult>()
     let whitelisted = Vec.new<ItemResult>()
     let skipped = ""
     if cat.is_command {
-        return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: skipped, refused, whitelisted }
-    }
-    if running_process(cat.clone()) is .Some(proc_name) {
-        let reason = proc_name.clone()
-        reason.push(" is running")
-        return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: reason, refused, whitelisted }
+        return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: skipped, blocked_reason: "", refused, whitelisted }
     }
     let p = app.platform.host()
-    let roots = expand_roots(cat.clone(), home.clone())
+    let all_roots = expand_roots(cat.clone(), home.clone())
+    let roots = Vec.new<str>()
+    for r in all_roots {
+        if root_matches_scope(r.clone(), scope.clone()) { push_unique(mut roots, r.clone()) }
+    }
     let self_idx = category_idx(cat.id.clone())
-    let owner_roots = build_owner_roots(home.clone())
-    let blocked_roots = build_blocked_roots(home.clone())
+    let owner_roots = ctx.owner_roots.clone()
+    let blocked_roots = ctx.blocked_roots.clone()
     let now_ns = std.sys.Clock.wall().ns
+    let blocked_seen = ""
     for root in roots {
         let rv = app.safety.validate_root(root.clone(), home.clone())
         if !rv.allowed {
@@ -1848,6 +1928,7 @@ pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -
             if owner_of(owner_roots.clone(), path.clone(), self_idx) != self_idx { continue }
             let blocked = blocked_reason(blocked_roots.clone(), path.clone())
             if !blocked.is_empty() {
+                if blocked_seen.is_empty() { blocked_seen = blocked.clone() }
                 whitelisted.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "skipped", reason: blocked })
                 continue
             }
@@ -1881,7 +1962,11 @@ pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -
             }
             let verdict = app.safety.validate_candidate(path.clone(), root.clone(), home.clone())
             if !verdict.allowed {
-                refused.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "refused", reason: verdict.reason.clone() })
+                if verdict.reason == "candidate is a symlink" {
+                    whitelisted.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "skipped", reason: "symlink (not followed)".clone() })
+                } else {
+                    refused.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "refused", reason: verdict.reason.clone() })
+                }
                 continue
             }
             let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => continue }
@@ -1899,7 +1984,7 @@ pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -
             })
         }
     }
-    Scan { category: cat.clone(), roots, candidates, skipped_reason: skipped, refused, whitelisted }
+    Scan { category: cat.clone(), roots, candidates, skipped_reason: skipped, blocked_reason: blocked_seen, refused, whitelisted }
 }
 
 /// The single removal funnel. Re-validates immediately before deleting.
