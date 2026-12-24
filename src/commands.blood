@@ -175,6 +175,7 @@ pub fn status_snapshot(home: str, state_dir: str) -> StatusReport needs { std.sy
     for cat in cats {
         if cat.is_command { continue }
         if cat.id == "tmp.user" { continue }
+        if app.catalog.is_report_only(cat.clone()) { continue }
         let roots = app.catalog.expand_roots(cat.clone(), home.clone())
         let bytes: u64 = 0
         for root in roots {

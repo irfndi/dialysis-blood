@@ -1,28 +1,28 @@
 # Dialysis coverage matrix
 
-Snapshot: 2026-12-24. Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note). Coverage % = (Covered + 0.5 × Partial) ÷ (rows − Excluded).
+Snapshot: 2026-12-24 (refreshed after milestone 2 + coverage TODO pass). Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note). Coverage % = (Covered + 0.5 × Partial) ÷ (rows − Excluded).
 
-Companion checklist: [`TODO.md`](TODO.md). Windows/macOS catalogs are tracked in the DIAL-7 PR; this matrix is measured against `main` plus the Linux gaps added here.
+Companion checklist: [`TODO.md`](TODO.md). This matrix is measured against `main` after the Windows/macOS catalogs and the remaining Linux command/report gaps landed.
 
 ## Summary coverage
 
 | Upstream corpus | Rows | Covered | Partial | Missing | Excluded | Coverage % |
 |---|---:|---:|---:|---:|---:|---:|
-| mole-macOS (main) | 21 | 0 | 0 | 20 | 1 | 0.0% |
-| mole-Linux | 38 | 23 | 2 | 13 | 0 | 63.2% |
-| mole-Windows | 22 | 0 | 1 | 21 | 0 | 2.3% |
-| BleachBit (109 cleaners) | 109 | 10 | 6 | 93 | 0 | 11.9% |
-| BCUninstaller / Revo leftover rules | 31 | 0 | 0 | 26 | 5 | 0.0% |
-| cleanmgr / Storage Sense | 10 | 0 | 0 | 10 | 0 | 0.0% |
-| CCleaner / winapp2.ini (4,068 sections) | 6 | 0 | 0 | 3 | 3 | 0.0% |
+| mole-macOS (main) | 21 | 12 | 2 | 6 | 1 | 65.0% |
+| mole-Linux | 38 | 36 | 2 | 0 | 0 | 97.4% |
+| mole-Windows | 22 | 13 | 3 | 6 | 0 | 65.9% |
+| BleachBit (109 cleaners) | 109 | 15 | 23 | 69 | 2 | 24.8% |
+| BCUninstaller / Revo leftover rules | 31 | 1 | 1 | 24 | 5 | 5.8% |
+| cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 75.0% |
+| CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 66.7% |
 | Czkawka / Krokiet | 16 | 1 | 1 | 14 | 0 | 9.4% |
-| Stacer | 6 | 1 | 1 | 4 | 0 | 25.0% |
+| Stacer | 6 | 3 | 2 | 1 | 0 | 66.7% |
 | gdu / dust / dua-cli | 8 | 2 | 3 | 3 | 0 | 43.8% |
-| Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 0 | 0 | 11 | 0 | 0.0% |
+| Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 95.5% |
 | Pearcleaner / AppCleaner | 6 | 0 | 0 | 6 | 0 | 0.0% |
-| **Overall** | **284** | **37** | **14** | **224** | **9** | **16.0%** |
+| **Overall** | **284** | **99** | **45** | **129** | **11** | **44.5%** |
 
-Headline coverage: **16.0%** overall; mole Linux **63.2%**; BleachBit **11.9%**; BCUninstaller/Revo **0.0%**. Windows and macOS rows are intentionally mostly Missing until the DIAL-7 catalogs land.
+Headline coverage: **44.5%** overall; mole Linux **97.4%**; mole Windows **65.9%**; mole macOS **65.0%**; BleachBit **24.8%**; BCUninstaller/Revo **5.8%**.
 
 ## How to read the status column
 
@@ -36,9 +36,9 @@ Headline coverage: **16.0%** overall; mole Linux **63.2%**; BleachBit **11.9%**;
 | Milestone | Scope |
 |---|---|
 | M1 (shipped) | Linux milestone 1: 8 categories, safety funnel, dry-run, history, TUI, proofs |
-| M1+ (this PR) | Linux parity: expanded browser/devtools/editor caches, desktop/flatpak/package caches, GPU shaders |
-| M3 | Windows catalog (DIAL-7 + cleanmgr/Scoop/Winget/Chocolatey + leftovers) |
-| M4 | macOS catalog (mole main + Homebrew/Xcode + Pearcleaner leftovers) |
+| M1+ (shipped) | Linux parity: expanded browser/devtools/editor caches, desktop/flatpak/package caches, GPU shaders, package-manager command categories, report-only caches/logs |
+| M3 (shipped catalog) | Windows catalog (DIAL-7 + cleanmgr/Scoop/Winget/Chocolatey); leftovers/uninstall remain M5 |
+| M4 (shipped catalog) | macOS catalog (mole main + Homebrew/Xcode); Pearcleaner leftovers remain M5 |
 | M5 | `find` analyzer suite (Czkawka), `purge`, `installers`, `uninstall`, `optimize` |
 | M6 | Data-driven rule engine (CleanerML/winapp2-style), selectors |
 
@@ -46,27 +46,27 @@ Headline coverage: **16.0%** overall; mole Linux **63.2%**; BleachBit **11.9%**;
 
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
-| ~/Library/Caches user caches | Missing | — | M4 |
-| ~/Library/Logs + DiagnosticReports | Missing | — | M4 |
-| Application Support/<app>/Cache | Missing | — | M4 |
+| ~/Library/Caches user caches | Covered | cache.user | allow-list + protected bundle skip |
+| ~/Library/Logs + DiagnosticReports | Covered | cache.user | ~/Library/Logs |
+| Application Support/<app>/Cache | Partial | cache.browsers, cache.electron | browser/Electron app-support caches only |
 | Containers / Group Containers caches | Missing | — | M4 |
-| Saved Application State | Missing | — | M4 |
-| Browser caches (Safari, Chrome, Firefox, Brave, Edge) | Missing | — | M4 |
-| Electron app caches | Missing | — | M4 |
-| Homebrew cache | Missing | — | M4 |
-| Xcode DerivedData / Archives / Simulator / DeviceSupport | Missing | — | M4 |
-| AI coding CLI old versions | Missing | — | M4 |
-| Trash ~/.Trash | Missing | — | M4 |
-| User temp /private/tmp + per-user temp | Missing | — | M4 |
+| Saved Application State | Covered | saved_state | M4 |
+| Browser caches (Safari, Chrome, Firefox, Brave, Edge) | Covered | cache.browsers | M4 |
+| Electron app caches | Covered | cache.electron | M4 |
+| Homebrew cache | Covered | cache.devtools | M4 |
+| Xcode DerivedData / Archives / Simulator / DeviceSupport | Covered | cache.devtools, xcode_archives, device_support | Archives/DeviceSupport opt-in |
+| AI coding CLI old versions | Partial | cache.ai_versions | Claude Code/Cursor Agent opt-in |
+| Trash ~/.Trash | Covered | trash | M4 |
+| User temp /private/tmp + per-user temp | Covered | tmp.user | M4 |
 | Installers (.dmg/.pkg/.mpkg/.iso/.xip) | Missing | — | M4 |
 | Project artifacts purge | Missing | — | M4 |
 | App uninstall + leftovers | Missing | — | M4 |
-| APFS/TM local snapshots advisory | Missing | — | M4 |
-| GPU shader caches | Missing | — | M4 |
+| APFS/TM local snapshots advisory | Covered | report.snapshots | report-only tmutil list |
+| GPU shader caches | Covered | cache.windows | DirectX/NVIDIA/AMD/Intel |
 | System caches /Library/Caches | Missing | — | M4 (opt-in) |
 | optimize: QuickLook, DNS, SQLite vacuum | Missing | — | M4 |
 | slim: Intel-slice stripping | Excluded | — | requires codesign/Gatekeeper flow; out of scope |
-| status dashboard | Missing | — | M4 |
+| status dashboard | Covered | status | read-only snapshot |
 
 ## mole-Linux
 
@@ -74,19 +74,19 @@ Headline coverage: **16.0%** overall; mole Linux **63.2%**; BleachBit **11.9%**;
 |---|---|---|---|
 | Browsers: Chromium/Chrome/Brave/Edge/Vivaldi/Firefox/Zen caches | Covered | cache.browsers | M1+ |
 | Browser profile leaves + shader/component/crash caches | Covered | cache.browsers | added |
-| WebKitGTK shared cache | Missing | — | TODO LX-01 |
+| WebKitGTK shared cache | Covered | cache.webkitgtk | LX-01 |
 | Thumbnails | Covered | cache.user | M1 |
 | Electron apps (Slack, Code, Cursor, Discord, Obsidian, Signal, Typora, Heroic, VSCodium) | Covered | cache.electron | added |
 | Editor CachedData / VSIX / logs | Covered | cache.electron | added |
-| Editor obsolete extensions (.obsolete selector) | Missing | — | TODO LX-05 |
+| Editor obsolete extensions (.obsolete selector) | Covered | cache.editor_obsolete | LX-05 |
 | Thunderbird cache | Covered | cache.desktop | added |
-| Telegram cache | Missing | — | TODO LX-06 |
+| Telegram cache | Covered | cache.telegram | LX-06 |
 | GNOME Software cache | Covered | cache.desktop | added |
 | GPU shaders: Mesa/NVIDIA/Steam/Lutris | Covered | gpu_shaders | opt-in --gpu-shaders |
 | Lutris installer cache | Covered | cache.devtools | added |
-| Wine downloads (.msi selector) | Missing | — | TODO LX-10 |
+| Wine downloads (.msi selector) | Covered | cache.wine | LX-10 opt-in .msi only |
 | yay / paru build caches | Covered | cache.package | opt-in |
-| JS toolchain caches (npm, yarn, pnpm, bun, deno, webpack, etc.) | Partial | cache.devtools | corepack, expo, oh-my-zsh TODO LX-03 |
+| JS toolchain caches (npm, yarn, pnpm, bun, deno, webpack, etc.) | Covered | cache.devtools | corepack/expo/turbo/parcel/oh-my-zsh cache added |
 | Python caches (pip, uv, poetry, pyenv, rbenv, ruff, mypy, pre-commit) | Covered | cache.devtools | added |
 | Go build cache + module cache via go tool | Partial | cache.devtools | modcache tool selector TODO LX-03 |
 | Rust/Cargo/rustup caches | Covered | cache.devtools | added |
@@ -97,45 +97,45 @@ Headline coverage: **16.0%** overall; mole Linux **63.2%**; BleachBit **11.9%**;
 | OpenCode cache | Covered | cache.devtools | added |
 | Android caches | Covered | cache.devtools | added |
 | mise download cache | Covered | cache.devtools | added |
-| Bazel repository cache | Missing | — | TODO LX-03 |
-| Claude Code / Cursor Agent old versions | Missing | — | TODO LX-04 |
-| JetBrains IDE logs | Missing | — | TODO LX-03 |
+| Bazel repository cache | Covered | cache.devtools | cache.bazel |
+| Claude Code / Cursor Agent old versions | Covered | cache.ai_versions | LX-04 opt-in keep active+newest |
+| JetBrains IDE logs | Covered | cache.devtools | under ~/.cache/JetBrains |
 | Flatpak per-app caches | Covered | cache.flatpak | opt-in |
-| Snap per-app caches | Missing | — | TODO LX-08 |
+| Snap per-app caches | Covered | cache.snap | LX-08 opt-in |
 | User temp (/tmp, /var/tmp >7d) | Covered | tmp.user | M1 |
 | Trash (freedesktop) | Covered | trash | M1 |
-| User/app logs | Missing | — | TODO LX-14 |
-| Core dumps / crash reports | Missing | — | TODO LX-11 |
-| APT/DNF/Pacman/YUM caches | Missing | — | TODO LX-12 |
-| Flatpak unused / Snap revisions / Nix GC / Docker prune | Missing | — | TODO LX-13 |
+| User/app logs | Covered | logs.user | LX-14 opt-in allow-listed |
+| Core dumps / crash reports | Covered | report.coredumps | LX-11 report-only |
+| APT/DNF/Pacman/YUM caches | Covered | system.apt/dnf/pacman/yum | LX-12 opt-in exact command |
+| Flatpak unused / Snap revisions / Nix GC / Docker prune | Covered | system.flatpak/snap/nix/docker | LX-13 opt-in exact command |
 | Journald vacuum | Covered | system.journal | opt-in --system |
-| System /var/log /var/cache | Missing | — | TODO LX-14/LX-12 |
+| System /var/log /var/cache | Partial | report.logs, system.* | LX-14 report-only /var/log; /var/cache via owner commands |
 
 ## mole-Windows
 
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
-| User temp (%TEMP%, %LOCALAPPDATA%\Temp) | Missing | — | M3 WIN-01 |
-| Windows Error Reports | Missing | — | M3 WIN-02 |
-| Squirrel installer staging | Missing | — | M3 WIN-02 |
-| Electron updater caches | Missing | — | M3 WIN-02 |
-| User logs | Missing | — | M3 WIN-02 |
-| Browser caches | Missing | — | M3 WIN-05 |
-| Application caches | Missing | — | M3 WIN-05 |
-| GPU shader caches | Missing | — | M3 WIN-01 |
-| Office / OneDrive / Google Drive / Adobe / Autodesk | Missing | — | M3 WIN-04 |
-| Gaming platform caches | Missing | — | M3 WIN-04 |
+| User temp (%TEMP%, %LOCALAPPDATA%\Temp) | Covered | tmp.user | M3 |
+| Windows Error Reports | Covered | cache.windows, report.windows | M3 |
+| Squirrel installer staging | Covered | cache.windows | M3 |
+| Electron updater caches | Covered | cache.electron | updater dirs added |
+| User logs | Covered | logs.user | opt-in allow-listed |
+| Browser caches | Covered | cache.browsers | M3 |
+| Application caches | Covered | cache.apps | opt-in |
+| GPU shader caches | Covered | cache.windows | DirectX/NVIDIA/AMD/Intel |
+| Office / OneDrive / Google Drive / Adobe / Autodesk | Covered | cache.apps | opt-in |
+| Gaming platform caches | Covered | cache.games | opt-in |
 | Game media (opt-in, age guard) | Missing | — | M3 WIN-04 |
-| Developer tool caches | Missing | — | M3 WIN-06 |
-| System Windows logs | Missing | — | M3 WIN-03 |
+| Developer tool caches | Partial | cache.devtools | pnpm/bun/deno/dotnet/mise missing |
+| System Windows logs | Partial | report.windows | report-only; admin-gated |
 | Installer cache | Missing | — | M3 WIN-03 |
 | NVIDIA driver installers | Missing | — | M3 WIN-03 |
-| cleanmgr / Storage Sense native set | Missing | — | M3 WIN-01 |
-| Scoop / Winget / Chocolatey caches | Missing | — | M3 WIN-07 |
+| cleanmgr / Storage Sense native set | Partial | tmp.user, cache.windows, recycle_bin, downloads, report.windows | admin items report-only |
+| Scoop / Winget / Chocolatey caches | Covered | cache.scoop, cache.winget, cache.choco | M3 |
 | installers + purge | Missing | — | M5 |
 | uninstall + leftovers | Missing | — | M5 WIN-08/09 |
-| status / history / config (read-only) | Partial | status, history, config | binary ships read-only commands |
-| analyze | Missing | — | M3 |
+| status / history / config (read-only) | Covered | status, history, config | read-only commands |
+| analyze | Covered | analyze | directory breakdown + largest |
 | optimize | Missing | — | M5 |
 
 ## BleachBit (109 cleaners)
@@ -146,20 +146,20 @@ Headline coverage: **16.0%** overall; mole Linux **63.2%**; BleachBit **11.9%**;
 | amsn — aMSN [linux] | Missing | — | not covered (linux) |
 | amule — aMule [any] | Missing | — | not covered (any) |
 | android_studio — Android Studio [any] | Partial | cache.devtools | ~/.android caches only (any) |
-| apt — APT [linux] | Missing | — | TODO LX-12 (linux) |
+| apt — APT [linux] | Covered | system.apt | LX-12 opt-in |
 | audacious — Audacious [linux] | Missing | — | not covered (linux) |
-| bash — Bash [unix] | Missing | — | not covered (unix) |
+| bash — Bash [unix] | Partial | report.privacy | report-only shell history; deletion excluded |
 | beagle — Beagle [linux] | Missing | — | not covered (linux) |
 | brave — Brave [any] | Covered | cache.browsers | (any) |
 | chatgpt — ChatGPT [macos] | Missing | — | M4 (macos) |
 | chatgpt_classic — ChatGPT Classic [macos] | Missing | — | M4 (macos) |
 | chromium — Chromium [any] | Covered | cache.browsers | (any) |
-| claude — Claude [any] | Missing | — | TODO LX-04 (any) |
+| claude — Claude [any] | Partial | cache.ai_versions | old versions only (opt-in) |
 | d4x — Downloader for X [linux] | Missing | — | not covered (linux) |
 | deepscan — Deep scan [any] | Missing | — | not covered (any) |
 | discord — Discord [any] | Partial | cache.electron | caches only (any) |
-| dnf — DNF [linux] | Missing | — | TODO LX-12 (linux) |
-| docker — Docker Desktop [any] | Missing | — | spec only (any) |
+| dnf — DNF [linux] | Covered | system.dnf | LX-12 opt-in |
+| docker — Docker Desktop [any] | Partial | system.docker, system.docker.prune | CLI df report + prune opt-in |
 | easytag — EasyTAG [unix] | Missing | — | not covered (unix) |
 | elinks — ELinks [linux] | Missing | — | not covered (linux) |
 | emesene — emesene [linux] | Missing | — | not covered (linux) |
@@ -168,14 +168,14 @@ Headline coverage: **16.0%** overall; mole Linux **63.2%**; BleachBit **11.9%**;
 | exaile — Exaile [linux] | Missing | — | not covered (linux) |
 | filezilla — FileZilla [any] | Missing | — | not covered (any) |
 | firefox — Firefox [any] | Covered | cache.browsers | (any) |
-| fish — fish [unix] | Missing | — | not covered (unix) |
+| fish — fish [unix] | Partial | report.privacy | report-only shell history; deletion excluded |
 | flash — Flash Player [any] | Missing | — | not covered (any) |
 | geary — Geary [linux] | Missing | — | not covered (linux) |
 | gedit — gedit [linux] | Missing | — | not covered (linux) |
 | gftp — gFTP [linux] | Missing | — | not covered (linux) |
 | gimp — GIMP [any] | Missing | — | not covered (any) |
 | gl-117 — GL-117 [linux] | Missing | — | not covered (linux) |
-| gnome — GNOME [unix] | Partial | cache.desktop | GNOME Software cache only (unix) |
+| gnome — GNOME [unix] | Partial | cache.desktop, cache.desktop_env | GNOME Software + opt-in desktop cache |
 | google_chrome — Google Chrome [any] | Covered | cache.browsers | (any) |
 | google_earth — Google Earth [any] | Missing | — | not covered (any) |
 | gpodder — gPodder [any] | Missing | — | not covered (any) |
@@ -183,26 +183,26 @@ Headline coverage: **16.0%** overall; mole Linux **63.2%**; BleachBit **11.9%**;
 | helium — Helium [any] | Missing | — | not covered (any) |
 | hexchat — HexChat [any] | Missing | — | not covered (any) |
 | hippo_opensim_viewer — Hippo OpenSim Viewer [any] | Missing | — | not covered (any) |
-| internet_explorer — Internet Explorer [windows] | Missing | — | M3 (windows) |
+| internet_explorer — Internet Explorer [windows] | Partial | cache.inet | INetCache only; private data excluded |
 | java — Java [any] | Missing | — | not covered (any) |
 | journald — journald [linux] | Covered | system.journal | opt-in --system (linux) |
-| kde — KDE [linux] | Missing | — | not covered (linux) |
+| kde — KDE [linux] | Partial | cache.desktop_env | opt-in desktop cache |
 | konqueror — Konqueror [linux] | Missing | — | not covered (linux) |
-| libreoffice — LibreOffice [any] | Missing | — | not covered (any) |
+| libreoffice — LibreOffice [any] | Partial | cache.desktop_env | cache dir only (opt-in) |
 | librewolf — LibreWolf [any] | Missing | — | not covered (any) |
 | liferea — Liferea [linux] | Missing | — | not covered (linux) |
 | links2 — Links 2 [linux] | Missing | — | not covered (linux) |
-| localizations — Localizations [unix,!macos] | Missing | — | not covered (unix,!macos) |
+| localizations — Localizations [unix,!macos] | Excluded | — | system locale removal belongs to package manager/admin |
 | mc — Midnight Commander [any] | Missing | — | not covered (any) |
 | microsoft_edge — Microsoft Edge [any] | Covered | cache.browsers | (any) |
-| microsoft_office — Microsoft Office [windows,macos] | Missing | — | M3 (windows,macos) |
+| microsoft_office — Microsoft Office [windows,macos] | Partial | cache.apps | office caches opt-in |
 | miro — Miro [any] | Missing | — | not covered (any) |
-| nautilus — Nautilus [linux] | Missing | — | not covered (linux) |
+| nautilus — Nautilus [linux] | Partial | cache.desktop_env | opt-in desktop cache |
 | nexuiz — Nexuiz by Alientrap Games [linux] | Missing | — | not covered (linux) |
 | octave — Octave [any] | Missing | — | not covered (any) |
 | openoffice — Apache OpenOffice [any] | Missing | — | not covered (any) |
 | opera — Opera [any] | Missing | — | not covered (any) |
-| pacman — pacman [linux] | Missing | — | TODO LX-12 (linux) |
+| pacman — pacman [linux] | Covered | system.pacman | LX-12 opt-in |
 | paint — Paint [windows] | Missing | — | M3/M4 (windows) |
 | palemoon — Pale Moon [any] | Missing | — | not covered (any) |
 | pidgin — Pidgin [any] | Missing | — | not covered (any) |
@@ -220,8 +220,8 @@ Headline coverage: **16.0%** overall; mole Linux **63.2%**; BleachBit **11.9%**;
 | skype — Skype [any] | Missing | — | not covered (any) |
 | slack — Slack [any] | Partial | cache.electron | caches only (any) |
 | smartftp — SmartFTP [windows] | Missing | — | M3/M4 (windows) |
-| snap — snap [linux] | Missing | — | TODO LX-13 (linux) |
-| sqlite3 — sqlite3 [unix] | Missing | — | not covered (unix) |
+| snap — snap [linux] | Covered | system.snap | LX-13 opt-in |
+| sqlite3 — sqlite3 [unix] | Excluded | — | mutating live databases out of scope |
 | teamviewer — TeamViewer [windows,macos] | Missing | — | not covered (windows,macos) |
 | thumbnails — Thumbnails [unix] | Covered | cache.user | (unix) |
 | thunderbird — Thunderbird [any] | Covered | cache.desktop | coverage opt-in (any) |
@@ -230,27 +230,27 @@ Headline coverage: **16.0%** overall; mole Linux **63.2%**; BleachBit **11.9%**;
 | tremulous — Tremulous [linux] | Missing | — | not covered (linux) |
 | vim — VIM [any] | Missing | — | not covered (any) |
 | vivaldi — Vivaldi [any] | Covered | cache.browsers | (any) |
-| vlc — VLC media player [any] | Missing | — | not covered (any) |
+| vlc — VLC media player [any] | Partial | cache.desktop_env | cache dir only (opt-in); recent media privacy excluded |
 | vscode — Visual Studio Code and forks [any] | Partial | cache.electron | caches/editor data only (any) |
 | vuze — Vuze/Azureus [any] | Missing | — | not covered (any) |
 | warzone2100 — Warzone2100 [any] | Missing | — | not covered (any) |
 | waterfox — Waterfox [any] | Missing | — | not covered (any) |
 | winamp — Winamp [windows] | Missing | — | M3/M4 (windows) |
-| windows_defender — Windows Defender [windows] | Missing | — | M3 WIN-01 (windows) |
-| windows_explorer — Windows Explorer [windows] | Missing | — | M3 WIN-10 report-only for privacy items (windows) |
+| windows_defender — Windows Defender [windows] | Partial | report.windows | report-only |
+| windows_explorer — Windows Explorer [windows] | Partial | cache.explorer, report.windows | thumbcache + report-only privacy |
 | windows_media_player — Windows Media Player [windows] | Missing | — | M3 (windows) |
-| wine — WINE [linux] | Missing | — | not covered (linux) |
-| winetricks — winetricks [linux] | Missing | — | not covered (linux) |
+| wine — WINE [linux] | Partial | cache.wine | installer .msi only (opt-in) |
+| winetricks — winetricks [linux] | Partial | cache.wine | winetricks cache .msi only |
 | winrar — WinRAR [windows] | Missing | — | M3 (windows) |
 | winzip — WinZip [windows] | Missing | — | M3 (windows) |
 | wordpad — WordPad [windows] | Missing | — | M3/M4 (windows) |
-| x11 — X11 [linux] | Missing | — | not covered (linux) |
+| x11 — X11 [linux] | Partial | cache.desktop_env | opt-in desktop cache |
 | xine — Xine [linux] | Missing | — | not covered (linux) |
 | yahoo_messenger — Yahoo! Messenger [windows] | Missing | — | M3/M4 (windows) |
-| yum — yum [linux] | Missing | — | TODO LX-12 (linux) |
+| yum — yum [linux] | Covered | system.yum | LX-12 opt-in |
 | zen — Zen [any] | Covered | cache.browsers | (any) |
-| zoom — Zoom [any] | Missing | — | not covered (any) |
-| zsh — Zsh [unix] | Missing | — | not covered (unix) |
+| zoom — Zoom [any] | Partial | cache.desktop_env, cache.apps | cache dirs only (opt-in) |
+| zsh — Zsh [unix] | Partial | report.privacy | report-only shell history; deletion excluded |
 
 ## BCUninstaller / Revo leftover rules
 
@@ -270,8 +270,8 @@ Headline coverage: **16.0%** overall; mole Linux **63.2%**; BleachBit **11.9%**;
 | InstallerFoldersScanner | Missing | — | M3 WIN-09 |
 | CommonDriveJunkScanner | Missing | — | M3 WIN-09 |
 | SpecificUninstallerKindScanner | Missing | — | M3 WIN-09 |
-| PrefetchScanner | Missing | — | M3 (report-only) |
-| WerScanner | Missing | — | M3 WIN-01 |
+| PrefetchScanner | Partial | report.windows | report-only |
+| WerScanner | Covered | cache.windows, report.windows | user WER caches |
 | ShortcutJunk | Missing | — | M3 WIN-09 |
 | StartupJunk | Missing | — | M3 |
 | RegistryKeyJunk deletion | Excluded | — | registry deletion is out of scope; report-only |
@@ -292,24 +292,24 @@ Headline coverage: **16.0%** overall; mole Linux **63.2%**; BleachBit **11.9%**;
 
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
-| Temporary files (%TEMP%, Windows Temp) | Missing | — | M3 WIN-01 |
-| Recycle Bin | Missing | — | M3 WIN-01 |
-| Downloads folder (opt-in) | Missing | — | M3 WIN-01 |
-| Windows Update Cleanup / SoftwareDistribution | Missing | — | M3 WIN-01 |
-| Delivery Optimization cache | Missing | — | M3 WIN-01 |
-| Thumbnail + DirectX shader cache | Missing | — | M3 WIN-01 |
-| Windows Error Reporting archives | Missing | — | M3 WIN-01 |
-| Windows.old / previous installation | Missing | — | M3 report-only |
-| Prefetch | Missing | — | M3 report-only |
-| Storage Sense cleanup recommendations | Missing | — | M3 report-only |
+| Temporary files (%TEMP%, Windows Temp) | Covered | tmp.user, cache.windows | user temp; C:\Windows\Temp report-only |
+| Recycle Bin | Covered | recycle_bin | Clear-RecycleBin |
+| Downloads folder (opt-in) | Covered | downloads | opt-in category |
+| Windows Update Cleanup / SoftwareDistribution | Partial | report.windows | report-only |
+| Delivery Optimization cache | Partial | report.windows | report-only |
+| Thumbnail + DirectX shader cache | Covered | cache.explorer, cache.windows | M3 |
+| Windows Error Reporting archives | Covered | cache.windows, report.windows | M3 |
+| Windows.old / previous installation | Partial | report.windows | report-only |
+| Prefetch | Partial | report.windows | report-only |
+| Storage Sense cleanup recommendations | Partial | report.windows | report-only categories |
 
 ## CCleaner / winapp2.ini (4,068 sections)
 
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
-| Browser cache & profile cleanup (7 browser groups) | Missing | — | M3 WIN-05 (Windows not implemented) |
-| Per-app cache/leftover rules (thousands of sections) | Missing | — | opt-in corpus ingestion TODO WIN-10 |
-| Windows system/temp/log rules | Missing | — | M3 WIN-01 |
+| Browser cache & profile cleanup (7 browser groups) | Covered | cache.browsers | cache only; private browser data excluded |
+| Per-app cache/leftover rules (thousands of sections) | Partial | cache.apps, cache.games, cache.electron | native categories; corpus ingestion TODO WIN-10 |
+| Windows system/temp/log rules | Partial | tmp.user, cache.windows, logs.user, report.windows | admin items report-only |
 | Registry key deletion (RegKey*) | Excluded | — | registry deletion out of scope |
 | Private browser data (cookies, sessions, autofill, passwords) | Excluded | — | user data; never default-deleted |
 | MRU / shellbags / history cleanup | Excluded | — | privacy data; report-only at most |
@@ -339,9 +339,9 @@ Headline coverage: **16.0%** overall; mole Linux **63.2%**; BleachBit **11.9%**;
 
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
-| Package caches (APT/DNF/Pacman) | Missing | — | TODO LX-12 |
-| Crash reports (/var/crash) | Missing | — | TODO LX-11 |
-| Application logs (/var/log) | Missing | — | TODO LX-14 |
+| Package caches (APT/DNF/Pacman) | Covered | system.apt/dnf/pacman | LX-12 opt-in |
+| Crash reports (/var/crash) | Covered | report.coredumps | LX-11 report-only |
+| Application logs (/var/log) | Partial | logs.user, report.logs | allow-listed user logs opt-in; /var/log report-only |
 | Application cache (~/.cache) | Partial | cache.user/cache.devtools | allow-listed roots only |
 | Trash | Covered | trash | M1 |
 | Dashboard / startup apps / services / processes | Missing | — | M5/M6 |
@@ -363,17 +363,17 @@ Headline coverage: **16.0%** overall; mole Linux **63.2%**; BleachBit **11.9%**;
 
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
-| APT `apt-get autoclean` | Missing | — | TODO LX-12 |
-| DNF `dnf clean all` | Missing | — | TODO LX-12 |
-| Pacman `paccache -r` | Missing | — | TODO LX-12 |
-| Flatpak `uninstall --unused` | Missing | — | TODO LX-13 |
-| Snap old revisions | Missing | — | TODO LX-13 |
-| Nix garbage collection | Missing | — | TODO LX-13 |
-| Docker prune | Missing | — | TODO LX-13 |
-| Homebrew `cleanup --prune=all` + autoremove | Missing | — | M4 MAC-03/08 |
-| Scoop cache + cleanup | Missing | — | M3 WIN-07 |
-| Winget temp | Missing | — | M3 WIN-07 |
-| Chocolatey cache | Missing | — | M3 WIN-07 |
+| APT `apt-get autoclean` | Covered | system.apt | LX-12 opt-in exact command; never -y |
+| DNF `dnf clean all` | Covered | system.dnf | LX-12 opt-in exact command |
+| Pacman `paccache -r` | Covered | system.pacman | LX-12 opt-in exact command; never --noconfirm |
+| Flatpak `uninstall --unused` | Covered | system.flatpak | LX-13 opt-in exact command |
+| Snap old revisions | Covered | system.snap | LX-13 reports revisions + opt-in remove --revision |
+| Nix garbage collection | Covered | system.nix | LX-13 opt-in exact command |
+| Docker prune | Covered | system.docker, system.docker.prune | report by default; prune with --docker |
+| Homebrew `cleanup --prune=all` + autoremove | Partial | cache.devtools, system.brew | cache path + opt-in brew autoremove |
+| Scoop cache + cleanup | Covered | cache.scoop | scoop cache path |
+| Winget temp | Covered | cache.winget | %TEMP%\WinGet |
+| Chocolatey cache | Covered | cache.choco | cache path |
 
 ## Pearcleaner / AppCleaner
 
