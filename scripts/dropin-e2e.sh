@@ -130,8 +130,8 @@ else
   python3 - "$ROOT/packaging/scoop/dialysis.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))
-names = {entry[1] for entry in m["bin"]}
-assert {"dialysis", "mo", "mole", "bleachbit"} <= names, names
+assert m["bin"] == [["dialysis.exe", "dialysis"]], m["bin"]
+assert m.get("notes"), "scoop manifest should document opt-in aliases"
 PY
   MO_CMD=(wine "$ALIASES/mo.exe")
   MOLE_CMD=(wine "$ALIASES/mole.exe")
