@@ -287,3 +287,44 @@ test "command policy fuzz never emits auto-confirm or shell tokens" (seed: u64) 
         i += 1u64
     }
 }
+
+test "linux dogfood coverage additions clean new caches and keep linked projects" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-linux-gaps")?
+        defer t.close()?
+        let home = t.path()
+        let removed = [
+            ".cache/.bun/install/cache/pkg/a.bin",
+            ".cache/bun/b.bin",
+            ".npm/_npx/c.bin",
+            ".cache/fframes-tmp/d.bin",
+            ".cache/ffmpeg-sys-fframes/e.bin",
+            ".cache/gotmp/f.bin",
+            ".cache/golangci-lint/g.bin",
+            ".cache/blood/h.bin",
+            ".cache/gh/i.bin",
+            ".cache/omarchy/j.bin",
+            ".cache/google-chrome-headless/Default/Cache/k.bin",
+            ".cache/google-chrome-for-testing-headless/l.bin",
+        ]
+        for rel in removed { write_fixture_file(home.clone(), rel.clone()) }
+        write_fixture_file(home.clone(), ".project/keep.txt".clone())
+        let link_in_dir = app.catalog.join2(home.clone(), ".cache/.bun/install/cache/pkg/escape".clone())
+        let _ = try { std.sys.Fs.symlink(app.catalog.join2(home.clone(), ".project/keep.txt".clone()), link_in_dir.clone())? } catch { std.sys.IoError { .. } => () }
+        assert app.catalog.path_exists(link_in_dir)
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [], skip: [], categories: ["cache.devtools".clone(), "cache.headless_chrome".clone()], mole_whitelist: false, rules: [] }
+        let outcome = app.cleaner.perform_clean(opts, home.clone(), state)
+        assert outcome.exit_code == 0u8
+        for rel in removed {
+            assert !app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone()))
+        }
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".project/keep.txt".clone()))
+        let defaults = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [] }
+        let sel = app.cleaner.select_categories(defaults, app.catalog.categories())
+        let headless_default = false
+        for c in sel.cats { if c.id == "cache.headless_chrome" { headless_default = true } }
+        assert !headless_default
+    }
+}

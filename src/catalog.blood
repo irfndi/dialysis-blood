@@ -73,7 +73,7 @@ fn linux_categories() -> Vec<Category> {
         tier: 1u8
         default_on: true
         privilege: "user"
-        description: "npm, pip, uv, yarn, pnpm, bun, deno, Go, Cargo, Gradle, Terraform, kubectl, cloud CLIs, Playwright, puppeteer and JetBrains caches"
+        description: "npm, pip, uv, yarn, pnpm, bun, deno, Go, Cargo, Gradle, Terraform, kubectl, cloud CLIs, Playwright, puppeteer, GitHub CLI, gcc/ffmpeg crate and JetBrains caches"
         roots: [
             home_root(".cache/pip"),
             home_root(".cache/uv"),
@@ -143,6 +143,16 @@ fn linux_categories() -> Vec<Category> {
             home_root(".oh-my-zsh/cache"),
             home_root(".cache/bazel"),
             home_root(".cache/Homebrew/downloads"),
+            home_root(".cache/.bun/install/cache"),
+            home_root(".cache/bun"),
+            home_root(".npm/_npx"),
+            home_root(".cache/fframes-tmp"),
+            home_root(".cache/ffmpeg-sys-fframes"),
+            home_root(".cache/gotmp"),
+            home_root(".cache/golangci-lint"),
+            home_root(".cache/blood"),
+            home_root(".cache/gh"),
+            home_root(".cache/omarchy"),
         ]
         procs: []
         is_command: false
@@ -178,6 +188,22 @@ fn linux_categories() -> Vec<Category> {
             browser_root(".config/vivaldi"),
         ]
         procs: ["firefox", "firefox-esr", "chrome", "chromium", "brave", "msedge", "vivaldi-bin", "zen", "zen-bin"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.headless_chrome"
+        title: "Cache · headless Chrome"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Headless Chrome and Chrome-for-Testing profile caches (opt-in; skipped while a headless browser runs)"
+        roots: [
+            home_root(".cache/google-chrome-headless"),
+            home_root(".cache/google-chrome-for-testing-headless"),
+        ]
+        procs: ["chrome-headless-shell", "headless_shell", "chrome-headless", "google-chrome-headless"]
         is_command: false
         command: ""
     })

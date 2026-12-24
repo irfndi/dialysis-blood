@@ -430,4 +430,64 @@ set +e
 wait "$pid"; code=$?
 set -e
 [ "$code" = "143" ] || fail "SIGTERM exit $code (want 143)"
+
+# 10. Linux dogfood coverage: new devtool caches, opt-in headless Chrome, and link safety
+HOME3="$TMP/home3"
+STATE3="$TMP/state3"
+export DIALYSIS_TEST_ROOT="$HOME3"
+export DIALYSIS_STATE_DIR="$STATE3"
+python3 - "$HOME3" <<'PY'
+import os, sys
+home = sys.argv[1]
+def write(rel, size, fill=b"x"):
+    p = os.path.join(home, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "wb") as f:
+        f.write(fill * size)
+devtools = [
+    ".cache/.bun/install/cache/pkg/a.bin",
+    ".cache/bun/b.bin",
+    ".npm/_npx/c.bin",
+    ".cache/fframes-tmp/d.bin",
+    ".cache/ffmpeg-sys-fframes/e.bin",
+    ".cache/gotmp/f.bin",
+    ".cache/golangci-lint/g.bin",
+    ".cache/blood/h.bin",
+    ".cache/gh/i.bin",
+    ".cache/omarchy/j.bin",
+]
+for rel in devtools:
+    write(rel, 64)
+write(".project/keep.txt", 7, b"p")
+pkg = os.path.join(home, ".cache/.bun/install/cache/pkg")
+os.symlink(os.path.join(home, ".project/keep.txt"), os.path.join(pkg, "escape"))
+os.link(os.path.join(home, ".project/keep.txt"), os.path.join(pkg, "hard.txt"))
+write(".cache/google-chrome-headless/Default/Cache/k.bin", 64)
+write(".cache/google-chrome-for-testing-headless/l.bin", 64)
+PY
+DEV_OUT="$TMP/linux-gaps-devtools.json"
+"$BIN" clean --yes --json --only cache.devtools > "$DEV_OUT"
+python3 - "$DEV_OUT" "$HOME3" <<'PY'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+home = sys.argv[2]
+assert all(i["status"] == "removed" for i in d["items"]), d["items"]
+for rel in [".cache/.bun/install/cache/pkg/a.bin", ".cache/bun/b.bin", ".npm/_npx/c.bin", ".cache/fframes-tmp/d.bin", ".cache/ffmpeg-sys-fframes/e.bin", ".cache/gotmp/f.bin", ".cache/golangci-lint/g.bin", ".cache/blood/h.bin", ".cache/gh/i.bin", ".cache/omarchy/j.bin"]:
+    assert not os.path.exists(os.path.join(home, rel)), "not removed: " + rel
+project = os.path.join(home, ".project/keep.txt")
+assert os.path.exists(project) and open(project, "rb").read() == b"p" * 7, "linked project file lost"
+assert os.path.exists(os.path.join(home, ".cache/google-chrome-headless/Default/Cache/k.bin")), "headless Chrome cache removed without opt-in"
+assert os.path.exists(os.path.join(home, ".cache/google-chrome-for-testing-headless/l.bin")), "headless Chrome cache removed without opt-in"
+PY
+HEADLESS_OUT="$TMP/linux-gaps-headless.json"
+"$BIN" clean --yes --json --only cache.headless_chrome > "$HEADLESS_OUT"
+python3 - "$HEADLESS_OUT" "$HOME3" <<'PY'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+home = sys.argv[2]
+assert all(i["status"] == "removed" for i in d["items"]), d["items"]
+for rel in [".cache/google-chrome-headless/Default/Cache/k.bin", ".cache/google-chrome-for-testing-headless/l.bin"]:
+    assert not os.path.exists(os.path.join(home, rel)), "not removed: " + rel
+assert os.path.exists(os.path.join(home, ".project/keep.txt")), "linked project file lost"
+PY
 echo "e2e: PASS"

@@ -254,7 +254,8 @@ and never delete.
 | Category | Default | Roots / behavior | Priv |
 |---|---|---|---|
 | `cache.user` | on | `~/.cache/thumbnails`, `~/.cache/fontconfig` (allow-listed subdirectories only) | U |
-| `cache.devtools` | on | ~60 allow-listed dev caches: npm/yarn/pnpm/bun/deno/node-gyp/electron, pip/uv/poetry/pyenv/rbenv, Go/Cargo/rustup/zig, composer/bundler/rubygems/cpan/hex/opam, Gradle, Terraform, kubectl, Docker Buildx, cloud CLI logs, CI caches, Android, mise, Playwright, puppeteer, JetBrains, plus more | U |
+| `cache.devtools` | on | ~70 allow-listed dev caches: npm (`_cacache`, `_npx`)/yarn/pnpm/bun (including `~/.cache/.bun` and `~/.cache/bun`)/deno/node-gyp/electron, pip/uv/poetry/pyenv/rbenv, Go (`gotmp`, golangci-lint)/Cargo/rustup/zig, ffmpeg-sys/fframes, Blood, GitHub CLI, composer/bundler/rubygems/cpan/hex/opam, Gradle, Terraform, kubectl, Docker Buildx, cloud CLI logs, CI caches, Android, mise, Playwright, puppeteer, JetBrains, Omarchy, plus more | U |
+| `cache.headless_chrome` | off (B) | Headless Chrome and Chrome-for-Testing profile caches (`~/.cache/google-chrome-headless`, `~/.cache/google-chrome-for-testing-headless`); skipped while a headless browser runs | U |
 | `cache.browsers` | on | Firefox/Chrome/Chromium/Brave/Edge/Vivaldi/Zen caches, profile `Cache`/`Code Cache`/`GPUCache`/`Dawn*`/`GrShaderCache`/`GraphiteDawnCache` leaves, and root shader/component/crash caches; skipped while the browser is running | U |
 | `cache.electron` | on | Slack, VS Code (+Insiders/Code-OSS/VSCodium), Cursor, Discord, Obsidian, Signal, Typora, Heroic caches and editor `CachedData`/`CachedExtensionVSIXs`/`logs`; skipped while running | U |
 | `cache.webkitgtk` | on | `~/.cache/webkitgtk/{WebKitCache,MediaCache}`; skipped while a WebKit app runs | U |
