@@ -9,7 +9,7 @@ Companion checklist: [`TODO.md`](TODO.md). This matrix is measured against `main
 | Upstream corpus | Rows | Covered | Partial | Missing | Excluded | Coverage % |
 |---|---:|---:|---:|---:|---:|---:|
 | mole-macOS (main) | 21 | 12 | 2 | 6 | 1 | 65.0% |
-| mole-Linux | 38 | 36 | 2 | 0 | 0 | 97.4% |
+| mole-Linux | 39 | 37 | 2 | 0 | 0 | 97.4% |
 | mole-Windows | 22 | 13 | 3 | 6 | 0 | 65.9% |
 | BleachBit (109 cleaners) | 109 | 15 | 23 | 69 | 2 | 24.8% |
 | BCUninstaller / Revo leftover rules | 31 | 1 | 1 | 24 | 5 | 5.8% |
@@ -20,9 +20,9 @@ Companion checklist: [`TODO.md`](TODO.md). This matrix is measured against `main
 | gdu / dust / dua-cli | 8 | 2 | 3 | 3 | 0 | 43.8% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 95.5% |
 | Pearcleaner / AppCleaner | 6 | 0 | 0 | 6 | 0 | 0.0% |
-| **Overall** | **284** | **99** | **45** | **129** | **11** | **44.5%** |
+| **Overall** | **285** | **100** | **45** | **129** | **11** | **44.7%** |
 
-Headline coverage: **44.5%** overall; mole Linux **97.4%**; mole Windows **65.9%**; mole macOS **65.0%**; BleachBit **24.8%**; BCUninstaller/Revo **5.8%**.
+Headline coverage: **44.7%** overall; mole Linux **97.4%**; mole Windows **65.9%**; mole macOS **65.0%**; BleachBit **24.8%**; BCUninstaller/Revo **5.8%**.
 
 ## How to read the status column
 
@@ -86,10 +86,10 @@ Headline coverage: **44.5%** overall; mole Linux **97.4%**; mole Windows **65.9%
 | Lutris installer cache | Covered | cache.devtools | added |
 | Wine downloads (.msi selector) | Covered | cache.wine | LX-10 opt-in .msi only |
 | yay / paru build caches | Covered | cache.package | opt-in |
-| JS toolchain caches (npm, yarn, pnpm, bun, deno, webpack, etc.) | Covered | cache.devtools | corepack/expo/turbo/parcel/oh-my-zsh cache added |
+| JS toolchain caches (npm, yarn, pnpm, bun, deno, webpack, etc.) | Covered | cache.devtools | corepack/expo/turbo/parcel/oh-my-zsh cache added; alternate bun caches (`~/.cache/.bun/install/cache`, `~/.cache/bun`) and `~/.npm/_npx` added from dogfooding |
 | Python caches (pip, uv, poetry, pyenv, rbenv, ruff, mypy, pre-commit) | Covered | cache.devtools | added |
-| Go build cache + module cache via go tool | Partial | cache.devtools | modcache tool selector TODO LX-03 |
-| Rust/Cargo/rustup caches | Covered | cache.devtools | added |
+| Go build cache + module cache via go tool | Partial | cache.devtools | modcache tool selector TODO LX-03; `~/.cache/gotmp` and `~/.cache/golangci-lint` covered |
+| Rust/Cargo/rustup caches | Covered | cache.devtools | added; ffmpeg-sys/fframes crate caches covered |
 | Zig cache | Covered | cache.devtools | added |
 | PHP/Ruby/Perl/Elixir/OCaml caches | Covered | cache.devtools | added |
 | Gradle cache and notifications | Covered | cache.devtools | added |
@@ -105,6 +105,7 @@ Headline coverage: **44.5%** overall; mole Linux **97.4%**; mole Windows **65.9%
 | User temp (/tmp, /var/tmp >7d) | Covered | tmp.user | M1 |
 | Trash (freedesktop) | Covered | trash | M1 |
 | User/app logs | Covered | logs.user | LX-14 opt-in allow-listed |
+| Headless Chrome profile caches | Covered | cache.headless_chrome | LX-17 opt-in (`google-chrome-headless`, `google-chrome-for-testing-headless`), skipped while headless browser runs |
 | Core dumps / crash reports | Covered | report.coredumps | LX-11 report-only |
 | APT/DNF/Pacman/YUM caches | Covered | system.apt/dnf/pacman/yum | LX-12 opt-in exact command |
 | Flatpak unused / Snap revisions / Nix GC / Docker prune | Covered | system.flatpak/snap/nix/docker | LX-13 opt-in exact command |

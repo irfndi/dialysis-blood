@@ -71,6 +71,13 @@ engine. Checkbox items are independent unless marked "depends on".
 - [x] **LX-16** Negative tests: assert `~/.ollama`, `~/.cache/huggingface`,
       `~/.cache/lm-studio`, `~/.ssh`, `~/.gnupg`, keychains and browser
       credentials never become candidates. (mole linux, Dialysis safety model)
+- [x] **LX-17** Dogfooding coverage additions (issue #15): alternate/XDG bun
+      install caches (`~/.cache/.bun/install/cache`, `~/.cache/bun`),
+      `~/.npm/_npx`, ffmpeg-sys/fframes crate caches, `~/.cache/gotmp`,
+      `~/.cache/golangci-lint`, `~/.cache/blood`, `~/.cache/gh`,
+      `~/.cache/omarchy` in `cache.devtools` (tier A, hardlink-safe delete);
+      opt-in `cache.headless_chrome` for headless Chrome/Chrome for Testing
+      caches with process guard.
 
 ## P1 — Windows catalog (M3)
 
