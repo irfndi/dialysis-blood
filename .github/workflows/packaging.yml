@@ -216,7 +216,7 @@ jobs:
               chown -R builder:builder /home/builder/dialysis
               su - builder -c "cd /home/builder/dialysis && makepkg --noconfirm --force"
               # Simulate an existing /usr/bin/mole from the mole package.
-              printf 'existing-mole\n' > /usr/bin/mole
+              echo existing-mole > /usr/bin/mole
               pacman -U --noconfirm /home/builder/dialysis/dialysis-*.pkg.tar.zst
               test "$(cat /usr/bin/mole)" = existing-mole
               test ! -e /usr/bin/bleachbit
