@@ -285,18 +285,23 @@ how to reproduce from an issue.
 
 ```text
 package.blood        Blood manifest (entry app.main, tui dependency)
-main.blood           derived CLI subcommands and dispatch
-safety.blood         single path-validation funnel, deny-list, whitelist
-catalog.blood        Linux category catalog, scanning, sizing, removal, trash
-cleaner.blood        category selection, plan/execute pipeline, JSON report
-commands.blood       analyze/status/history/config, formatting
-history.blood        JSONL operations log
-tui_view.blood       pkg/tui interactive category list
-*_tests.blood        Blood unit/property tests
+src/
+  main.blood         derived CLI subcommands and dispatch
+  safety.blood       single path-validation funnel, deny-list, whitelist
+  catalog.blood      Linux category catalog, scanning, sizing, removal, trash
+  cleaner.blood      category selection, plan/execute pipeline, JSON report
+  commands.blood     analyze/status/history/config, formatting
+  history.blood      JSONL operations log
+  tui_view.blood     pkg/tui interactive category list
+tests/
+  catalog_tests.blood  catalog, resolver fuzz and validation tests
+  cli_tests.blood      CLI parsing and dispatch tests
+  safety_tests.blood   path-validator unit/property tests
 specs/               TLA+ safety model + everystate configs
 formal/              Lean 4 containment proofs
 scripts/             e2e, fuzz, asset capture, failure reporting
 packaging/           Homebrew, Scoop, AUR templates
+docs/                failure-reporting guide
 assets/              banner/logo and captured screenshots
 ```
 
