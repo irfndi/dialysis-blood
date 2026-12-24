@@ -446,6 +446,19 @@ pub fn denied_reason(path: str, home: str) -> Option<str> {
     denied_reason_on(app.platform.host(), path, home)
 }
 
+/// Declared roots may be the container directories `~/.config` and
+/// `~/.local/share` so direct children (app leftovers) can be declared, while
+/// those directories themselves remain protected candidates.
+fn root_denied_reason_on(p: app.platform.Platform, root: str, home: str) -> Option<str> {
+    if p != .Windows && !home.is_empty() {
+        let nr = normalize_on(p, root.clone())
+        let cfg = normalize_on(p, app.platform.join(p, home.clone(), ".config"))
+        let share = normalize_on(p, app.platform.join(p, home.clone(), ".local/share"))
+        if nr == cfg || nr == share { return .None }
+    }
+    denied_reason_on(p, root, home)
+}
+
 fn parent_of(p: app.platform.Platform, path: str) -> str {
     try { std.path.parent_in(app.platform.flavor(p), path)? } catch { std.NotFound { .. } => "" }
 }
@@ -459,7 +472,7 @@ pub fn lexical_candidate_in(p: app.platform.Platform, path: str, root: str, home
         return deny("outside declared root")
     }
     if denied_reason_on(p, np, home) is .Some(reason) { return deny(reason) }
-    if denied_reason_on(p, nr, home) is .Some(reason) {
+    if root_denied_reason_on(p, nr, home) is .Some(reason) {
         let m = "declared root is protected: ".clone()
         m.push(reason)
         return deny(m)
@@ -540,7 +553,7 @@ pub fn validate_candidate(path: str, root: str, home: str) -> Verdict needs { st
 pub fn validate_root_in(p: app.platform.Platform, root: str, home: str) -> Verdict needs { std.sys.Fs } {
     if check_shape_in(p, root, "root") is .Some(r) { return deny(r) }
     let r = normalize_on(p, root)
-    if denied_reason_on(p, r.clone(), home) is .Some(reason) { return deny(reason) }
+    if root_denied_reason_on(p, r.clone(), home) is .Some(reason) { return deny(reason) }
     if try { std.sys.Fs.exists(r.clone())? } catch { std.sys.IoError { .. } => return allow() } {
         let st = try { std.sys.Fs.lstat(r.clone())? } catch { std.sys.IoError { .. } => return deny("cannot stat root") }
         if is_link_or_reparse(p, r.clone(), st) {
