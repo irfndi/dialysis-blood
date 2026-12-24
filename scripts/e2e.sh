@@ -556,4 +556,112 @@ for rel in [".cache/google-chrome-headless/Default/Cache/k.bin", ".cache/google-
     assert not os.path.exists(os.path.join(home, rel)), "not removed: " + rel
 assert os.path.exists(os.path.join(home, ".project/keep.txt")), "linked project file lost"
 PY
+# 11. Read-only Czkawka-compatible find family
+FIND_DIR="$TMP/find"
+python3 - "$FIND_DIR" <<'PY'
+import os, sys
+base = sys.argv[1]
+def w(rel, data):
+    p = os.path.join(base, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "wb") as f:
+        f.write(data)
+os.makedirs(os.path.join(base, "empty-dir"), exist_ok=True)
+os.makedirs(os.path.join(base, "sub"), exist_ok=True)
+os.makedirs(os.path.join(base, "node_modules"), exist_ok=True)
+w("dup-a.txt", b"same duplicate payload")
+w("sub/dup-b.txt", b"same duplicate payload")
+w("empty.txt", b"")
+w("sub/work.tmp", b"temp")
+w("node_modules/skip.tmp", b"temp")
+w("big.bin", b"z" * (1024 * 1024 + 9))
+w("photo_1.jpg", b"aaa")
+w("photo_2.jpg", b"bbb")
+w("bad name.txt", b"x")
+os.symlink("/nonexistent/target", os.path.join(base, "broken-link"))
+os.symlink(os.path.join(base, "dup-a.txt"), os.path.join(base, "good-link"))
+PY
+"$BIN" find dup -d "$FIND_DIR" --json > "$TMP/find-dup.json"
+python3 - "$TMP/find-dup.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["command"] == "find" and d["tool"] == "dup" and d["scan_status"] == "complete", d
+group = [g for g in d["groups"] if any(f["path"].endswith("/dup-a.txt") for f in g["files"])]
+assert len(group) == 1 and len(group[0]["files"]) == 2, d["groups"]
+assert len(group[0]["hash"]) == 64
+PY
+"$BIN" find dup -d "$FIND_DIR" -R --json > "$TMP/find-dup-norec.json"
+python3 - "$TMP/find-dup-norec.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["total_files"] == 0, d
+PY
+"$BIN" find temp -d "$FIND_DIR" -E DEFAULT --json > "$TMP/find-temp.json"
+python3 - "$TMP/find-temp.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+paths = [i["path"] for i in d["items"]]
+assert any(p.endswith("/sub/work.tmp") for p in paths), paths
+assert not any("node_modules" in p for p in paths), paths
+PY
+"$BIN" find empty-files -d "$FIND_DIR" --json > "$TMP/find-empty-files.json"
+"$BIN" find empty-folders -d "$FIND_DIR" --json > "$TMP/find-empty-folders.json"
+"$BIN" find symlinks -d "$FIND_DIR" --json > "$TMP/find-symlinks.json"
+"$BIN" find broken -d "$FIND_DIR" --json > "$TMP/find-broken.json"
+"$BIN" find similar -d "$FIND_DIR" --json > "$TMP/find-similar.json"
+"$BIN" find bad-names -d "$FIND_DIR" --json > "$TMP/find-bad-names.json"
+"$BIN" find ext -d "$FIND_DIR" -x jpg --json > "$TMP/find-ext.json"
+"$BIN" find big -d "$FIND_DIR" -m 1M --json > "$TMP/find-big.json"
+"$BIN" find recent -d "$FIND_DIR" --days 1 --json > "$TMP/find-recent.json"
+"$BIN" find disk-usage -d "$FIND_DIR" --json > "$TMP/find-disk.json"
+python3 - "$TMP" "$FIND_DIR" <<'PY'
+import json, os, sys
+tmp, base = sys.argv[1], sys.argv[2]
+def load(name):
+    return json.load(open(os.path.join(tmp, name)))
+ef = load("find-empty-files.json")
+assert any(i["path"].endswith("/empty.txt") for i in ef["items"]), ef
+efo = load("find-empty-folders.json")
+assert any(i["path"].endswith("/empty-dir") for i in efo["items"]), efo
+sym = load("find-symlinks.json")
+assert sym["total_files"] == 2, sym
+br = load("find-broken.json")
+assert len(br["items"]) == 1 and br["items"][0]["path"].endswith("/broken-link"), br
+sim = load("find-similar.json")
+assert any(g["key"] == "photo.jpg" for g in sim["groups"]), sim
+bn = load("find-bad-names.json")
+assert any(i["path"].endswith("/bad name.txt") for i in bn["items"]), bn
+ext = load("find-ext.json")
+assert len(ext["groups"]) == 1 and len(ext["groups"][0]["files"]) == 2, ext
+big = load("find-big.json")
+assert len(big["items"]) == 1 and big["items"][0]["path"].endswith("/big.bin"), big
+rec = load("find-recent.json")
+assert rec["total_files"] >= 8, rec
+du = load("find-disk.json")
+assert any(i["path"] == base and i["size"] >= 1024 * 1024 for i in du["items"]), du
+PY
+"$BIN" find dup -d "$FIND_DIR" -f "$TMP/find-file.json" --json > "$TMP/find-stdout.json"
+python3 - "$TMP/find-file.json" "$TMP/find-stdout.json" <<'PY'
+import json, sys
+a = json.load(open(sys.argv[1]))
+b = json.load(open(sys.argv[2]))
+assert a["tool"] == "dup" and a == b, (a, b)
+PY
+set +e
+"$BIN" find dup -d "$FIND_DIR" -D >/dev/null 2>"$TMP/find-delete.err"
+code=$?
+set -e
+[ "$code" = "1" ] || fail "find -D exit $code (want 1)"
+grep -q "read-only" "$TMP/find-delete.err" || fail "find -D refusal message missing"
+set +e
+"$BIN" find dup --json >/dev/null 2>&1
+code=$?
+set -e
+[ "$code" = "2" ] || fail "find missing -d exit $code (want 2)"
+set +e
+"$BIN" find nope -d "$FIND_DIR" >/dev/null 2>&1
+code=$?
+set -e
+[ "$code" = "2" ] || fail "find unknown tool exit $code (want 2)"
+[ -f "$FIND_DIR/dup-a.txt" ] && [ -f "$FIND_DIR/sub/work.tmp" ] && [ -L "$FIND_DIR/broken-link" ] || fail "find deleted or mutated fixture files"
 echo "e2e: PASS"

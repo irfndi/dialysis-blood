@@ -138,9 +138,14 @@ engine. Checkbox items are independent unless marked "depends on".
 - [ ] **AN-01** Interactive tree, treemap, apparent vs disk size, hardlink
       dedupe, archive browsing, JSON/CSV export.
 - [ ] **AN-02** Scan-result cache for fast rescans. (Czkawka)
-- [ ] **AN-03** `find` command family modelled on Czkawka's 15 tools; read-only
-      preview first.
-- [ ] **AN-04** Duplicate finder algorithms (rmlint/fclones/jdupes).
+- [x] **AN-03** `find` command family modelled on Czkawka's tools; read-only
+      preview first. Covered: `dup`, `empty-folders`, `big`, `disk-usage`,
+      `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`,
+      `similar`, `recent` with Czkawka flags (`-d/-e/-E/-x/-P/-T/-R/-f`)
+      and JSON output; delete flags refused. Image/video/music/EXIF tools
+      remain open (AN-04).
+- [ ] **AN-04** Duplicate finder algorithms beyond size+BLAKE3 (rmlint/fclones/jdupes)
+      and format-header checks for `find broken` / media similarity tools.
 - [ ] **AN-05** `purge` age/nested-repo/deploy-key guards; `installers` header
       validation. (mole)
 - [ ] **AN-06** `optimize` bounded maintenance; `status` dashboard sections.
@@ -180,10 +185,11 @@ under `corpora/mcdu/`.
 - [x] **DD-04 (P1)** BleachBit flag parity: `--preset`, `--all-but-warning`,
       `--except`/`--exclude NAME`, `--list-cleaners`, `--sysinfo`,
       `--debug-log FILE`, cleaner-name alias table for the covered categories.
-- [ ] **DD-05 (P1)** Czkawka-compatible read-only `find` family (`dup`,
+- [x] **DD-05 (P1)** Czkawka-compatible read-only `find` family (`dup`,
       `empty-folders`, `big`, `disk-usage`, `empty-files`, `temp`, `symlinks`,
-      `ext`, `bad-names`). Deferred to AN-03; flag shape is documented in the
-      handoff `dropin-corpus-scan.md` §3.3.
+      `broken`, `ext`, `bad-names`, `similar`, `recent`) in `src/find.blood`;
+      flags `-d/-e/-E/-x/-P/-T/-R/-f/-m/-n/-A/--days/--depth`, JSON output,
+      `-D/--delete-files` refused (exit 1), exit codes 0/1/2. Extends AN-03.
 - [x] **DD-06 (P1)** Honest refusals: unimplemented mole/BleachBit commands and
       secure-erase flags exit 1 with a one-line reason and change nothing.
 - [x] **DD-07 (P1)** Exit-code contract documented in README and tested:
