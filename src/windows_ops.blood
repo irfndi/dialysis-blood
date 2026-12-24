@@ -1,0 +1,1081 @@
+namespace app.windows_ops
+
+@derive(std.Json)
+pub struct InstalledApp {
+    pub id: str,
+    pub name: str,
+    pub publisher: str,
+    pub version: str,
+    pub install_location: str,
+    pub uninstall_string: str,
+    pub source: str,
+    pub orphan: bool,
+    pub uninstaller_kind: str,
+    pub uninstaller_path: str,
+}
+
+@derive(std.Json)
+pub struct InventoryReport {
+    pub command: str,
+    pub os: str,
+    pub apps: Vec<InstalledApp>,
+    pub registry_count: u64,
+    pub store_count: u64,
+    pub steam_count: u64,
+    pub errors: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct LeftoverItem {
+    pub path: str,
+    pub root: str,
+    pub bytes: u64,
+    pub status: str,
+    pub reason: str,
+}
+
+@derive(std.Json)
+pub struct LeftoverReport {
+    pub command: str,
+    pub app: str,
+    pub dry_run: bool,
+    pub backup_id: str,
+    pub items: Vec<LeftoverItem>,
+    pub total_bytes: u64,
+}
+
+@derive(std.Json)
+pub struct BackupEntry {
+    pub backup_id: str,
+    pub original: str,
+    pub root: str,
+    pub stored: str,
+    pub bytes: u64,
+    pub ts: str,
+}
+
+@derive(std.Json)
+pub struct UndoReport {
+    pub command: str,
+    pub backup_id: str,
+    pub restored: u64,
+    pub failed: u64,
+    pub items: Vec<LeftoverItem>,
+}
+
+@derive(std.Json)
+pub struct PrivacyEntry {
+    pub kind: str,
+    pub path: str,
+    pub bytes: u64,
+    pub values: u64,
+    pub note: str,
+}
+
+@derive(std.Json)
+pub struct PrivacyReport {
+    pub command: str,
+    pub os: str,
+    pub entries: Vec<PrivacyEntry>,
+    pub total_bytes: u64,
+}
+
+@derive(std.Json)
+pub struct UninstallReport {
+    pub command: str,
+    pub app_id: str,
+    pub name: str,
+    pub source: str,
+    pub dry_run: bool,
+    pub executed: bool,
+    pub exit_code: u64,
+    pub command_line: Vec<str>,
+    pub reason: str,
+}
+
+fn out_text(s: str) needs { std.sys.Stdio } {
+    let res = try { std.sys.Stdio.write_out(std.bytes.of_str(s))? } catch { std.sys.IoError { .. } => return }
+    let _ = res
+}
+
+fn env_nonempty(name: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var(name.clone()) is .Some(v) {
+        if !v.is_empty() { return v }
+    }
+    ""
+}
+
+fn win_join(a: str, b: str) -> str {
+    app.platform.join(.Windows, a, b)
+}
+
+fn win_parent(path: str) -> str {
+    try { std.path.parent_in(.Windows, path)? } catch { std.NotFound { .. } => "".clone() }
+}
+
+fn basename(path: str) -> str {
+    let normalized = path.replace("\\", "/")
+    let parts = normalized.split("/")
+    let last = "".clone()
+    for p in parts {
+        if !p.is_empty() { last = p.clone() }
+    }
+    last
+}
+
+fn path_exists_safe(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
+}
+
+fn split_pipe(line: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for p in line.split("|") {
+        out.push(p.trim().clone())
+    }
+    out
+}
+
+fn contains_ci(haystack: str, needle: str) -> bool {
+    if needle.is_empty() { return false }
+    std.text.lower(haystack.clone()).contains(std.text.lower(needle.clone()))
+}
+
+fn find_sub(s: str, needle: str) -> u64 {
+    let low = std.text.lower(s.clone())
+    let n = std.text.lower(needle.clone())
+    if n.is_empty() || n.len() > low.len() { return s.len() }
+    let i: u64 = 0
+    while i + n.len() <= low.len() {
+        let same = true
+        let j: u64 = 0
+        while j < n.len() && same {
+            if low.byte(i + j) != n.byte(j) { same = false }
+            j += 1u64
+        }
+        if same { return i }
+        i += 1u64
+    }
+    s.len()
+}
+
+pub fn classify_uninstaller(uninstall_string: str) -> str {
+    let low = std.text.lower(uninstall_string.clone())
+    if low.is_empty() { return "none".clone() }
+    if low.contains("steam://") { return "steam".clone() }
+    if low.contains("msiexec") { return "msi".clone() }
+    if low.contains("unins000") || low.contains("unins") { return "inno".clone() }
+    if low.contains("nsis") || low.contains("uninstall.exe") { return "nsis".clone() }
+    "other".clone()
+}
+
+pub fn uninstaller_exe(uninstall_string: str) -> str {
+    let s = uninstall_string.trim()
+    if s.is_empty() { return "".clone() }
+    if s.byte(0u64) == 34u8 {
+        let end = find_sub(s[1u64..s.len()].clone(), "\"".clone())
+        if end < s.len() - 1u64 { return s[1u64..1u64 + end].clone() }
+        return s[1u64..s.len()].clone()
+    }
+    let low = std.text.lower(s.clone())
+    let exe_at = find_sub(low.clone(), ".exe".clone())
+    if exe_at + 4u64 <= s.len() { return s[0u64..exe_at + 4u64].clone() }
+    let parts = s.split(" ")
+    if parts.len() > 0u64 { return parts[0].clone() }
+    "".clone()
+}
+
+fn field_or(parts: Vec<str>, idx: u64) -> str {
+    if idx < parts.len() { return parts[idx].clone() }
+    "".clone()
+}
+
+fn make_app(id: str, name: str, publisher: str, version: str, location: str, uninstall: str, source: str) -> InstalledApp {
+    let kind = classify_uninstaller(uninstall.clone())
+    let path = uninstaller_exe(uninstall.clone())
+    InstalledApp {
+        id: id.clone()
+        name: name.clone()
+        publisher: publisher.clone()
+        version: version.clone()
+        install_location: location.clone()
+        uninstall_string: uninstall.clone()
+        source: source.clone()
+        orphan: false
+        uninstaller_kind: kind
+        uninstaller_path: path
+    }
+}
+
+pub fn parse_registry_inventory(text: str) -> Vec<InstalledApp> {
+    let out = Vec.new<InstalledApp>()
+    for line in text.lines() {
+        let parts = split_pipe(line.clone())
+        if parts.len() < 6u64 { continue }
+        let name = field_or(parts.clone(), 0u64)
+        if name.is_empty() { continue }
+        let key = field_or(parts.clone(), 5u64)
+        let id = if key.is_empty() { name.clone() } else { key.clone() }
+        let app = make_app(id, name, field_or(parts.clone(), 1u64), field_or(parts.clone(), 2u64), field_or(parts.clone(), 3u64), field_or(parts.clone(), 4u64), "registry".clone())
+        out.push(app)
+    }
+    out
+}
+
+pub fn parse_store_inventory(text: str) -> Vec<InstalledApp> {
+    let out = Vec.new<InstalledApp>()
+    for line in text.lines() {
+        let parts = split_pipe(line.clone())
+        if parts.len() < 3u64 { continue }
+        let name = field_or(parts.clone(), 0u64)
+        let full = field_or(parts.clone(), 1u64)
+        if name.is_empty() || full.is_empty() { continue }
+        let app = make_app(full.clone(), name, "".clone(), "".clone(), field_or(parts.clone(), 2u64), "".clone(), "store".clone())
+        out.push(app)
+    }
+    out
+}
+
+pub fn parse_steam_inventory(text: str) -> Vec<InstalledApp> {
+    let out = Vec.new<InstalledApp>()
+    for line in text.lines() {
+        let parts = split_pipe(line.clone())
+        if parts.len() < 4u64 { continue }
+        let appid = field_or(parts.clone(), 0u64)
+        let name = field_or(parts.clone(), 1u64)
+        let installdir = field_or(parts.clone(), 2u64)
+        let library = field_or(parts.clone(), 3u64)
+        if appid.is_empty() || name.is_empty() { continue }
+        if appid == "228980" || appid == "0" { continue }
+        let location = win_join(win_join(win_join(win_join(library.clone(), "steamapps".clone()), "common".clone()), installdir.clone()), "".clone())
+        let location = if location.ends_with("\\") { location[0u64..location.len() - 1u64].clone() } else { location }
+        let uninstall = "steam://uninstall/".clone()
+        uninstall.push(appid.clone())
+        let id = "steam:".clone()
+        id.push(appid.clone())
+        let app = make_app(id, name, "Valve".clone(), "".clone(), location, uninstall, "steam".clone())
+        out.push(app)
+    }
+    out
+}
+
+pub fn parse_steam_libraries_vdf(text: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for line in text.lines() {
+        let t = line.trim()
+        if !t.starts_with("\"path\"") { continue }
+        let parts = t.split("\"")
+        let idx: u64 = 0
+        let val = "".clone()
+        for p in parts {
+            if idx == 3u64 { val = p.clone() }
+            idx += 1u64
+        }
+        if !val.is_empty() {
+            let fixed = val.replace("\\\\", "\\")
+            if !out.contains(fixed.clone()) { out.push(fixed) }
+        }
+    }
+    out
+}
+
+pub fn slugify(s: str) -> str {
+    let t = std.text.lower(s.clone())
+    let out = ""
+    let i: u64 = 0
+    while i < t.len() {
+        let c = t.byte(i)
+        if (c >= 97u8 && c <= 122u8) || (c >= 48u8 && c <= 57u8) {
+            out.push(t[i..i + 1u64].clone())
+        }
+        i += 1u64
+    }
+    out
+}
+
+fn is_generic_slug(s: str) -> bool {
+    let generic = ["microsoft", "windows", "google", "apple", "adobe", "autodesk", "inc", "ltd", "corp", "corporation", "limited", "software", "technologies", "technology", "company", "llc", "gmbh", "the", "app", "apps", "update", "updater", "desktop", "studio", "player", "client"]
+    for g in generic {
+        if s == g { return true }
+    }
+    false
+}
+
+pub fn app_slugs(app: InstalledApp) -> Vec<str> {
+    let out = Vec.new<str>()
+    let raws = Vec.new<str>()
+    raws.push(app.name.clone())
+    raws.push(app.publisher.clone())
+    let base = basename(app.install_location.clone())
+    if !base.is_empty() { raws.push(base.clone()) }
+    for raw in raws {
+        let full = slugify(raw.clone())
+        if full.len() >= 4u64 && !is_generic_slug(full.clone()) && !out.contains(full.clone()) { out.push(full) }
+        for tok in raw.split(" ") {
+            let t = slugify(tok.clone())
+            if t.len() >= 4u64 && !is_generic_slug(t.clone()) && !out.contains(t.clone()) { out.push(t) }
+        }
+    }
+    out
+}
+
+pub fn leftover_matches(name: str, slugs: Vec<str>) -> bool {
+    let s = slugify(name.clone())
+    if s.is_empty() { return false }
+    for x in slugs {
+        if x.len() < 4u64 { continue }
+        if s == x { return true }
+        if s.len() >= x.len() && s.contains(x.clone()) { return true }
+        if x.len() >= s.len() + 3u64 && x.contains(s.clone()) { return true }
+    }
+    false
+}
+
+fn run_ps(script: str) -> (bool, str) needs { std.sys.Process } {
+    let cmd = std.sys.command("powershell")
+    std.sys.arg(mut cmd, "-NoProfile")
+    std.sys.arg(mut cmd, "-NonInteractive")
+    std.sys.arg(mut cmd, "-Command")
+    std.sys.arg(mut cmd, script)
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return (false, "".clone()) }
+    let ok = match out.status { .Code { code } => code == 0u8, _ => false }
+    (ok, out.stdout.clone())
+}
+
+const REGISTRY_SCRIPT: str = r#"$paths = @('HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'); Get-ItemProperty $paths -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName } | ForEach-Object { "{0}|{1}|{2}|{3}|{4}|{5}" -f $_.DisplayName, $_.Publisher, $_.DisplayVersion, $_.InstallLocation, $_.UninstallString, $_.PSChildName }"#
+
+const STORE_SCRIPT: str = r#"Get-AppxPackage -ErrorAction SilentlyContinue | ForEach-Object { "{0}|{1}|{2}" -f $_.Name, $_.PackageFullName, $_.InstallLocation }"#
+
+const STEAM_SCRIPT: str = r#"$steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath; if (-not $steam) { $steam = Join-Path ${env:ProgramFiles(x86)} 'Steam' }; if ($steam -and (Test-Path -LiteralPath $steam)) { $libs = @($steam -replace '/','\'); $vdf = Join-Path $steam 'steamapps\libraryfolders.vdf'; if (Test-Path -LiteralPath $vdf) { foreach ($m in Select-String -LiteralPath $vdf -Pattern '"path"\s+"([^"]+)"') { $libs += ($m.Matches[0].Groups[1].Value -replace '\\\\','\') } }; foreach ($lib in $libs) { $apps = Join-Path $lib 'steamapps'; if (Test-Path -LiteralPath $apps) { Get-ChildItem -LiteralPath $apps -Filter 'appmanifest_*.acf' -ErrorAction SilentlyContinue | ForEach-Object { $t = Get-Content -LiteralPath $_.FullName -Raw -ErrorAction SilentlyContinue; $id = if ($t -match '"appid"\s+"(\d+)"') { $matches[1] } else { '' }; $nm = if ($t -match '"name"\s+"([^"]+)"') { $matches[1] } else { '' }; $dir = if ($t -match '"installdir"\s+"([^"]+)"') { $matches[1] } else { '' }; "{0}|{1}|{2}|{3}" -f $id, $nm, $dir, $lib } } } } }"#
+
+fn ensure_unique_id(existing: Vec<InstalledApp>, id: str) -> str {
+    let candidate = id.clone()
+    let n: u64 = 1u64
+    while true {
+        let seen = false
+        for a in existing.clone() {
+            if a.id == candidate { seen = true }
+        }
+        if !seen { return candidate }
+        candidate = id.clone()
+        candidate.push("#")
+        std.text.push_u64(mut candidate, n)
+        n += 1u64
+    }
+    candidate
+}
+
+pub fn collect_inventory(home: str) -> InventoryReport needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let apps = Vec.new<InstalledApp>()
+    let errors = Vec.new<str>()
+    let reg_count: u64 = 0
+    let store_count: u64 = 0
+    let steam_count: u64 = 0
+    if app.platform.host() != .Windows {
+        errors.push("uninstall inventory requires Windows".clone())
+        return InventoryReport { command: "inventory".clone(), os: app.platform.name(app.platform.host()), apps, registry_count: 0u64, store_count: 0u64, steam_count: 0u64, errors }
+    }
+    let (ok_reg, reg_text) = run_ps(REGISTRY_SCRIPT.clone())
+    if ok_reg {
+        for a in parse_registry_inventory(reg_text) {
+            let app = a.clone()
+            app.id = ensure_unique_id(apps.clone(), app.id.clone())
+            if !app.install_location.is_empty() && !path_exists_safe(app.install_location.clone()) { app.orphan = true }
+            apps.push(app)
+            reg_count += 1u64
+        }
+    } else {
+        errors.push("registry inventory unavailable".clone())
+    }
+    let (ok_store, store_text) = run_ps(STORE_SCRIPT.clone())
+    if ok_store {
+        for a in parse_store_inventory(store_text) {
+            let app = a.clone()
+            app.id = ensure_unique_id(apps.clone(), app.id.clone())
+            if !app.install_location.is_empty() && !path_exists_safe(app.install_location.clone()) { app.orphan = true }
+            apps.push(app)
+            store_count += 1u64
+        }
+    } else {
+        errors.push("Store inventory unavailable".clone())
+    }
+    let (ok_steam, steam_text) = run_ps(STEAM_SCRIPT.clone())
+    if ok_steam {
+        for a in parse_steam_inventory(steam_text) {
+            let app = a.clone()
+            app.id = ensure_unique_id(apps.clone(), app.id.clone())
+            if !app.install_location.is_empty() && !path_exists_safe(app.install_location.clone()) { app.orphan = true }
+            apps.push(app)
+            steam_count += 1u64
+        }
+    } else {
+        errors.push("Steam inventory unavailable".clone())
+    }
+    let _ = home
+    InventoryReport { command: "inventory".clone(), os: app.platform.name(app.platform.host()), apps, registry_count: reg_count, store_count, steam_count, errors }
+}
+
+fn find_guid(s: str) -> str {
+    let open = find_sub(s.clone(), "{".clone())
+    if open >= s.len() { return "".clone() }
+    let close = find_sub(s[open..s.len()].clone(), "}".clone())
+    if close >= s.len() - open { return "".clone() }
+    s[open..open + close + 1u64].clone()
+}
+
+pub fn split_command_line(s: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let cur = ""
+    let in_quotes = false
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 34u8 {
+            in_quotes = !in_quotes
+        } else if c == 32u8 && !in_quotes {
+            if !cur.is_empty() {
+                out.push(cur.clone())
+                cur = "".clone()
+            }
+        } else {
+            cur.push(s[i..i + 1u64].clone())
+        }
+        i += 1u64
+    }
+    if !cur.is_empty() { out.push(cur) }
+    out
+}
+
+pub fn build_vendor_command(app: InstalledApp) -> Vec<str> {
+    let out = Vec.new<str>()
+    if app.source == "store" {
+        out.push("powershell".clone())
+        out.push("-NoProfile".clone())
+        out.push("-Command".clone())
+        let cmd = "Remove-AppxPackage -PackageFullName '".clone()
+        cmd.push(app.id.clone())
+        cmd.push("'".clone())
+        out.push(cmd)
+        return out
+    }
+    if app.source == "steam" || app.uninstaller_kind == "steam" {
+        let appid = app.id.replace("steam:", "")
+        out.push("cmd".clone())
+        out.push("/C".clone())
+        out.push("start".clone())
+        out.push("".clone())
+        let uri = "steam://uninstall/".clone()
+        uri.push(appid)
+        out.push(uri)
+        return out
+    }
+    if app.uninstaller_kind == "msi" {
+        let exe = if app.uninstaller_path.is_empty() { "MsiExec.exe".clone() } else { app.uninstaller_path.clone() }
+        let guid = find_guid(app.uninstall_string.clone())
+        out.push(exe)
+        out.push("/X".clone())
+        out.push(guid)
+        out.push("/qn".clone())
+        return out
+    }
+    if app.uninstaller_kind == "inno" {
+        out.push(app.uninstaller_path.clone())
+        out.push("/VERYSILENT".clone())
+        out.push("/NORESTART".clone())
+        return out
+    }
+    if app.uninstaller_kind == "nsis" {
+        out.push(app.uninstaller_path.clone())
+        out.push("/S".clone())
+        return out
+    }
+    split_command_line(app.uninstall_string.clone())
+}
+
+fn run_tokens(tokens: Vec<str>) -> (bool, u64) needs { std.sys.Process } {
+    if tokens.len() == 0u64 { return (false, 1u64) }
+    let cmd = std.sys.command(tokens[0].clone())
+    let i: u64 = 1u64
+    while i < tokens.len() {
+        std.sys.arg(mut cmd, tokens[i].clone())
+        i += 1u64
+    }
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return (false, 1u64) }
+    match out.status {
+        .Code { code } => (code == 0u8, code.to_u64()),
+        _ => (false, 1u64),
+    }
+}
+
+pub fn run_vendor_uninstall(app: InstalledApp, dry_run: bool, yes: bool) -> UninstallReport needs { std.sys.Process } {
+    let tokens = build_vendor_command(app.clone())
+    if tokens.len() == 0u64 {
+        return UninstallReport { command: "uninstall".clone(), app_id: app.id.clone(), name: app.name.clone(), source: app.source.clone(), dry_run, executed: false, exit_code: 1u64, command_line: tokens, reason: "no vendor uninstaller recorded".clone() }
+    }
+    if dry_run || !yes {
+        return UninstallReport { command: "uninstall".clone(), app_id: app.id.clone(), name: app.name.clone(), source: app.source.clone(), dry_run: true, executed: false, exit_code: 0u64, command_line: tokens, reason: "dry-run (pass --yes to invoke the vendor uninstaller)".clone() }
+    }
+    let (ok, code) = run_tokens(tokens.clone())
+    let reason = if ok { "vendor uninstaller completed".clone() } else { "vendor uninstaller failed or needs elevation".clone() }
+    UninstallReport { command: "uninstall".clone(), app_id: app.id.clone(), name: app.name.clone(), source: app.source.clone(), dry_run: false, executed: true, exit_code: code, command_line: tokens, reason }
+}
+
+fn leftover_bases(home: str) -> Vec<str> needs { std.sys.Env } {
+    let out = Vec.new<str>()
+    let local = env_nonempty("LOCALAPPDATA".clone())
+    let roaming = env_nonempty("APPDATA".clone())
+    let program_data = env_nonempty("ProgramData".clone())
+    let base_local = if local.is_empty() { win_join(home.clone(), "AppData/Local".clone()) } else { local }
+    let base_roaming = if roaming.is_empty() { win_join(home.clone(), "AppData/Roaming".clone()) } else { roaming }
+    out.push(base_local.clone())
+    out.push(base_roaming.clone())
+    out.push(win_join(base_local.clone(), "Programs".clone()))
+    if !program_data.is_empty() { out.push(program_data) }
+    out.push(win_join(home.clone(), "Desktop".clone()))
+    out.push(win_join(win_join(base_roaming, "Microsoft".clone()), "Windows/Start Menu/Programs".clone()))
+    out
+}
+
+fn list_leftover_children(base: str, slugs: Vec<str>, report0: LeftoverReport) -> LeftoverReport needs { std.sys.Fs } {
+    let report = report0.clone()
+    let exists = path_exists_safe(base.clone())
+    if !exists { return report }
+    let entries = try { std.sys.Fs.list(base.clone())? } catch { std.sys.IoError { .. } => return report }
+    for e in entries {
+        if !leftover_matches(e.name.clone(), slugs.clone()) { continue }
+        let candidate = win_join(base.clone(), e.name.clone())
+        let seen = false
+        for it in report.items.clone() { if it.path == candidate { seen = true } }
+        if seen { continue }
+        let bytes = app.catalog.measure_path(candidate.clone())
+        report.items.push(LeftoverItem { path: candidate, root: base.clone(), bytes, status: "planned".clone(), reason: "leftover match".clone() })
+    }
+    report
+}
+
+fn validate_leftovers(report0: LeftoverReport, home: str, whitelist: Vec<str>) -> LeftoverReport needs { std.sys.Fs } {
+    let report = report0.clone()
+    let out = Vec.new<LeftoverItem>()
+    let total: u64 = 0
+    for it in report.items.clone() {
+        if app.safety.is_whitelisted(it.path.clone(), whitelist.clone()) {
+            out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: 0u64, status: "skipped".clone(), reason: "whitelisted".clone() })
+            continue
+        }
+        let v = app.safety.validate_candidate(it.path.clone(), it.root.clone(), home.clone())
+        if !v.allowed {
+            let status = if v.reason == "candidate is a symlink" || v.reason == "candidate is a reparse point" { "skipped".clone() } else { "refused".clone() }
+            out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: 0u64, status, reason: v.reason.clone() })
+            continue
+        }
+        let st = try { std.sys.Fs.lstat(it.path.clone())? } catch { std.sys.IoError { .. } => continue }
+        if st.kind == .Dir || st.kind == .File {
+            let bytes = app.catalog.measure_path(it.path.clone())
+            total += bytes
+            out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes, status: "planned".clone(), reason: it.reason.clone() })
+        } else {
+            out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: 0u64, status: "refused".clone(), reason: "unsupported file type".clone() })
+        }
+    }
+    report.items = out
+    report.total_bytes = total
+    report
+}
+
+pub fn scan_leftovers(entry: InstalledApp, home: str, whitelist: Vec<str>) -> LeftoverReport needs { std.sys.Fs, std.sys.Env } {
+    let slugs = app_slugs(entry.clone())
+    let report = LeftoverReport { command: "leftovers".clone(), app: entry.name.clone(), dry_run: true, backup_id: "".clone(), items: [], total_bytes: 0u64 }
+    for base in leftover_bases(home.clone()) {
+        report = list_leftover_children(base.clone(), slugs.clone(), report)
+    }
+    if !entry.install_location.is_empty() && path_exists_safe(entry.install_location.clone()) {
+        let root = win_parent(entry.install_location.clone())
+        let seen = false
+        for it in report.items.clone() { if it.path == entry.install_location { seen = true } }
+        if !root.is_empty() && !seen {
+            let bytes = app.catalog.measure_path(entry.install_location.clone())
+            report.items.push(LeftoverItem { path: entry.install_location.clone(), root, bytes, status: "planned".clone(), reason: "install location".clone() })
+        }
+    }
+    validate_leftovers(report, home, whitelist)
+}
+
+fn safe_backup_id(id: str) -> bool {
+    if !id.starts_with("winleft-".clone()) { return false }
+    let i: u64 = 0
+    while i < id.len() {
+        let c = id.byte(i)
+        let ok = (c >= 97u8 && c <= 122u8) || (c >= 65u8 && c <= 90u8) || (c >= 48u8 && c <= 57u8) || c == 45u8 || c == 95u8
+        if !ok { return false }
+        i += 1u64
+    }
+    true
+}
+
+pub fn manifest_path(state_dir: str, backup_id: str) -> str {
+    let name = backup_id.clone()
+    name.push(".jsonl")
+    win_join(win_join(state_dir, "backups".clone()), name)
+}
+
+pub fn backup_dir(state_dir: str, backup_id: str) -> str {
+    win_join(win_join(state_dir, "backups".clone()), backup_id.clone())
+}
+
+fn append_manifest(path: str, entry: BackupEntry) needs { std.sys.Fs } {
+    let content = ""
+    if path_exists_safe(path.clone()) {
+        content = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    }
+    content.push(std.json.encode(entry))
+    content.push("\n")
+    let res = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(content))? } catch { std.sys.IoError { .. } => return }
+    let _ = res
+}
+
+fn backup_one(item: LeftoverItem, state_dir: str, backup_id: str, index: u64) -> (bool, str) needs { std.sys.Fs } {
+    let item_dir = "item".clone()
+    std.text.push_u64(mut item_dir, index)
+    let dir = win_join(backup_dir(state_dir.clone(), backup_id.clone()), item_dir)
+    let mk = try { std.sys.Fs.make_dir_all(dir.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot create backup dir") }
+    let _ = mk
+    let stored = win_join(dir, basename(item.path.clone()))
+    let rn = try { std.sys.Fs.rename(item.path.clone(), stored.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot move to backup") }
+    let _ = rn
+    (true, stored)
+}
+
+pub fn execute_leftovers(mut report: LeftoverReport, home: str, state_dir: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let backup_id = "winleft-".clone()
+    backup_id.push(app.history.new_run_id().clone())
+    report.backup_id = backup_id.clone()
+    report.dry_run = false
+    let out = Vec.new<LeftoverItem>()
+    let ts = app.history.now_rfc3339()
+    let idx: u64 = 0
+    for it in report.items.clone() {
+        if it.status != "planned" {
+            out.push(it.clone())
+            continue
+        }
+        let v = app.safety.validate_candidate(it.path.clone(), it.root.clone(), home.clone())
+        if !v.allowed {
+            out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: 0u64, status: "refused".clone(), reason: v.reason.clone() })
+            continue
+        }
+        let (ok, stored) = backup_one(it.clone(), state_dir.clone(), backup_id.clone(), idx)
+        if !ok {
+            out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: 0u64, status: "skipped".clone(), reason: stored.clone() })
+            continue
+        }
+        append_manifest(manifest_path(state_dir.clone(), backup_id.clone()), BackupEntry { backup_id: backup_id.clone(), original: it.path.clone(), root: it.root.clone(), stored: stored.clone(), bytes: it.bytes, ts: ts.clone() })
+        out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: it.bytes, status: "backed-up".clone(), reason: stored })
+        idx += 1u64
+    }
+    report.items = out
+}
+
+pub fn find_latest_manifest(state_dir: str) -> str needs { std.sys.Fs } {
+    let dir = win_join(state_dir, "backups".clone())
+    let entries = try { std.sys.Fs.list(dir.clone())? } catch { std.sys.IoError { .. } => return "".clone() }
+    let best = "".clone()
+    let best_ns: i64 = -9223372036854775807i64
+    for e in entries {
+        if !e.name.ends_with(".jsonl".clone()) { continue }
+        let p = win_join(dir.clone(), e.name.clone())
+        let st = try { std.sys.Fs.lstat(p.clone())? } catch { std.sys.IoError { .. } => continue }
+        if st.modified.ns > best_ns {
+            best_ns = st.modified.ns
+            best = p
+        }
+    }
+    best
+}
+
+pub fn undo_backup(backup_id: str, home: str, state_dir: str) -> UndoReport needs { std.sys.Fs } {
+    let items = Vec.new<LeftoverItem>()
+    let restored: u64 = 0
+    let failed: u64 = 0
+    let manifest = if backup_id.is_empty() { find_latest_manifest(state_dir.clone()) } else { manifest_path(state_dir.clone(), backup_id.clone()) }
+    if manifest.is_empty() || !path_exists_safe(manifest.clone()) {
+        return UndoReport { command: "undo".clone(), backup_id: backup_id.clone(), restored: 0u64, failed: 1u64, items }
+    }
+    let text = try { std.sys.Fs.read_text(manifest.clone())? } catch { std.sys.IoError { .. } => return UndoReport { command: "undo".clone(), backup_id: backup_id.clone(), restored: 0u64, failed: 1u64, items }, std.Malformed { .. } => return UndoReport { command: "undo".clone(), backup_id: backup_id.clone(), restored: 0u64, failed: 1u64, items } }
+    let id = "".clone()
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        let e = try { std.json.decode<BackupEntry>(t.clone())? } catch { std.json.Bad { .. } => continue }
+        if id.is_empty() { id = e.backup_id.clone() }
+        if !safe_backup_id(e.backup_id.clone()) {
+            failed += 1u64
+            items.push(LeftoverItem { path: e.original.clone(), root: e.root.clone(), bytes: 0u64, status: "refused".clone(), reason: "invalid backup id".clone() })
+            continue
+        }
+        let lex = app.safety.lexical_candidate_in(.Windows, e.original.clone(), e.root.clone(), home.clone())
+        if !lex.allowed {
+            failed += 1u64
+            items.push(LeftoverItem { path: e.original.clone(), root: e.root.clone(), bytes: 0u64, status: "refused".clone(), reason: lex.reason.clone() })
+            continue
+        }
+        let stored_prefix = backup_dir(state_dir.clone(), e.backup_id.clone())
+        if !e.stored.starts_with(stored_prefix.clone()) || !path_exists_safe(e.stored.clone()) {
+            failed += 1u64
+            items.push(LeftoverItem { path: e.original.clone(), root: e.root.clone(), bytes: 0u64, status: "refused".clone(), reason: "backup copy missing".clone() })
+            continue
+        }
+        if path_exists_safe(e.original.clone()) {
+            failed += 1u64
+            items.push(LeftoverItem { path: e.original.clone(), root: e.root.clone(), bytes: 0u64, status: "skipped".clone(), reason: "destination exists".clone() })
+            continue
+        }
+        let parent = win_parent(e.original.clone())
+        if !parent.is_empty() {
+            let mk = try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => () }
+            let _ = mk
+        }
+        let rn = try { std.sys.Fs.rename(e.stored.clone(), e.original.clone())? } catch { std.sys.IoError { .. } => {
+            failed += 1u64
+            items.push(LeftoverItem { path: e.original.clone(), root: e.root.clone(), bytes: 0u64, status: "failed".clone(), reason: "restore failed".clone() })
+            continue
+        } }
+        let _ = rn
+        restored += 1u64
+        items.push(LeftoverItem { path: e.original.clone(), root: e.root.clone(), bytes: e.bytes, status: "restored".clone(), reason: "".clone() })
+    }
+    UndoReport { command: "undo".clone(), backup_id: id, restored, failed, items }
+}
+
+const REGISTRY_PRIVACY_KEYS: str = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RunMRU|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RecentDocs|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Mru|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StreamMRU|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32\\OpenSavePidlMRU|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32\\LastVisitedPidlMRU|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\TypedPaths|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Search\\RecentApps|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ShellBags|HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run|HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run|HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers|HKLM:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers|HKLM:\\SOFTWARE\\RegisteredApplications"
+
+fn privacy_file_roots(home: str) -> Vec<str> needs { std.sys.Env } {
+    let out = Vec.new<str>()
+    let roaming = env_nonempty("APPDATA".clone())
+    let base = if roaming.is_empty() { win_join(home.clone(), "AppData/Roaming".clone()) } else { roaming }
+    out.push(win_join(win_join(base.clone(), "Microsoft".clone()), "Windows/Recent".clone()))
+    out.push(win_join(win_join(base.clone(), "Microsoft".clone()), "Windows/Recent/AutomaticDestinations".clone()))
+    out.push(win_join(win_join(base.clone(), "Microsoft".clone()), "Windows/Recent/CustomDestinations".clone()))
+    out.push(win_join(win_join(base.clone(), "Microsoft".clone()), "Office/Recent".clone()))
+    out.push(win_join(win_join(base.clone(), "Microsoft".clone()), "Windows/PowerShell/PSReadLine/ConsoleHost_history.txt".clone()))
+    out
+}
+
+pub fn privacy_report(home: str) -> PrivacyReport needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let entries = Vec.new<PrivacyEntry>()
+    let total: u64 = 0
+    for p in privacy_file_roots(home) {
+        if !path_exists_safe(p.clone()) { continue }
+        let bytes = app.catalog.measure_path(p.clone())
+        total += bytes
+        entries.push(PrivacyEntry { kind: "file".clone(), path: p.clone(), bytes, values: 0u64, note: "recent documents / jump lists (report only)".clone() })
+    }
+    if app.platform.host() == .Windows {
+        let keys = REGISTRY_PRIVACY_KEYS.split("|")
+        for k in keys {
+            let script = r#"if (Test-Path '"#
+            script.push(k.clone())
+            script.push(r#"') { $p = Get-ItemProperty '"#)
+            script.push(k.clone())
+            script.push(r#"') -ErrorAction SilentlyContinue; $n = @($p.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' }).Count; Write-Output ('{0}|{1}' -f '"#)
+            script.push(k.clone())
+            script.push(r#"', $n) }"#)
+            let (ok, text) = run_ps(script)
+            if !ok { continue }
+            for line in text.lines() {
+                let parts = split_pipe(line.clone())
+                if parts.len() < 2u64 { continue }
+                let count = try { std.num.parse_u64(parts[1].clone())? } catch { _ => 0u64 }
+                entries.push(PrivacyEntry { kind: "registry".clone(), path: parts[0].clone(), bytes: 0u64, values: count, note: "privacy trace key (report only; never deleted)".clone() })
+            }
+        }
+    }
+    PrivacyReport { command: "privacy".clone(), os: app.platform.name(app.platform.host()), entries, total_bytes: total }
+}
+
+fn find_inventory_app(apps: Vec<InstalledApp>, target: str) -> Option<InstalledApp> {
+    let low = std.text.lower(target.clone())
+    for a in apps.clone() {
+        if std.text.lower(a.id.clone()) == low || std.text.lower(a.name.clone()) == low { return .Some(a.clone()) }
+    }
+    for a in apps {
+        if std.text.lower(a.name.clone()).contains(low.clone()) { return .Some(a.clone()) }
+    }
+    .None
+}
+
+fn print_inventory(report: InventoryReport) needs { std.sys.Stdio } {
+    let head = "Windows inventory · ".clone()
+    std.text.push_u64(mut head, report.apps.len())
+    head.push(" apps (registry ")
+    std.text.push_u64(mut head, report.registry_count)
+    head.push(", store ")
+    std.text.push_u64(mut head, report.store_count)
+    head.push(", steam ")
+    std.text.push_u64(mut head, report.steam_count)
+    head.push(")\n")
+    out_text(head)
+    for a in report.apps {
+        let l = "  [".clone()
+        l.push(a.source.clone())
+        l.push("] ")
+        l.push(a.name.clone())
+        if !a.version.is_empty() {
+            l.push(" ")
+            l.push(a.version.clone())
+        }
+        if a.orphan {
+            l.push(" (orphaned install location)")
+        }
+        l.push("\n")
+        out_text(l)
+    }
+    for e in report.errors {
+        let l = "  ! ".clone()
+        l.push(e)
+        l.push("\n")
+        out_text(l)
+    }
+}
+
+fn print_leftovers(report: LeftoverReport) needs { std.sys.Stdio } {
+    let head = "Windows leftovers · ".clone()
+    head.push(report.app.clone())
+    if report.dry_run { head.push(" · dry run") }
+    head.push("\n")
+    out_text(head)
+    for it in report.items {
+        let l = "  ".clone()
+        l.push(it.status.clone())
+        l.push("  ")
+        l.push(it.path.clone())
+        if !it.reason.is_empty() {
+            l.push("  (")
+            l.push(it.reason.clone())
+            l.push(")")
+        }
+        l.push("\n")
+        out_text(l)
+    }
+    let total = "Total: ".clone()
+    total.push(app.commands.format_bytes(report.total_bytes))
+    if !report.backup_id.is_empty() {
+        total.push(" · backup ")
+        total.push(report.backup_id.clone())
+        total.push(" (run `dialysis windows undo` to restore)")
+    }
+    total.push("\n")
+    out_text(total)
+}
+
+fn print_undo(report: UndoReport) needs { std.sys.Stdio } {
+    let head = "Windows undo · ".clone()
+    if report.backup_id.is_empty() { head.push("(none)") } else { head.push(report.backup_id.clone()) }
+    head.push(" · restored ")
+    std.text.push_u64(mut head, report.restored)
+    head.push(", failed ")
+    std.text.push_u64(mut head, report.failed)
+    head.push("\n")
+    out_text(head)
+    for it in report.items {
+        let l = "  ".clone()
+        l.push(it.status.clone())
+        l.push("  ")
+        l.push(it.path.clone())
+        if !it.reason.is_empty() {
+            l.push("  (")
+            l.push(it.reason.clone())
+            l.push(")")
+        }
+        l.push("\n")
+        out_text(l)
+    }
+}
+
+fn print_privacy(report: PrivacyReport) needs { std.sys.Stdio } {
+    let head = "Windows privacy traces · report only · ".clone()
+    head.push(app.commands.format_bytes(report.total_bytes))
+    head.push("\n")
+    out_text(head)
+    for e in report.entries {
+        let l = "  [".clone()
+        l.push(e.kind.clone())
+        l.push("] ")
+        l.push(e.path.clone())
+        if e.values > 0u64 {
+            l.push("  (")
+            std.text.push_u64(mut l, e.values)
+            l.push(" values)")
+        }
+        l.push("\n")
+        out_text(l)
+    }
+}
+
+const WINDOWS_HELP: str = "Usage: dialysis windows <command> [options]\n\nCommands:\n  inventory [--json]                 List registry, Store and Steam apps (read-only)\n  uninstall <app> [--yes] [--json]   Preview or invoke the vendor uninstaller\n  leftovers <app> [--install-location PATH] [--dry-run|--yes] [--json]\n                                     Scan matched leftovers; --yes backs up before removal\n  undo [--id ID] [--json]            Restore a leftovers backup\n  privacy [--json]                   Report-only MRU / recent docs / run dialog / shellbags\n\nLeftovers stay inside the Windows safety funnel: AppData and profile paths only;\nProgram Files / ProgramData / registry paths are reported, never deleted.\n"
+
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if args.len() == 0u64 || args[0] == "--help" || args[0] == "-h" {
+        out_text(WINDOWS_HELP.clone())
+        return 0u8
+    }
+    let sub = args[0].clone()
+    let json = false
+    let yes = false
+    let dry = false
+    let backup_id = "".clone()
+    let install_location = "".clone()
+    let publisher = "".clone()
+    let positionals = Vec.new<str>()
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--json" {
+            json = true
+        } else if a == "--yes" || a == "-y" {
+            yes = true
+        } else if a == "--dry-run" || a == "-n" {
+            dry = true
+        } else if a == "--id" {
+            i += 1u64
+            if i < args.len() { backup_id = args[i].clone() }
+        } else if a == "--install-location" {
+            i += 1u64
+            if i < args.len() { install_location = args[i].clone() }
+        } else if a == "--publisher" {
+            i += 1u64
+            if i < args.len() { publisher = args[i].clone() }
+        } else if a.starts_with("--") {
+            let m = "windows: unknown option: ".clone()
+            m.push(a)
+            std.sys.Stdio.eprintln(m)
+            return 1u8
+        } else {
+            positionals.push(a)
+        }
+        i += 1u64
+    }
+    let home = app.safety.user_home()
+    if home.is_empty() {
+        std.sys.Stdio.eprintln("windows: HOME is not set\n".clone())
+        return 1u8
+    }
+    let state_dir = app.safety.user_state_dir(home.clone())
+    if sub == "inventory" {
+        let report = collect_inventory(home)
+        if json {
+            out_text(std.json.encode(report))
+            out_text("\n")
+        } else {
+            print_inventory(report)
+        }
+        return 0u8
+    }
+    if sub == "privacy" {
+        let report = privacy_report(home)
+        if json {
+            out_text(std.json.encode(report))
+            out_text("\n")
+        } else {
+            print_privacy(report)
+        }
+        return 0u8
+    }
+    if sub == "uninstall" {
+        if positionals.len() == 0u64 {
+            std.sys.Stdio.eprintln("windows uninstall: missing app name or id\n".clone())
+            return 1u8
+        }
+        let inv = collect_inventory(home)
+        match find_inventory_app(inv.apps, positionals[0].clone()) {
+            .None => {
+                let m = "windows uninstall: app not found: ".clone()
+                m.push(positionals[0].clone())
+                m.push("\n")
+                std.sys.Stdio.eprintln(m)
+                return 1u8
+            }
+            .Some(a) => {
+                let report = run_vendor_uninstall(a, dry || !yes, yes)
+                if json {
+                    out_text(std.json.encode(report))
+                    out_text("\n")
+                } else {
+                    print_vendor(report.clone())
+                }
+                if report.executed && report.exit_code != 0u64 { return 4u8 }
+                return 0u8
+            }
+        }
+    }
+    if sub == "leftovers" {
+        if positionals.len() == 0u64 {
+            std.sys.Stdio.eprintln("windows leftovers: missing app name or id\n".clone())
+            return 1u8
+        }
+        let inv = collect_inventory(home.clone())
+        let app_entry = match find_inventory_app(inv.apps, positionals[0].clone()) {
+            .Some(a) => a,
+            .None => {
+                let stem = basename(positionals[0].clone())
+                make_app(stem.clone(), stem.clone(), publisher.clone(), "".clone(), install_location.clone(), "".clone(), "manual".clone())
+            }
+        }
+        let a = app_entry.clone()
+        if !install_location.is_empty() { a.install_location = install_location.clone() }
+        let wl = app.safety.load_whitelist(home.clone())
+        let entries = Vec.new<str>()
+        for e in wl.entries { entries.push(e.clone()) }
+        let report = scan_leftovers(a.clone(), home.clone(), entries)
+        if dry || !yes {
+            print_or_json_leftovers(report, json)
+            return 0u8
+        }
+        execute_leftovers(mut report, home, state_dir)
+        print_or_json_leftovers(report, json)
+        return 0u8
+    }
+    if sub == "undo" {
+        let report = undo_backup(backup_id, home, state_dir)
+        if json {
+            out_text(std.json.encode(report))
+            out_text("\n")
+        } else {
+            print_undo(report)
+        }
+        return 0u8
+    }
+    let m = "windows: unknown subcommand: ".clone()
+    m.push(sub)
+    m.push("\n")
+    std.sys.Stdio.eprintln(m)
+    1u8
+}
+
+fn print_or_json_leftovers(report: LeftoverReport, json: bool) needs { std.sys.Stdio } {
+    if json {
+        out_text(std.json.encode(report))
+        out_text("\n")
+    } else {
+        print_leftovers(report)
+    }
+}
+
+fn print_vendor(report: UninstallReport) needs { std.sys.Stdio } {
+    let head = "Windows uninstall · ".clone()
+    head.push(report.name.clone())
+    head.push(" [")
+    head.push(report.source.clone())
+    head.push("]\n")
+    out_text(head)
+    let cmd = "  command: ".clone()
+    for t in report.command_line {
+        cmd.push("\"")
+        cmd.push(t.clone())
+        cmd.push("\" ")
+    }
+    cmd.push("\n")
+    out_text(cmd)
+    let r = "  ".clone()
+    r.push(report.reason.clone())
+    r.push("\n")
+    out_text(r)
+}

@@ -92,29 +92,39 @@ engine. Checkbox items are independent unless marked "depends on".
 - [x] **WIN-03** Windows logs, installer cache, NVIDIA driver installers —
       exposed as report-only sizes under `report.windows`; deletion needs admin
       and is intentionally not implemented. (mole Windows)
-- [ ] **WIN-04** App caches (Office, OneDrive, Google Drive, Adobe, Autodesk,
+- [x] **WIN-04** App caches (Office, OneDrive, Google Drive, Adobe, Autodesk,
       Feishu), gaming platforms, game media behind `--game-media`.
-      Progress: opt-in `cache.apps` and `cache.games` cover app/launcher caches;
-      game media behind `--game-media` remains. (mole Windows)
+      Implemented: expanded opt-in `cache.apps` and `cache.games`, plus
+      `cache.game_media` (90-day age guard, media extensions only) gated by
+      `--game-media`. (mole Windows)
 - [x] **WIN-05** Browser and Electron caches mirroring Linux.
-- [ ] **WIN-06** Dev caches: npm, pnpm, yarn, bun, deno, pip, uv, dotnet,
-      Go, Rust, Gradle, mise. Progress: pip, npm, Yarn, uv, Go, Cargo and
-      Gradle are in `cache.devtools`; pnpm/bun/deno/dotnet/mise remain.
+- [x] **WIN-06** Dev caches: npm, pnpm, yarn, bun, deno, pip, uv, dotnet,
+      Go, Rust, Gradle, mise. Implemented in Windows `cache.devtools`:
+      pnpm, bun, deno, NuGet/.NET, mise, Corepack, npm `_npx`, Yarn berry and
+      Go/Cargo registry caches added.
 - [x] **WIN-07** Scoop cache + `scoop cleanup *`; Winget `%TEMP%\WinGet`;
       Chocolatey cache.
-- [ ] **WIN-08** Uninstall inventory (registry + Store + Steam), vendor
-      uninstaller invocation. (BCUninstaller)
-- [ ] **WIN-09** Leftover scan with backup/undo: install location, Program
+- [x] **WIN-08** Uninstall inventory (registry + Store + Steam), vendor
+      uninstaller invocation. Implemented as `dialysis windows inventory` and
+      `dialysis windows uninstall` (MSI/Inno/NSIS/Store/Steam unattended args,
+      explicit `--yes` only). (BCUninstaller)
+- [x] **WIN-09** Leftover scan with backup/undo: install location, Program
       Files orphans, uninstaller keys, shortcuts, startup, firewall, event log,
-      tracing, COM, AppCompat flags. (BCUninstaller, Revo)
+      tracing, COM, AppCompat flags. Implemented `windows leftovers` with
+      match-by-slug backup to the state dir and `windows undo`; registry/system
+      diagnostics are report-only and protected paths are refused by the
+      funnel. Firewall/audio/debug/heap/tracing scanners remain report-only
+      gaps tracked in coverage. (BCUninstaller, Revo)
 - [x] **WIN-10** Optional winapp2.ini ingestion (CC-BY-SA-4.0, opt-in,
       user-supplied; parser for detect/file/reg/exclude keys; deny private data
       and registry deletion; safe cache/temp `FileKey` only). Implemented with
       case-insensitive env macros, `SpecialDetect`/`LangSecRef` ignored,
       `RegKey`/`ExcludeKey` counted, privacy targets dropped, and 2,683/4,068
       upstream sections honored on the Windows-host funnel.
-- [ ] **WIN-11** Report-only privacy list: MRU, recent documents, run dialog,
-      search history, shellbags, jump lists.
+- [x] **WIN-11** Report-only privacy list: MRU, recent documents, run dialog,
+      search history, shellbags, jump lists. Implemented report-only
+      `report.privacy` paths and `dialysis windows privacy` registry trace
+      inventory; nothing is deleted.
 
 ## P2 — macOS catalog (M4)
 

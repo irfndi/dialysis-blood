@@ -435,6 +435,7 @@ fn clean_cmd(p: Parsed, home: str) -> u8 needs { std.sys.Fs, std.sys.Process, st
         debug: p.debug
         no_color: false
         gpu_shaders: false
+        game_media: false
         system: false
         docker: false
         only

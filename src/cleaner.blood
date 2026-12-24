@@ -14,6 +14,7 @@ pub struct CleanOpts {
     pub debug: bool,
     pub no_color: bool,
     pub gpu_shaders: bool,
+    pub game_media: bool,
     pub system: bool,
     pub docker: bool,
     pub only: Vec<str>,
@@ -102,6 +103,13 @@ pub fn select_categories(opts: CleanOpts, cats: Vec<app.catalog.Category>) -> Se
             if app.catalog.find_category(cats.clone(), "gpu_shaders".clone()) is .Some(c) { selected.push(c) }
         }
     }
+    if opts.game_media {
+        let has = false
+        for s in selected { if s.id == "cache.game_media" { has = true } }
+        if !has {
+            if app.catalog.find_category(cats.clone(), "cache.game_media".clone()) is .Some(c) { selected.push(c) }
+        }
+    }
     if opts.system {
         for c in cats.clone() {
             let eligible = !c.is_command || ((c.privilege == "system" || c.id.starts_with("report.")) && c.id != "system.docker" && c.id != "system.docker.prune")
@@ -139,6 +147,7 @@ pub fn select_categories(opts: CleanOpts, cats: Vec<app.catalog.Category>) -> Se
         for id in opts.skip {
             if id == c.id { wanted = false }
         }
+        if c.id == "cache.game_media" && !opts.game_media { wanted = false }
         if wanted { final.push(c.clone()) }
     }
     Selection { cats: final, error: "" }
@@ -409,7 +418,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
             continue
         }
         if cat.is_command {
-            let (cr, code) = run_command_category(cat.clone(), CleanOpts { dry_run: opts.dry_run, log: opts.log, yes: opts.yes, json: opts.json, verbose: opts.verbose, debug: opts.debug, no_color: opts.no_color, gpu_shaders: opts.gpu_shaders, system: opts.system, docker: opts.docker, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }, home, state_dir, run_id.clone(), ts.clone(), mut items)
+            let (cr, code) = run_command_category(cat.clone(), CleanOpts { dry_run: opts.dry_run, log: opts.log, yes: opts.yes, json: opts.json, verbose: opts.verbose, debug: opts.debug, no_color: opts.no_color, gpu_shaders: opts.gpu_shaders, game_media: opts.game_media, system: opts.system, docker: opts.docker, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }, home, state_dir, run_id.clone(), ts.clone(), mut items)
             if code == 4u8 { partial = true }
             if code == 124u8 { timed_out = true }
             results.push(cr)

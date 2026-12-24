@@ -19,6 +19,8 @@ pub struct CleanCmd {
     pub no_color: bool,
     @cli.Command(long: "gpu-shaders", help: "Include GPU shader caches (tier B)")
     pub gpu_shaders: bool,
+    @cli.Command(long: "game-media", help: "Include old game recordings/screenshots (90-day age guard)")
+    pub game_media: bool,
     @cli.Command(long: "system", help: "Include opt-in system commands (journal, package managers, reports)")
     pub system: bool,
     @cli.Command(long: "docker", help: "Include Docker disk usage report and prune (tier B)")
@@ -155,6 +157,7 @@ fn to_clean_opts(c: CleanCmd, dry_run: bool, log: bool, yes: bool, rules: Vec<ap
         debug: c.debug
         no_color: c.no_color
         gpu_shaders: c.gpu_shaders
+        game_media: c.game_media
         system: c.system
         docker: c.docker
         only: c.only.clone()
@@ -425,7 +428,7 @@ pub fn run_rules_cmd(c: RulesCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
     0u8
 }
 
-const HELP_TEXT: str = "Dialysis — safe, fast, open-source disk cleaner\n\nUsage: dialysis <COMMAND>\n\nCommands:\n  clean [category ...]   Clean selected categories (default: tier A)\n  analyze [path]         Read-only disk usage breakdown\n  find <tool> -d DIR     Read-only Czkawka-compatible finders\n  status                 Read-only snapshot\n  history                Show the operations log\n  config                 Show roots, allow-list and whitelist\n  rules                  Show loaded rule-corpus status\n  completion <shell>     Print shell completion (bash|zsh|fish)\n\nRun `dialysis` with no arguments for the interactive TUI.\nRun `dialysis <command> --help` for command flags.\n"
+const HELP_TEXT: str = "Dialysis — safe, fast, open-source disk cleaner\n\nUsage: dialysis <COMMAND>\n\nCommands:\n  clean [category ...]   Clean selected categories (default: tier A)\n  analyze [path]         Read-only disk usage breakdown\n  find <tool> -d DIR     Read-only Czkawka-compatible finders\n  windows <subcommand>   Windows uninstall inventory, leftovers/undo, privacy report\n  status                 Read-only snapshot\n  history                Show the operations log\n  config                 Show roots, allow-list and whitelist\n  rules                  Show loaded rule-corpus status\n  completion <shell>     Print shell completion (bash|zsh|fish)\n\nRun `dialysis` with no arguments for the interactive TUI.\nRun `dialysis <command> --help` for command flags.\n"
 
 fn main_body() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
     let args = std.os.args()
@@ -450,6 +453,15 @@ fn main_body() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, term
             fi += 1u64
         }
         return app.find.run(rest)
+    }
+    if args[0] == "windows" {
+        let rest = Vec.new<str>()
+        let wi: u64 = 1u64
+        while wi < args.len() {
+            rest.push(args[wi].clone())
+            wi += 1u64
+        }
+        return app.windows_ops.run(rest)
     }
     if args[0] == "--version" || args[0] == "-V" {
         let line = "dialysis ".clone()
