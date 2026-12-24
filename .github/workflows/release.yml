@@ -21,7 +21,7 @@ jobs:
       matrix:
         include:
           - target: linux-x64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             binary: dialysis
             asset: dialysis-linux-x64.tar.gz
             archive: tar
@@ -31,7 +31,7 @@ jobs:
             asset: dialysis-linux-arm64.tar.gz
             archive: tar
           - target: windows-x64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             binary: dialysis.exe
             asset: dialysis-windows-x64.zip
             archive: zip
@@ -92,6 +92,15 @@ jobs:
             python3 -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); z.write(sys.argv[2], arcname='dialysis.exe'); z.close()" "${{ matrix.asset }}" "${{ matrix.binary }}"
           else
             chmod +x "${{ matrix.binary }}"
+            "./${{ matrix.binary }}" --version
+            if [ "${{ matrix.runner }}" != "macos-latest" ]; then
+              max_glibc="$(objdump -T "${{ matrix.binary }}" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1 || true)"
+              echo "Max GLIBC version: $max_glibc"
+              if [ "$(printf '%s\n' GLIBC_2.39 "$max_glibc" | sort -V | tail -1)" != "GLIBC_2.39" ]; then
+                echo "release binary requires $max_glibc, newer than the Ubuntu 24.04 (glibc 2.39) baseline" >&2
+                exit 1
+              fi
+            fi
             tar -czf "${{ matrix.asset }}" "${{ matrix.binary }}"
           fi
           sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256" 2>/dev/null || shasum -a 256 "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
