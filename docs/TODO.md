@@ -128,19 +128,28 @@ engine. Checkbox items are independent unless marked "depends on".
 
 ## P2 — macOS catalog (M4)
 
-- [ ] **MAC-01** Library caches/logs, Application Support caches, containers,
-      saved state, Trash, user temp. Progress: Library Caches/Logs, browser and
-      Electron app-support caches, saved state, Trash and user temp are
-      covered; generic Application Support caches and containers remain.
+- [x] **MAC-01** Library caches/logs, Application Support caches, containers,
+      saved state, Trash, user temp. Covered: Library Caches/Logs, generic
+      Application Support cache leaves (`cache.app_support`), sandbox
+      container caches (`cache.containers`), saved state, Trash and user temp;
+      protected bundle IDs are skipped and running apps guarded.
 - [x] **MAC-02** Browsers + Electron apps.
 - [x] **MAC-03** Homebrew cache, npm/pnpm/yarn/pip/uv/bun/Go/Rust,
       `~/.cache` allow-list, Xcode DerivedData/Archives/Simulator/DeviceSupport,
       AI CLI old versions and opt-in old rustup toolchains.
-- [ ] **MAC-04** Installers + project `purge`.
+- [x] **MAC-04** Installers + project `purge`: `installers` validates
+      `.dmg/.pkg/.mpkg/.iso/.xip` headers and routes to Trash; `purge` applies
+      age, nested-repo, empty and deploy-key guards and reads
+      `~/.config/mole/purge_paths`.
 - [x] **MAC-05** APFS/TM snapshot advisory.
-- [ ] **MAC-06** Pearcleaner leftover map under `uninstall`.
-- [ ] **MAC-07** `optimize`: /Library/Caches opt-in, QuickLook, DNS, SQLite
-      vacuum.
+- [x] **MAC-06** Pearcleaner leftover map under `uninstall`: `--list`,
+      `--with-data`, bundle-id resolution from Info.plist, Application
+      Support/Caches/Containers/Group Containers/Preferences/Logs/Saved
+      State/WebKit/HTTPStorages/LaunchAgents map, sensitive skip list,
+      running-app guard and system-app refusal.
+- [x] **MAC-07** `optimize`: `/Library/Caches` opt-in `system.caches`
+      category, QuickLook cache refresh, DNS flush report-only, SQLite VACUUM
+      only for an explicit validated `--vacuum PATH`.
 - [x] **MAC-08** `brew autoremove`; never `slim` without separate design.
 
 ## P3 — cross-platform analyze / find / uninstall (M5)
@@ -230,7 +239,10 @@ under `corpora/mcdu/`.
       `delete`/`path`/`search` actions; reject command/shred/truncate/sqlite3).
       Vars, glob/walk/file searches, OS filters and privacy filtering are
       implemented; 75/109 upstream cleaners are honored on Linux.
-- [ ] **DD-12 (P2)** macOS catalog cross-check against Gargantua.
+- [x] **DD-12 (P2)** macOS catalog cross-check against Gargantua: opt-in
+      `dialysis audit gargantua --rules-dir DIR` parses user-supplied AGPL YAML
+      and classifies paths as covered/partial/excluded/missing; snapshot in
+      [`gargantua-crosscheck.md`](gargantua-crosscheck.md).
 - [x] **DD-13 (P2)** FreeMyDisk TOML loader supports `[rule]`/`[targets]`/
       `[disposal]` with `locking_processes` and `protect_subpaths`; GPL data is
       not bundled.

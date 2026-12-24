@@ -110,7 +110,9 @@ test "macos lexical validator allows declared caches and blocks system trees" {
     assert !app.safety.lexical_candidate_in(.MacOs, "/Users/tester/Library/Caches".clone(), caches.clone(), home.clone()).allowed
     assert !app.safety.lexical_candidate_in(.MacOs, "/Users/tester/Library/Caches/../.ssh/id_rsa".clone(), caches.clone(), home.clone()).allowed
     assert !app.safety.lexical_candidate_in(.MacOs, "/Users/tester".clone(), caches.clone(), home.clone()).allowed
-    assert !app.safety.lexical_candidate_in(.MacOs, "/Library/Caches/foo".clone(), "/Library/Caches".clone(), home.clone()).allowed
+    assert app.safety.lexical_candidate_in(.MacOs, "/Library/Caches/foo".clone(), "/Library/Caches".clone(), home.clone()).allowed
+    assert !app.safety.lexical_candidate_in(.MacOs, "/Library/Logs/foo".clone(), "/Library/Logs".clone(), home.clone()).allowed
+    assert !app.safety.lexical_candidate_in(.MacOs, "/Library/Caches".clone(), "/Library".clone(), home.clone()).allowed
     assert !app.safety.lexical_candidate_in(.MacOs, "/System/Library/Caches/foo".clone(), "/System/Library/Caches".clone(), home.clone()).allowed
     assert !app.safety.lexical_candidate_in(.MacOs, "/Applications/Foo.app/cache".clone(), "/Applications/Foo.app".clone(), home.clone()).allowed
     assert !app.safety.lexical_candidate_in(.MacOs, "/private/var/db/x".clone(), "/private/var/db".clone(), home.clone()).allowed

@@ -121,6 +121,14 @@ pub fn select_categories(opts: CleanOpts, cats: Vec<app.catalog.Category>) -> Se
             if !has { selected.push(c.clone()) }
         }
     }
+    if opts.system {
+        for c in cats.clone() {
+            if c.privilege != "system" || c.is_command || c.tier != 2u8 { continue }
+            let has = false
+            for s in selected { if s.id == c.id { has = true } }
+            if !has { selected.push(c.clone()) }
+        }
+    }
     if opts.docker {
         for id in ["system.docker".clone(), "system.docker.prune".clone()] {
             let has = false

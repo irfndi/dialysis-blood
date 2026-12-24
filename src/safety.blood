@@ -391,7 +391,9 @@ fn denied_posix(plat: app.platform.Platform, path: str, home: str) -> Option<str
     let linux_roots = ["/bin", "/sbin", "/etc", "/boot", "/dev", "/proc", "/sys", "/var/lib", "/System", "/Applications", "/Library", "/private/etc", "/private/var"]
     let mac_roots = ["/bin", "/sbin", "/etc", "/boot", "/dev", "/proc", "/sys", "/System", "/Applications", "/Library", "/private/etc"]
     if plat == .MacOs {
+        let allowed_lib_cache = under_or_equal(p.clone(), "/Library/Caches")
         for d in mac_roots {
+            if d == "/Library" && allowed_lib_cache { continue }
             if under_or_equal(p.clone(), d) { return .Some("protected system path") }
         }
         if under_or_equal(p.clone(), "/private/var") && !under_or_equal(p.clone(), "/private/var/folders") {
