@@ -1,6 +1,6 @@
 # Dialysis coverage matrix
 
-Snapshot: 2026-12-24 (refreshed after milestone 2 + coverage TODO pass). Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note). Coverage % = (Covered + 0.5 × Partial) ÷ (rows − Excluded).
+Snapshot: 2026-12-24 (refreshed after the mole remaining-commands pass). Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note). Coverage % = (Covered + 0.5 × Partial) ÷ (rows − Excluded).
 
 Companion checklist: [`TODO.md`](TODO.md). This matrix is measured against `main` after the Windows/macOS catalogs and the remaining Linux command/report gaps landed.
 
@@ -8,9 +8,10 @@ Companion checklist: [`TODO.md`](TODO.md). This matrix is measured against `main
 
 | Upstream corpus | Rows | Covered | Partial | Missing | Excluded | Coverage % |
 |---|---:|---:|---:|---:|---:|---:|
-| mole-macOS (main) | 21 | 12 | 2 | 6 | 1 | 65.0% |
+| mole-macOS (main) | 21 | 14 | 4 | 2 | 1 | 80.0% |
 | mole-Linux | 39 | 37 | 2 | 0 | 0 | 97.4% |
-| mole-Windows | 22 | 13 | 3 | 6 | 0 | 65.9% |
+| mole-Windows | 22 | 14 | 5 | 3 | 0 | 75.0% |
+| mole CLI commands (`mo` 13 commands) | 13 | 9 | 1 | 0 | 3 | 95.0% |
 | BleachBit (109 cleaners) | 109 | 15 | 23 | 69 | 2 | 24.8% |
 | BCUninstaller / Revo leftover rules | 31 | 1 | 1 | 24 | 5 | 5.8% |
 | cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 75.0% |
@@ -20,9 +21,9 @@ Companion checklist: [`TODO.md`](TODO.md). This matrix is measured against `main
 | gdu / dust / dua-cli | 8 | 2 | 3 | 3 | 0 | 43.8% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 95.5% |
 | Pearcleaner / AppCleaner | 6 | 0 | 0 | 6 | 0 | 0.0% |
-| **Overall** | **285** | **100** | **45** | **129** | **11** | **44.7%** |
+| **Overall** | **298** | **112** | **50** | **122** | **14** | **48.2%** |
 
-Headline coverage: **44.7%** overall; mole Linux **97.4%**; mole Windows **65.9%**; mole macOS **65.0%**; BleachBit **24.8%**; BCUninstaller/Revo **5.8%**.
+Headline coverage: **48.2%** overall; mole Linux **97.4%**; mole Windows **75.0%**; mole macOS **80.0%**; mole CLI **95.0%**; BleachBit **24.8%**; BCUninstaller/Revo **5.8%**.
 
 ## How to read the status column
 
@@ -39,7 +40,7 @@ Headline coverage: **44.7%** overall; mole Linux **97.4%**; mole Windows **65.9%
 | M1+ (shipped) | Linux parity: expanded browser/devtools/editor caches, desktop/flatpak/package caches, GPU shaders, package-manager command categories, report-only caches/logs |
 | M3 (shipped catalog) | Windows catalog (DIAL-7 + cleanmgr/Scoop/Winget/Chocolatey); leftovers/uninstall remain M5 |
 | M4 (shipped catalog) | macOS catalog (mole main + Homebrew/Xcode); Pearcleaner leftovers remain M5 |
-| M5 | `find` analyzer suite (Czkawka), `purge`, `installers`, `uninstall`, `optimize` |
+| M5 (commands shipped) | `purge`, `installer`, `uninstall`, `optimize`, report-only `slim`, `completion`; `find` analyzer suite (Czkawka) remains |
 | M6 | Data-driven rule engine (CleanerML/winapp2-style), selectors |
 
 ## mole-macOS (main)
@@ -60,13 +61,13 @@ Headline coverage: **44.7%** overall; mole Linux **97.4%**; mole Windows **65.9%
 | Old rustup toolchains | Covered | rustup_toolchains | opt-in tier B; keeps active default and newest |
 | Trash ~/.Trash | Covered | trash | M4 |
 | User temp /private/tmp + per-user temp | Covered | tmp.user | M4 |
-| Installers (.dmg/.pkg/.mpkg/.iso/.xip) | Missing | — | M4 |
-| Project artifacts purge | Missing | — | M4 |
-| App uninstall + leftovers | Missing | — | M4 |
+| Installers (.dmg/.pkg/.mpkg/.iso/.xip) | Covered | installer | Downloads/Desktop header validation for dmg/pkg/exe/msi/deb/rpm; trash routing |
+| Project artifacts purge | Covered | purge | age, nested-repo and deploy-key guards; `--paths` reads `~/.config/mole/purge_paths` |
+| App uninstall + leftovers | Partial | uninstall | user-scoped app entries + validated leftovers; system/vendor uninstallers are honest-refused |
 | APFS/TM local snapshots advisory | Covered | report.snapshots | report-only tmutil list |
 | GPU shader caches | Covered | cache.windows | DirectX/NVIDIA/AMD/Intel |
 | System caches /Library/Caches | Missing | — | M4 (opt-in) |
-| optimize: QuickLook, DNS, SQLite vacuum | Missing | — | M4 |
+| optimize: QuickLook, DNS, SQLite vacuum | Partial | optimize | bounded user cache refresh + report-only DNS/SQLite/package checks; no privileged changes |
 | slim: Intel-slice stripping | Excluded | — | requires codesign/Gatekeeper flow; out of scope |
 | status dashboard | Covered | status | read-only snapshot |
 
@@ -135,11 +136,11 @@ Headline coverage: **44.7%** overall; mole Linux **97.4%**; mole Windows **65.9%
 | NVIDIA driver installers | Missing | — | M3 WIN-03 |
 | cleanmgr / Storage Sense native set | Partial | tmp.user, cache.windows, recycle_bin, downloads, report.windows | admin items report-only |
 | Scoop / Winget / Chocolatey caches | Covered | cache.scoop, cache.winget, cache.choco | M3 |
-| installers + purge | Missing | — | M5 |
-| uninstall + leftovers | Missing | — | M5 WIN-08/09 |
+| installers + purge | Covered | installer, purge | header validation + guarded artifact cleanup |
+| uninstall + leftovers | Partial | uninstall | Windows uninstall registry inventory + validated leftover cleanup; vendor uninstall strings not executed |
 | status / history / config (read-only) | Covered | status, history, config | read-only commands |
 | analyze | Covered | analyze | directory breakdown + largest |
-| optimize | Missing | — | M5 |
+| optimize | Partial | optimize | bounded refresh + report-only checks |
 
 ## BleachBit (109 cleaners)
 
@@ -388,6 +389,24 @@ Headline coverage: **44.7%** overall; mole Linux **97.4%**; mole Windows **65.9%
 | Reverse-path (orphan) lookup | Missing | — | M4 |
 | Undo history / restore | Missing | — | M4/M5 |
 | Sensitive path skip list | Missing | — | M4 safety model |
+
+## CLI compatibility — mole (`mo` / `mole`)
+
+| Command | Status | Notes |
+|---|---|---|
+| `clean` | Covered | dry-run, whitelist, external refused honestly |
+| `uninstall` | Covered | `--list`, dry-run, trash/`--permanent`, `--with-data` leftovers; system app removal refused |
+| `optimize` | Covered | bounded cache refresh + report-only checks; `--whitelist` |
+| `analyze` / `analyse` | Covered | read-only breakdown |
+| `status` | Covered | read-only snapshot |
+| `purge` | Covered | `--paths`, age/nested-repo/deploy-key guards, `--include-empty` |
+| `installer` | Covered | `.dmg/.pkg/.exe/.msi/.deb/.rpm` with header validation |
+| `slim` | Partial | report-only universal-binary check; binary stripping is an explicit non-goal |
+| `history` | Covered | `--json`, `--limit 1..200` |
+| `completion` | Covered | bash, zsh, fish for `mo`/`mole` and `dialysis` |
+| `touchid` | Excluded | platform auth helper, out of scope |
+| `update` | Excluded | packaging/installer concern, not a cleaner command |
+| `remove` | Excluded | packaging uninstall of Dialysis itself |
 
 ## Cross-corpus non-goals and safety notes
 

@@ -24,8 +24,10 @@ from the exact same scan that performs real deletion.
 > shared fail-closed safety funnel: allow-listed user caches, dev-tool caches,
 > browser/Electron caches, user temp files older than 7 days, and OS trash
 > (freedesktop Trash, macOS `~/.Trash`, Windows Recycle Bin). Commands stay the
-> same on every OS. `purge`, `installers`, `uninstall`, and `optimize` arrive
-> in later milestones.
+> same on every OS. The mole-compatible front-end also ships `uninstall`,
+> `optimize`, `purge`, `installer`, report-only `slim`, and shell `completion`
+> on top of the same validation funnel, dry-run preview, size-before-delete
+> measurement and operations log.
 
 ---
 
@@ -201,14 +203,21 @@ named `mo`, `mole` and `bleachbit` next to `dialysis`. The same binary inspects
 `argv[0]` (or `DIALYSIS_FRONTEND=mo|bleachbit`) and switches front-end.
 
 **mole (`mo` / `mole`)**: `clean [--dry-run|-n] [--debug] [--whitelist]`,
-`analyze`/`analyse [PATH] [--json]`, `status [--json]`, `history [--json]
-[--limit 1..200]`, `--help`, `--version`. `~/.config/mole/whitelist` (line
+`uninstall --list|<app> [--dry-run] [--with-data|--keep-data] [--permanent]`,
+`optimize [--dry-run] [--whitelist]`, `purge [DIR ...] [--paths] [--dry-run]
+[--include-empty] [--permanent] [--min-age-days N]`, `installer [--dry-run]
+[--permanent]`, report-only `slim`, `analyze`/`analyse [PATH] [--json]`,
+`status [--json]`, `history [--json] [--limit 1..200]`, `completion
+bash|zsh|fish`, `--help`, `--version`. `~/.config/mole/whitelist` (line
 patterns with `*`/`?` globs, `~`/`$HOME` prefixes, `#` comments, format header)
-is read read-only and merged into Dialysis' protected paths; `mo clean
---whitelist` lists it. `MO_DEBUG=1` enables debug output and `MO_NO_OPLOG=1`
-disables the operations log. Unsupported commands (`uninstall`, `optimize`,
-`purge`, `installer`, `slim`, `touchid`, `completion`, `update`, `remove`,
-`clean --external`) exit 1 with a one-line "not implemented" message and change
+and `~/.config/mole/purge_paths` are read read-only; `mo clean --whitelist`
+lists the whitelist. `MO_DEBUG=1` enables debug output and `MO_NO_OPLOG=1`
+disables the operations log. `purge` enforces age, nested-repo and deploy-key
+guards; `installer` validates file headers before selection; `uninstall`
+removes user-scoped app entries plus validated leftover data and honest-refuses
+system/vendor uninstallers; all removals go to the trash unless `--permanent`
+is given. Unsupported commands (`touchid`, `update`, `remove`, `clean
+--external`) exit 1 with a one-line "not implemented" message and change
 nothing.
 
 **BleachBit (`bleachbit`)**: `--clean/-c`, `--preview/-p`, `--list-cleaners/-l`,

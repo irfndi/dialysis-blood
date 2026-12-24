@@ -329,8 +329,8 @@ grep -q "thumbnails" "$TMP/mo_wl.out" || fail "mo whitelist not listed"
 set +e
 "$ALIAS/mo" uninstall > /dev/null 2> "$TMP/mo_uninstall.err"; code=$?
 set -e
-[ "$code" = "1" ] || fail "mo uninstall exit $code (want 1)"
-grep -q "not implemented" "$TMP/mo_uninstall.err" || fail "mo uninstall message"
+[ "$code" = "1" ] || fail "mo uninstall without target exit $code (want 1)"
+grep -q "missing app" "$TMP/mo_uninstall.err" || fail "mo uninstall usage message"
 set +e
 "$ALIAS/mo" clean > /dev/null 2> "$TMP/mo_clean_no_tty.err"; code=$?
 set -e
@@ -507,4 +507,198 @@ for rel in [".cache/google-chrome-headless/Default/Cache/k.bin", ".cache/google-
     assert not os.path.exists(os.path.join(home, rel)), "not removed: " + rel
 assert os.path.exists(os.path.join(home, ".project/keep.txt")), "linked project file lost"
 PY
+# 11. mole remaining commands: uninstall, optimize, purge, installer, slim, completion
+HOMEM="$TMP/home-mole-ops"
+STATEM="$TMP/state-mole-ops"
+export DIALYSIS_TEST_ROOT="$HOMEM"
+export DIALYSIS_STATE_DIR="$STATEM"
+python3 - "$HOMEM" <<'PYMOLEOPS'
+import os, sys, time
+home = sys.argv[1]
+old = time.time() - 30 * 86400
+def write(rel, data, mtime=None):
+    p = os.path.join(home, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    if isinstance(data, str):
+        data = data.encode()
+    with open(p, "wb") as f:
+        f.write(data)
+    if mtime is not None:
+        os.utime(p, (mtime, mtime))
+write("Downloads/setup.exe", b"MZ" + b"x" * 100)
+write("Downloads/app.msi", bytes([0xD0,0xCF,0x11,0xE0,0xA1,0xB1,0x1A,0xE1]) + b"x" * 100)
+write("Downloads/tool.deb", b"!<arch>\n" + b"x" * 100)
+write("Downloads/disk.dmg", b"koly" + b"x" * 508)
+write("Downloads/bad.exe", b"not-an-exe")
+write("Downloads/keep.txt", b"keep")
+write(".local/share/applications/example-app.desktop", "[Desktop Entry]\nName=Example App\nExec=/opt/example\n")
+write(".local/share/applications/keep.desktop", "[Desktop Entry]\nName=Keep\nExec=/opt/keep\n")
+write(".cache/example-app/cache.bin", b"y" * 500)
+write(".config/example-app/settings.json", b"{}")
+write(".cache/fontconfig/f.cache", b"f" * 64)
+write("Projects/proj/node_modules/pkg/a.js", b"a" * 1000, old)
+write("Projects/proj/target/debug/bin", b"b" * 1000, old)
+write("Projects/proj/dist/out.js", b"c" * 1000, old)
+write("Projects/proj/young/node_modules/a.js", b"d" * 100, time.time())
+write("Projects/proj/nested/.git/HEAD", b"ref", old)
+write("Projects/proj/nested/node_modules/a.js", b"e" * 100, old)
+write("Projects/proj2/node_modules/a.js", b"f" * 100, old)
+write("Projects/proj2/deploy_key", b"secret", old)
+for rel in [
+    "Projects/proj/node_modules", "Projects/proj/target", "Projects/proj/dist",
+    "Projects/proj/nested/node_modules", "Projects/proj/nested",
+    "Projects/proj2/node_modules", "Projects/proj2",
+]:
+    for root, dirs, files in os.walk(os.path.join(home, rel), topdown=False):
+        for f in files:
+            p = os.path.join(root, f)
+            if rel == "Projects/proj2" and f == "deploy_key":
+                continue
+            os.utime(p, (old, old))
+        for d in dirs:
+            os.utime(os.path.join(root, d), (old, old))
+    os.utime(os.path.join(home, rel), (old, old))
+PYMOLEOPS
+mkdir -p "$HOMEM/.config/mole"
+printf '~/Projects/proj\n' > "$HOMEM/.config/mole/purge_paths"
+
+# completion for both front-ends
+"$ALIAS/mo" completion bash | grep -q "complete -F _mole_completion mo mole" || fail "mo completion bash"
+"$ALIAS/mo" completion zsh | grep -q "compdef _mole mo mole" || fail "mo completion zsh"
+"$ALIAS/mo" completion fish | grep -q "complete -c mole" || fail "mo completion fish"
+"$BIN" completion bash | grep -q "complete -F _dialysis_completion dialysis" || fail "dialysis completion bash"
+"$BIN" completion zsh | grep -q "compdef _dialysis dialysis" || fail "dialysis completion zsh"
+"$BIN" completion fish | grep -q "complete -c dialysis" || fail "dialysis completion fish"
+set +e
+"$ALIAS/mo" completion powershell >/dev/null 2>&1; code=$?
+set -e
+[ "$code" = "1" ] || fail "completion unknown shell exit $code (want 1)"
+
+# installer: header validation + dry-run + trash removal
+INST_DRY="$TMP/installer-dry.json"
+"$ALIAS/mo" installer --dry-run --json > "$INST_DRY" || fail "mo installer --dry-run"
+python3 - "$INST_DRY" <<'PYI'
+import json, sys
+d = json.load(open(sys.argv[1]))
+planned = sorted(i["path"].rsplit("/", 1)[-1] for i in d["items"] if i["status"] == "planned")
+assert planned == ["app.msi", "disk.dmg", "setup.exe", "tool.deb"], planned
+bad = [i for i in d["items"] if i["path"].endswith("bad.exe")]
+assert bad and bad[0]["status"] == "skipped" and "invalid installer header" in bad[0]["reason"], bad
+PYI
+[ -f "$HOMEM/Downloads/setup.exe" ] || fail "installer dry-run removed files"
+set +e
+"$ALIAS/mo" installer >/dev/null 2>&1; code=$?
+set -e
+[ "$code" = "1" ] || fail "installer without --yes exit $code (want 1)"
+"$ALIAS/mo" installer --yes --json > "$TMP/installer-real.json" || fail "mo installer --yes"
+python3 - "$TMP/installer-real.json" "$HOMEM" <<'PYI2'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+home = sys.argv[2]
+assert d["total_bytes"] > 0, d
+for rel in ["Downloads/setup.exe", "Downloads/app.msi", "Downloads/tool.deb", "Downloads/disk.dmg"]:
+    assert not os.path.exists(os.path.join(home, rel)), rel
+assert os.path.exists(os.path.join(home, "Downloads/bad.exe")), "invalid header file was removed"
+assert os.path.exists(os.path.join(home, "Downloads/keep.txt")), "non-installer was removed"
+PYI2
+
+# uninstall: list, dry-run, real removal with leftover data
+"$ALIAS/mo" uninstall --list > "$TMP/uninstall-list.out" || fail "mo uninstall --list"
+grep -q "example-app" "$TMP/uninstall-list.out" || fail "uninstall list missing example-app"
+UN_DISPLAY="$(sed -n 's/^  example-app\t\([^\t]*\)\t.*/\1/p' "$TMP/uninstall-list.out" | head -1)"
+[ -n "$UN_DISPLAY" ] || fail "uninstall list name parse"
+"$ALIAS/mo" uninstall "$UN_DISPLAY" --with-data --dry-run --json > "$TMP/uninstall-dry.json" || fail "mo uninstall --dry-run"
+python3 - "$TMP/uninstall-dry.json" <<'PYU'
+import json, sys
+d = json.load(open(sys.argv[1]))
+paths = [i["path"] for i in d["items"] if i["status"] == "planned"]
+assert any(p.endswith("example-app.desktop") for p in paths), paths
+assert any(p.endswith("/.config/example-app") for p in paths), paths
+assert any(p.endswith("/.cache/example-app") for p in paths), paths
+PYU
+[ -d "$HOMEM/.config/example-app" ] || fail "uninstall dry-run removed leftovers"
+set +e
+"$ALIAS/mo" uninstall "$UN_DISPLAY" --with-data >/dev/null 2>&1; code=$?
+set -e
+[ "$code" = "1" ] || fail "uninstall without --yes exit $code (want 1)"
+"$ALIAS/mo" uninstall "$UN_DISPLAY" --with-data --yes --json > "$TMP/uninstall-real.json" || fail "mo uninstall --yes"
+python3 - "$TMP/uninstall-real.json" "$HOMEM" <<'PYU2'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+home = sys.argv[2]
+assert all(i["status"] == "removed" for i in d["items"] if i["path"].endswith(("example-app.desktop", "/example-app"))), d["items"]
+for rel in [".local/share/applications/example-app.desktop", ".config/example-app", ".cache/example-app"]:
+    assert not os.path.exists(os.path.join(home, rel)), "not removed: " + rel
+assert os.path.exists(os.path.join(home, ".local/share/applications/keep.desktop")), "unrelated app entry removed"
+PYU2
+
+# purge: age, nested repo, deploy-key guards, --paths, permanent deletion
+"$ALIAS/mo" purge --paths | grep -q "Projects/proj" || fail "mo purge --paths"
+PURGE_DRY="$TMP/purge-dry.json"
+"$ALIAS/mo" purge "$HOMEM/Projects/proj" "$HOMEM/Projects/proj2" --dry-run --json > "$PURGE_DRY" || fail "mo purge --dry-run"
+python3 - "$PURGE_DRY" "$HOMEM" <<'PYP'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+home = sys.argv[2]
+planned = sorted(i["path"] for i in d["items"] if i["status"] == "planned")
+expected = sorted(os.path.join(home, r) for r in ["Projects/proj/node_modules", "Projects/proj/target", "Projects/proj/dist"])
+assert planned == expected, planned
+reasons = {i["path"]: i["reason"] for i in d["items"] if i["status"] == "skipped"}
+assert "younger than age guard" in reasons[os.path.join(home, "Projects/proj/young/node_modules")], reasons
+assert "deploy key guard" in reasons[os.path.join(home, "Projects/proj2/node_modules")], reasons
+assert not any("nested/node_modules" in p for p in [i["path"] for i in d["items"]]), "nested repo descended"
+PYP
+[ -f "$HOMEM/Projects/proj/node_modules/pkg/a.js" ] || fail "purge dry-run removed files"
+"$ALIAS/mo" purge "$HOMEM/Projects/proj" "$HOMEM/Projects/proj2" --yes --permanent --json > "$TMP/purge-real.json" || fail "mo purge --yes --permanent"
+python3 - "$TMP/purge-real.json" "$HOMEM" <<'PYP2'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+home = sys.argv[2]
+assert d["total_bytes"] == 3000, d["total_bytes"]
+for rel in ["Projects/proj/node_modules", "Projects/proj/target", "Projects/proj/dist"]:
+    assert not os.path.exists(os.path.join(home, rel)), "not removed: " + rel
+for rel in ["Projects/proj/young/node_modules", "Projects/proj/nested/node_modules", "Projects/proj2/node_modules"]:
+    assert os.path.exists(os.path.join(home, rel)), "guard failed: " + rel
+PYP2
+
+# optimize: bounded refresh + report-only checks
+OPT_DRY="$TMP/optimize-dry.json"
+"$ALIAS/mo" optimize --dry-run --json > "$OPT_DRY" || fail "mo optimize --dry-run"
+python3 - "$OPT_DRY" <<'PYO'
+import json, sys
+d = json.load(open(sys.argv[1]))
+items = {i["path"]: i for i in d["items"]}
+assert items["fontconfig-refresh"]["status"] == "planned", items
+assert items["dns-cache"]["status"] == "report", items
+assert "sqlite-vacuum" in items and items["sqlite-vacuum"]["status"] == "report", items
+PYO
+mkdir -p "$TMP/fake-mole-bin"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/fake-mole-bin/fc-cache"
+chmod +x "$TMP/fake-mole-bin/fc-cache"
+PATH="$TMP/fake-mole-bin:$PATH" "$ALIAS/mo" optimize --json > "$TMP/optimize-real.json" || fail "mo optimize"
+python3 - "$TMP/optimize-real.json" <<'PYO2'
+import json, sys
+d = json.load(open(sys.argv[1]))
+items = {i["path"]: i for i in d["items"]}
+assert items["fontconfig-refresh"]["status"] == "done", items
+assert items["dns-cache"]["status"] == "report", items
+PYO2
+"$ALIAS/mo" optimize --whitelist | grep -q "Dialysis whitelist" || fail "mo optimize --whitelist"
+
+# slim is report-only and never changes files
+"$ALIAS/mo" slim --json > "$TMP/slim.json" || fail "mo slim"
+python3 - "$TMP/slim.json" <<'PYSL'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["dry_run"] is True, d
+assert any("explicit non-goal" in i["reason"] for i in d["items"]), d["items"]
+PYSL
+
+# history logged the new operations
+python3 - "$STATEM/history.jsonl" <<'PYH'
+import json, sys
+cmds = {json.loads(l)["command"] for l in open(sys.argv[1]) if l.strip()}
+assert {"installer", "uninstall", "purge", "optimize", "slim"} <= cmds, cmds
+PYH
+
 echo "e2e: PASS"
