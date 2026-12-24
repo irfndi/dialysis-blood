@@ -103,9 +103,13 @@ jobs:
           cp packaging/homebrew/dialysis.rb "$tap_dir/Formula/dialysis.rb"
           brew install --formula irfndi/tap/dialysis
           brew list --versions dialysis
-          test "$(command -v dialysis)" = "$brew_bin/dialysis"
+          dialysis_path="$(command -v dialysis || true)"
+          echo "dialysis resolves to: ${dialysis_path:-<missing>}"
+          test -n "$dialysis_path" && test "$dialysis_path" = "$brew_bin/dialysis"
           dialysis --version
-          test "$(command -v mole)" = "$brew_bin/mole"
+          mole_path="$(command -v mole || true)"
+          echo "mole resolves to: ${mole_path:-<missing>}; sentinel exists: $([ -e "$brew_bin/mole" ] && echo yes || echo no)"
+          test "$mole_path" = "$brew_bin/mole"
           test "$("$brew_bin/mole")" = "existing-mole"
           for alias in mo bleachbit; do
             if [ -e "$brew_bin/$alias" ]; then
