@@ -5,6 +5,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Releases are versioned with [Changesets](https://github.com/changesets/changesets).
 
+## [Unreleased]
+
+### Changed
+- Relicensed from MIT to the PolyForm Noncommercial License 1.0.0
+  (`PolyForm-Noncommercial-1.0.0`): personal and other noncommercial use stays
+  free, while commercial use, resale, or monetized distribution requires a
+  paid commercial license (see `LICENSE-COMMERCIAL.md`, contact Irfandi M
+  <join.mantap@gmail.com>). Updated package metadata, Homebrew, Scoop, and AUR
+  manifests to match.
+
 ## [0.0.1] - 2026-12-24
 
 ### Added
