@@ -7,7 +7,7 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/irfndi/dialysis-blood/releases/download/v0.0.1/dialysis-windows-x64.zip",
-      "hash": "REPLACE_WITH_WINDOWS_X64_SHA256"
+      "hash": "75375e7ab3b9753399c3a2f3c6d66d805f730e3a90e50b5d90c2c0bf741411e3"
     }
   },
   "bin": [
