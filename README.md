@@ -5,12 +5,12 @@
 <p align="center">
   <a href="https://github.com/irfndi/dialysis-blood/actions/workflows/ci.yml"><img src="https://github.com/irfndi/dialysis-blood/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/version-v0.0.1-38bdf8" alt="Version v0.0.1">
-  <img src="https://img.shields.io/badge/license-MIT-green" alt="License MIT">
+  <img src="https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-green" alt="License PolyForm Noncommercial 1.0.0">
   <img src="https://img.shields.io/badge/written%20in-Blood-7dd3fc" alt="Written in Blood">
 </p>
 
 <p align="center">
-  <strong>A fast, safe, open-source disk cleaner with a CLI and TUI.</strong><br>
+  <strong>A fast, safe, source-available disk cleaner with a CLI and TUI.</strong><br>
   Written in <a href="https://blood-lang.org">Blood</a> — one native executable, no runtime, no telemetry.
 </p>
 
@@ -131,7 +131,7 @@ Publishing to `microsoft/winget-pkgs` is a manual step requiring a fork and PR.
 
 ### Build from source
 
-Requires Blood 0.0.21 and Clang 16+.
+Requires Blood 0.0.22 and Clang 16+.
 
 ```sh
 curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
@@ -189,16 +189,23 @@ respected.
 
 ### Linux categories (milestone 1)
 
+Tiering: **tier A** (`tier 1`, `default_on`) runs with plain `clean`; **tier B**
+(`tier 2`) is opt-in via `--only <category>` or by naming the category. No
+category requires root; the only command category is opt-in `journalctl`.
+
 | Category | Default | Roots / behavior | Priv |
 |---|---|---|---|
 | `cache.user` | on | `~/.cache/thumbnails`, `~/.cache/fontconfig` (allow-listed subdirectories only) | U |
-| `cache.devtools` | on | `~/.cache/{pip,uv,yarn,pnpm,go-build,ms-playwright,puppeteer,JetBrains}`, `~/.npm/_cacache`, `~/.cargo/registry/cache`, `~/go/pkg/mod/cache/download`, `~/.gradle/caches` | U |
-| `cache.browsers` | on | Firefox/Chrome/Chromium/Brave/Edge caches and Firefox `*/cache2` profiles; skipped while the browser is running | U |
-| `cache.electron` | on | Known Slack, VS Code, Cursor, Discord, Obsidian `Cache`, `Code Cache`, `GPUCache`, `Partitions` dirs | U |
+| `cache.devtools` | on | ~60 allow-listed dev caches: npm/yarn/pnpm/bun/deno/node-gyp/electron, pip/uv/poetry/pyenv/rbenv, Go/Cargo/rustup/zig, composer/bundler/rubygems/cpan/hex/opam, Gradle, Terraform, kubectl, Docker Buildx, cloud CLI logs, CI caches, Android, mise, Playwright, puppeteer, JetBrains, plus more | U |
+| `cache.browsers` | on | Firefox/Chrome/Chromium/Brave/Edge/Vivaldi/Zen caches, profile `Cache`/`Code Cache`/`GPUCache`/`Dawn*`/`GrShaderCache`/`GraphiteDawnCache` leaves, and root shader/component/crash caches; skipped while the browser is running | U |
+| `cache.electron` | on | Slack, VS Code (+Insiders/Code-OSS/VSCodium), Cursor, Discord, Obsidian, Signal, Typora, Heroic caches and editor `CachedData`/`CachedExtensionVSIXs`/`logs`; skipped while running | U |
+| `cache.desktop` | off (B) | Thunderbird profile `cache2` and GNOME Software cache; skipped while running | U |
+| `cache.flatpak` | off (B) | Per-app `~/.var/app/*/cache`; app data is never touched | U |
+| `cache.package` | off (B) | yay/paru build caches; skipped while a package manager runs | U |
 | `tmp.user` | on | Own files in `/tmp` and `/var/tmp` older than 7 days | U |
 | `trash` | on | `~/.local/share/Trash/{files,info}` entries matched by `.trashinfo` | U |
-| `gpu_shaders` | off | Mesa/NVIDIA shader caches behind `--gpu-shaders` | U |
-| `system.journal` | off | `journalctl --vacuum-size=100M` behind `--system`; no `sudo` is invoked by Dialysis | S |
+| `gpu_shaders` | off (B) | Mesa/NVIDIA/Steam/Lutris shader caches behind `--gpu-shaders` | U |
+| `system.journal` | off (B) | `journalctl --vacuum-size=100M` behind `--system`; no `sudo` is invoked by Dialysis | S |
 
 Unknown `~/.cache` directories and everything outside the declared roots are
 reported under "not cleaned" and left untouched.
@@ -243,6 +250,16 @@ device names.
 `/System`, `/Applications`, `/Library`, `/private/etc`, and `/private/var`
 (except `/private/var/folders`) are protected by the deny-list. Symlinks and
 symlinked ancestors are rejected exactly as on Linux.
+
+### Coverage parity
+
+The measurable matrix against mole (macOS/Linux/Windows branches), BleachBit's
+109 cleaner definitions, BCUninstaller leftover rules, winapp2.ini,
+cleanmgr/Storage Sense, Czkawka, Stacer, gdu/dust/dua, package managers and
+Pearcleaner lives in [`docs/coverage.md`](docs/coverage.md) (with per-corpus and
+overall coverage percentages). The prioritized path-level checklist is
+[`docs/TODO.md`](docs/TODO.md). Windows and macOS rows are mostly missing until
+the DIAL-7 catalog PR lands.
 
 ### Config and whitelist
 
@@ -375,6 +392,12 @@ assets/              banner/logo and captured screenshots
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Dialysis is a clean-room implementation in Blood;
-it copies behaviour and safety posture from prior art (mole, BleachBit,
-Czkawka, gdu, dust), never GPL code.
+[PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`)
+— free for personal and other noncommercial use. Commercial use, resale, or
+monetized distribution requires a paid commercial license; see
+[LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md) or contact Irfandi M
+<join.mantap@gmail.com>.
+
+Dialysis is a clean-room implementation in Blood; it copies behaviour and
+safety posture from prior art (mole, BleachBit, Czkawka, gdu, dust), never GPL
+code.

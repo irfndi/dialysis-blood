@@ -24,12 +24,14 @@ fn spec(base: u8, env: str, rel: str) -> RootSpec {
 }
 fn home_root(rel: str) -> RootSpec { spec(0u8, "".clone(), rel) }
 fn abs_root(rel: str) -> RootSpec { spec(1u8, "".clone(), rel) }
-fn dir_cache_root(rel: str) -> RootSpec { spec(2u8, "".clone(), rel) }
-fn firefox_cache2_root(rel: str) -> RootSpec { spec(3u8, "".clone(), rel) }
-fn env_root(env: str, rel: str) -> RootSpec { spec(4u8, env, rel) }
-fn env_dir_cache_root(env: str, rel: str) -> RootSpec { spec(5u8, env, rel) }
-fn env_firefox_cache2_root(env: str, rel: str) -> RootSpec { spec(6u8, env, rel) }
-fn darwin_cache_root() -> RootSpec { spec(7u8, "".clone(), "".clone()) }
+fn profile_root(rel: str) -> RootSpec { spec(2u8, "".clone(), rel) }
+fn glob_cache_root(rel: str) -> RootSpec { spec(3u8, "".clone(), rel) }
+fn browser_root(rel: str) -> RootSpec { spec(4u8, "".clone(), rel) }
+fn app_subdir_root(rel: str) -> RootSpec { spec(5u8, "".clone(), rel) }
+fn env_root(env: str, rel: str) -> RootSpec { spec(10u8, env, rel) }
+fn env_dir_cache_root(env: str, rel: str) -> RootSpec { spec(11u8, env, rel) }
+fn env_firefox_cache2_root(env: str, rel: str) -> RootSpec { spec(12u8, env, rel) }
+fn darwin_cache_root() -> RootSpec { spec(13u8, "".clone(), "".clone()) }
 
 /// Selects the OS catalog using Blood's compile-time target detection.
 pub fn categories() -> Vec<Category> {
@@ -69,7 +71,7 @@ fn linux_categories() -> Vec<Category> {
         tier: 1u8
         default_on: true
         privilege: "user"
-        description: "npm, pip, uv, yarn, pnpm, Go, Cargo, Gradle, Playwright, puppeteer and JetBrains caches"
+        description: "npm, pip, uv, yarn, pnpm, bun, deno, Go, Cargo, Gradle, Terraform, kubectl, cloud CLIs, Playwright, puppeteer and JetBrains caches"
         roots: [
             home_root(".cache/pip"),
             home_root(".cache/uv"),
@@ -83,6 +85,55 @@ fn linux_categories() -> Vec<Category> {
             home_root(".cargo/registry/cache"),
             home_root("go/pkg/mod/cache/download"),
             home_root(".gradle/caches"),
+            home_root(".gradle/notifications"),
+            home_root(".bun/install/cache"),
+            home_root(".cache/deno/deps"),
+            home_root(".cache/deno/remote"),
+            home_root(".cache/deno/gen"),
+            home_root(".cache/deno/npm"),
+            home_root(".cache/deno/registries"),
+            home_root(".cache/node-gyp"),
+            home_root(".node-gyp"),
+            home_root(".cache/electron"),
+            home_root(".cache/eslint"),
+            home_root(".cache/prettier"),
+            home_root(".cache/vite"),
+            home_root(".cache/webpack"),
+            home_root(".cache/typescript"),
+            home_root(".cache/prisma"),
+            home_root(".cache/sccache"),
+            home_root(".cache/pypoetry/cache"),
+            home_root(".cache/pypoetry/artifacts"),
+            home_root(".pyenv/cache"),
+            home_root(".rbenv/cache"),
+            home_root(".cache/pre-commit"),
+            home_root(".cache/ruff"),
+            home_root(".cache/mypy"),
+            home_root(".rustup/downloads"),
+            home_root(".cache/zig"),
+            home_root(".cache/composer"),
+            home_root(".composer/cache"),
+            home_root(".bundle/cache"),
+            home_root(".gem/specs"),
+            home_root(".cpan/build"),
+            home_root(".hex/cache"),
+            home_root(".opam/download-cache"),
+            home_root(".cache/terraform"),
+            home_root(".kube/cache/discovery"),
+            home_root(".kube/cache/http"),
+            home_root(".docker/buildx/cache"),
+            home_root(".config/gcloud/logs"),
+            home_root(".azure/logs"),
+            home_root(".cache/gitlab-runner"),
+            home_root(".github/cache"),
+            home_root(".circleci/cache"),
+            home_root(".sonar/cache"),
+            home_root(".cache/opencode"),
+            home_root(".android/build-cache"),
+            home_root(".android/cache"),
+            home_root(".cache/mise"),
+            home_root(".cache/libdnf5"),
+            home_root(".cache/lutris/installer"),
         ]
         procs: []
         is_command: false
@@ -95,19 +146,29 @@ fn linux_categories() -> Vec<Category> {
         tier: 1u8
         default_on: true
         privilege: "user"
-        description: "Firefox, Chrome, Chromium, Brave, Edge and Firefox profile caches (skipped while running)"
+        description: "Firefox, Chrome, Chromium, Brave, Edge, Vivaldi, Zen profile and shader caches (skipped while running)"
         roots: [
             home_root(".cache/mozilla/firefox"),
             home_root(".cache/google-chrome"),
             home_root(".cache/chromium"),
             home_root(".cache/BraveSoftware"),
-            firefox_cache2_root(".mozilla/firefox"),
-            dir_cache_root(".config/google-chrome"),
-            dir_cache_root(".config/chromium"),
-            dir_cache_root(".config/BraveSoftware"),
-            dir_cache_root(".config/microsoft-edge"),
+            home_root(".cache/microsoft-edge"),
+            home_root(".cache/vivaldi"),
+            home_root(".cache/zen"),
+            glob_cache_root(".mozilla/firefox"),
+            profile_root(".config/google-chrome"),
+            profile_root(".config/chromium"),
+            profile_root(".config/BraveSoftware"),
+            profile_root(".config/microsoft-edge"),
+            profile_root(".config/vivaldi"),
+            profile_root(".config/zen"),
+            browser_root(".config/google-chrome"),
+            browser_root(".config/chromium"),
+            browser_root(".config/BraveSoftware/Brave-Browser"),
+            browser_root(".config/microsoft-edge"),
+            browser_root(".config/vivaldi"),
         ]
-        procs: ["firefox", "chrome", "chromium", "brave", "msedge"]
+        procs: ["firefox", "firefox-esr", "chrome", "chromium", "brave", "msedge", "vivaldi-bin", "zen", "zen-bin"]
         is_command: false
         command: ""
     })
@@ -118,7 +179,7 @@ fn linux_categories() -> Vec<Category> {
         tier: 1u8
         default_on: true
         privilege: "user"
-        description: "Known Electron app caches under ~/.config (Slack, VS Code, Cursor, Discord, Obsidian)"
+        description: "Known Electron app caches and editor caches under ~/.config (Slack, VS Code, Cursor, Discord, Obsidian, Signal, Typora, Heroic)"
         roots: [
             home_root(".config/Slack/Cache"),
             home_root(".config/Slack/Code Cache"),
@@ -127,17 +188,83 @@ fn linux_categories() -> Vec<Category> {
             home_root(".config/Code/Cache"),
             home_root(".config/Code/Code Cache"),
             home_root(".config/Code/GPUCache"),
+            home_root(".config/Code/CachedData"),
+            home_root(".config/Code/CachedExtensionVSIXs"),
+            home_root(".config/Code/logs"),
+            home_root(".config/Code - OSS/Cache"),
+            home_root(".config/Code - OSS/Code Cache"),
+            home_root(".config/Code - OSS/GPUCache"),
+            home_root(".config/Code - Insiders/Cache"),
+            home_root(".config/Code - Insiders/Code Cache"),
+            home_root(".config/Code - Insiders/GPUCache"),
             home_root(".config/Cursor/Cache"),
             home_root(".config/Cursor/Code Cache"),
             home_root(".config/Cursor/GPUCache"),
+            home_root(".config/Cursor/CachedData"),
+            home_root(".config/Cursor/CachedExtensionVSIXs"),
+            home_root(".config/Cursor/logs"),
+            home_root(".config/VSCodium/Cache"),
+            home_root(".config/VSCodium/Code Cache"),
+            home_root(".config/VSCodium/GPUCache"),
             home_root(".config/discord/Cache"),
             home_root(".config/discord/Code Cache"),
             home_root(".config/discord/GPUCache"),
             home_root(".config/Obsidian/Cache"),
             home_root(".config/Obsidian/Code Cache"),
             home_root(".config/Obsidian/GPUCache"),
+            home_root(".config/Signal/Cache"),
+            home_root(".config/Signal/Code Cache"),
+            home_root(".config/Signal/GPUCache"),
+            home_root(".config/Typora/Cache"),
+            home_root(".config/Typora/Code Cache"),
+            home_root(".config/Typora/GPUCache"),
+            home_root(".config/heroic/Cache"),
+            home_root(".config/heroic/Code Cache"),
+            home_root(".config/heroic/GPUCache"),
         ]
-        procs: ["slack", "code", "cursor", "discord", "obsidian"]
+        procs: ["slack", "code", "cursor", "codium", "vscodium", "discord", "Discord", "obsidian", "signal-desktop", "Typora", "typora", "heroic"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.desktop"
+        title: "Cache · desktop apps"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Thunderbird network caches and GNOME Software cache (opt-in; skipped while running)"
+        roots: [
+            glob_cache_root(".cache/thunderbird"),
+            home_root(".cache/gnome-software"),
+        ]
+        procs: ["thunderbird", "betterbird", "betterbird-bin", "gnome-software"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.flatpak"
+        title: "Cache · Flatpak apps"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Per-app Flatpak caches under ~/.var/app/*/cache (opt-in; app data is never touched)"
+        roots: [app_subdir_root(".var/app")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.package"
+        title: "Cache · AUR build dirs"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "yay and paru build caches (opt-in; skipped while a package manager runs)"
+        roots: [home_root(".cache/yay"), home_root(".cache/paru")]
+        procs: ["yay", "paru", "makepkg", "pacman"]
         is_command: false
         command: ""
     })
@@ -174,8 +301,14 @@ fn linux_categories() -> Vec<Category> {
         tier: 2u8
         default_on: false
         privilege: "user"
-        description: "Mesa and NVIDIA shader caches (opt-in with --gpu-shaders)"
-        roots: [home_root(".cache/mesa_shader_cache"), home_root(".cache/mesa_shader_cache_db"), home_root(".cache/nvidia")]
+        description: "Mesa, NVIDIA, Steam and Lutris shader caches (opt-in with --gpu-shaders)"
+        roots: [
+            home_root(".cache/mesa_shader_cache"),
+            home_root(".cache/mesa_shader_cache_db"),
+            home_root(".cache/nvidia"),
+            home_root(".cache/lutris/shaders"),
+            home_root(".local/share/Steam/steamapps/shadercache"),
+        ]
         procs: []
         is_command: false
         command: ""
@@ -572,16 +705,32 @@ fn append_cache_suffixes(mut out: Vec<str>, child: str) {
     }
 }
 
+fn append_profile_suffixes(mut out: Vec<str>, child: str) {
+    let suffixes = ["Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache", "GraphiteDawnCache"]
+    for suf in suffixes {
+        push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), suf))
+    }
+}
+
 fn expand_children(mut out: Vec<str>, base: str, kind: u8) needs { std.sys.Fs } {
     let entries = try { std.sys.Fs.list(base.clone())? } catch { std.sys.IoError { .. } => return }
     for e in entries {
         if e.kind != .Dir { continue }
         let child = app.platform.join(app.platform.host(), base.clone(), e.name.clone())
-        if kind == 3u8 || kind == 6u8 {
+        if kind == 3u8 || kind == 12u8 {
             push_unique(mut out, app.platform.join(app.platform.host(), child, "cache2"))
+        } else if kind == 5u8 {
+            push_unique(mut out, app.platform.join(app.platform.host(), child, "cache"))
         } else {
-            append_cache_suffixes(mut out, child)
+            append_profile_suffixes(mut out, child)
         }
+    }
+}
+
+fn expand_browser_leaves(mut out: Vec<str>, base: str) {
+    let leaves = ["ShaderCache", "GrShaderCache", "GraphiteDawnCache", "GPUPersistentCache", "component_crx_cache", "OptGuideOnDeviceModel", "OptGuideOnDeviceClassifierModel", "optimization_guide_model_store", "Crashpad/completed", "Crash Reports/completed"]
+    for leaf in leaves {
+        push_unique(mut out, app.platform.join(app.platform.host(), base.clone(), leaf))
     }
 }
 
@@ -604,6 +753,14 @@ pub fn expand_roots_in(cat: Category, home: str, p: app.platform.Platform) -> Ve
                 expand_children(mut out, base, 3u8)
             },
             4u8 => {
+                let base = app.platform.join(p, home.clone(), s.rel.clone())
+                expand_browser_leaves(mut out, base)
+            },
+            5u8 => {
+                let base = app.platform.join(p, home.clone(), s.rel.clone())
+                expand_children(mut out, base, 5u8)
+            },
+            10u8 => {
                 let d = env_dir(s.env.clone())
                 if d.is_empty() { continue }
                 if s.rel.is_empty() {
@@ -612,19 +769,19 @@ pub fn expand_roots_in(cat: Category, home: str, p: app.platform.Platform) -> Ve
                     push_unique(mut out, app.platform.join(p, d.clone(), s.rel.clone()))
                 }
             },
-            5u8 => {
+            11u8 => {
                 let d = env_dir(s.env.clone())
                 if d.is_empty() { continue }
                 let base = app.platform.join(p, d.clone(), s.rel.clone())
-                expand_children(mut out, base, 5u8)
+                expand_children(mut out, base, 11u8)
             },
-            6u8 => {
+            12u8 => {
                 let d = env_dir(s.env.clone())
                 if d.is_empty() { continue }
                 let base = app.platform.join(p, d.clone(), s.rel.clone())
-                expand_children(mut out, base, 6u8)
+                expand_children(mut out, base, 12u8)
             },
-            7u8 => {
+            13u8 => {
                 let d = darwin_cache_dir()
                 if !d.is_empty() { push_unique(mut out, d) }
             },
