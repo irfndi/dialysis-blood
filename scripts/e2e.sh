@@ -133,6 +133,23 @@ assert a["scan_status"] == "complete", a
 assert len(a["entries"]) >= 2
 assert any(e["path"].endswith("/.cache") for e in a["entries"]), a["entries"]
 PY
+# Headline total is the whole directory size, not the sum of the top-N rows.
+"$BIN" analyze "$HOME_DIR" --top 2 --largest 1 --no-color --json > "$TMP/analyze-top2.json"
+python3 - "$TMP/analyze-top2.json" "$HOME_DIR" <<'PY'
+import json, os, sys
+a = json.load(open(sys.argv[1]))
+home = sys.argv[2]
+full = 0
+for root, dirs, files in os.walk(home):
+    for f in files:
+        p = os.path.join(root, f)
+        if not os.path.islink(p):
+            full += os.path.getsize(p)
+assert len(a["entries"]) == 2, a["entries"]
+assert a["total_bytes"] == full, (a["total_bytes"], full)
+assert sum(e["bytes"] for e in a["entries"]) < a["total_bytes"]
+PY
+"$BIN" analyze "$HOME_DIR" --top 1 --no-color > /dev/null
 STATUS="$TMP/status.json"
 "$BIN" status --json > "$STATUS"
 python3 - "$STATUS" "$HOME_DIR" <<'PY'

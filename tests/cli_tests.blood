@@ -8,9 +8,9 @@ test "derived CLI parses all commands, flags and positionals" {
         assert c.skip.len() == 1u64 && c.skip[0] == "tmp.user"
         assert c.categories.len() == 1u64 && c.categories[0] == "cache.devtools"
     } else { assert false }
-    let analyze = cli.parse<app.Cmd>(["analyze", "/tmp", "--depth", "2", "--top", "3", "--largest", "5", "--json"])?
+    let analyze = cli.parse<app.Cmd>(["analyze", "/tmp", "--depth", "2", "--top", "3", "--largest", "5", "--json", "--no-color"])?
     if analyze is .Analyze(a) {
-        assert a.depth == 2u64 && a.top == 3u64 && a.largest == 5u64 && a.json
+        assert a.depth == 2u64 && a.top == 3u64 && a.largest == 5u64 && a.json && a.no_color
         assert a.paths.len() == 1u64 && a.paths[0] == "/tmp"
     } else { assert false }
     let defaults = cli.parse<app.Cmd>(["analyze"])?
