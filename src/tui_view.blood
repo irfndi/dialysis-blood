@@ -12,6 +12,9 @@ struct State {
     dry_run: bool,
     phase: u8,
     typed: u64,
+    automation: bool,
+    auto_cursor: u64,
+    auto_msg: u8,
 }
 
 struct Row {
@@ -111,7 +114,7 @@ fn draw_list(s: State, rows: Vec<Row>, mut v: tui.View<Msg>) {
         let total_line = "Total selected: ".clone()
         total_line.push(app.commands.format_bytes(selected_total(rows, s.selected_mask)))
         v.text(total_line, .{ bold: true })
-        v.text("↑/↓ move · Space toggle · a all · d dry-run · Enter review · q quit", .{ dim: true })
+        v.text("↑/↓ move · Space toggle · a all · d dry-run · Enter review · s automation · q quit", .{ dim: true })
     }
 }
 
@@ -153,8 +156,47 @@ fn draw_review(s: State, rows: Vec<Row>, mut v: tui.View<Msg>) {
     }
 }
 
-fn draw(s: State, rows: Vec<Row>, mut v: tui.View<Msg>) {
-    if s.phase == 1u8 {
+fn draw_automation(s: State, autos: Vec<app.schedule.AutoRow>, mut v: tui.View<Msg>) {
+    v.col(tui.Box { padding: .all(1) }) { mut v =>
+        v.text("Dialysis — Automation", .{ bold: true })
+        v.text("Scheduled cleanup rules · OS-native timers", .{ dim: true })
+        v.text("", .{})
+        if autos.len() == 0u64 {
+            v.text("No schedule rules. Add one with: dialysis schedule add <name> --when \"daily 03:30\"", .{})
+        }
+        let i: u64 = 0
+        for r in autos {
+            let line = "".clone()
+            if i == s.auto_cursor { line.push("▸ ") } else { line.push("  ") }
+            if r.enabled { line.push("[on]  ") } else { line.push("[off] ") }
+            line.push(r.name.clone())
+            line.push("  ")
+            line.push(r.when.clone())
+            line.push("  ")
+            if r.dry_run { line.push("dry-run  ") } else { line.push("live  ") }
+            line.push("next: ")
+            if r.next_run.is_empty() { line.push("invalid") } else { line.push(r.next_run.clone()) }
+            if !r.last_status.is_empty() {
+                line.push("  last: ")
+                line.push(r.last_status.clone())
+                line.push(" ")
+                line.push(app.commands.format_bytes(r.last_freed))
+            }
+            if i == s.auto_cursor { v.text(line, .{ bold: true }) } else { v.text(line, .{}) }
+            i += 1u64
+        }
+        v.text("", .{})
+        if s.auto_msg == 1u8 { v.text("Toggled rule.", .{ bold: true }) }
+        if s.auto_msg == 2u8 { v.text("Ran selected rule now (dry-run).", .{ bold: true }) }
+        if s.auto_msg == 3u8 { v.text("Run-now failed; see schedule logs.", .{ bold: true }) }
+        v.text("↑/↓ move · e toggle · r run now (dry-run) · s back · q quit", .{ dim: true })
+    }
+}
+
+fn draw(s: State, rows: Vec<Row>, autos: Vec<app.schedule.AutoRow>, mut v: tui.View<Msg>) {
+    if s.automation {
+        draw_automation(s, autos, mut v)
+    } else if s.phase == 1u8 {
         draw_review(s, rows, mut v)
     } else {
         draw_list(s, rows, mut v)
@@ -169,7 +211,7 @@ fn typed_letter(ev: terminal.Event) -> u8 {
     0u8
 }
 
-fn on_key(mut s: State, ev: terminal.Event, choice: std.sync.Channel<u8>, mask_ch: std.sync.Channel<u64>) -> tui.Action {
+fn on_key(mut s: State, ev: terminal.Event, choice: std.sync.Channel<u8>, mask_ch: std.sync.Channel<u64>) -> tui.Action needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
     let is_up = tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) || tui.matches_chord(tui.chord('k', 0), ev)
     let is_down = tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) || tui.matches_chord(tui.chord('j', 0), ev)
     let is_space = tui.matches_chord(tui.chord(' ', 0), ev)
@@ -177,7 +219,50 @@ fn on_key(mut s: State, ev: terminal.Event, choice: std.sync.Channel<u8>, mask_c
     let is_quit = tui.matches_chord(tui.chord('q', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev)
     let is_a = tui.matches_chord(tui.chord('a', 0), ev)
     let is_d = tui.matches_chord(tui.chord('d', 0), ev)
+    let is_s = tui.matches_chord(tui.chord('s', 0), ev)
+    let is_e = tui.matches_chord(tui.chord('e', 0), ev)
+    let is_r = tui.matches_chord(tui.chord('r', 0), ev)
     let is_y = tui.matches_chord(tui.chord('y', 0), ev) || tui.matches_chord(tui.chord('Y', 0), ev)
+
+    if s.automation {
+        if is_quit || is_s {
+            s.automation = false
+            return .Redraw
+        }
+        if is_up {
+            if s.auto_cursor > 0u64 { s.auto_cursor -= 1u64 }
+            return .Redraw
+        }
+        if is_down {
+            s.auto_cursor += 1u64
+            return .Redraw
+        }
+        if is_e {
+            let home = app.safety.user_home()
+            let autores = app.schedule.automation_rows(home.clone())
+            if s.auto_cursor < autores.len() {
+                let _ = app.schedule.toggle_enabled_quiet(home, autores[s.auto_cursor].name.clone())
+                s.auto_msg = 1u8
+            }
+            return .Redraw
+        }
+        if is_r {
+            let home = app.safety.user_home()
+            let autores = app.schedule.automation_rows(home.clone())
+            if s.auto_cursor < autores.len() {
+                let ok = app.schedule.run_dry_quiet(home, autores[s.auto_cursor].name.clone())
+                if ok { s.auto_msg = 2u8 } else { s.auto_msg = 3u8 }
+            }
+            return .Redraw
+        }
+        return .None
+    }
+    if is_s && s.phase == 0u8 {
+        s.automation = true
+        s.auto_cursor = 0u64
+        s.auto_msg = 0u8
+        return .Redraw
+    }
 
     if s.phase == 1u8 {
         if s.dry_run {
@@ -291,12 +376,13 @@ pub fn run_tui() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, te
         let config = tui.RunConfig { title: "Dialysis" }
         let rt = tui.Runtime.new<Msg>(80u16, 24u16, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
         let wake = terminal.WakeChannel.open()
-        let state = State { cursor: 0u64, selected_mask: mask, allowed_mask: allowed, count, dry_run: true, phase: 0u8, typed: 0u64 }
+        let state = State { cursor: 0u64, selected_mask: mask, allowed_mask: allowed, count, dry_run: true, phase: 0u8, typed: 0u64, automation: false, auto_cursor: 0u64, auto_msg: 0u8 }
+        let autos = app.schedule.automation_rows(home.clone())
         let rows_draw = rows.clone()
-        let rows_draw2 = rows.clone()
+        let autos_draw = autos.clone()
         let status = tui.run(
             mut rt, mut state, config, wake, inbox,
-            { mut s, mut v => draw(s, rows_draw.clone(), mut v) },
+            { mut s, mut v => draw(s, rows_draw.clone(), autos_draw.clone(), mut v) },
             { mut s, move msg => { let _ = s; let _ = msg; tui.Action.Redraw } },
             { mut s, ev, _ => on_key(mut s, ev, choice, mask_ch) },
         )
@@ -356,26 +442,28 @@ test "tui renders category list and review screen" {
     rows.push(Row { id: "system.journal".clone(), title: "System · journal".clone(), bytes: 0u64, items: 0u64, status: "opt-in".clone(), selectable: false, tier: 2u8, default_on: false })
     assert default_mask(rows.clone()) == 1u64
     assert selectable_mask(rows.clone()) == 3u64
-    let st = State { cursor: 0u64, selected_mask: 1u64, allowed_mask: 3u64, count: 3u64, dry_run: true, phase: 0u8, typed: 0u64 }
+    let st = State { cursor: 0u64, selected_mask: 1u64, allowed_mask: 3u64, count: 3u64, dry_run: true, phase: 0u8, typed: 0u64, automation: false, auto_cursor: 0u64, auto_msg: 0u8 }
     let app = tui.TestApp.new<Msg>(120u16, 20u16)
     let rows_draw = rows.clone()
-    app.draw { mut v => draw(st, rows_draw.clone(), mut v) }
+    let autos_t = Vec.new<app.schedule.AutoRow>()
+    app.draw { mut v => draw(st, rows_draw.clone(), autos_t.clone(), mut v) }
     assert app.contains("Dialysis")
     assert app.contains("cache.user")
     assert app.contains("dry run: ON")
     assert app.contains("Total selected")
     assert app.contains("opt-in (tier B)")
-    let st2 = State { cursor: 0u64, selected_mask: 1u64, allowed_mask: 3u64, count: 3u64, dry_run: false, phase: 1u8, typed: 0u64 }
-    app.draw { mut v => draw(st2, rows.clone(), mut v) }
+    let st2 = State { cursor: 0u64, selected_mask: 1u64, allowed_mask: 3u64, count: 3u64, dry_run: false, phase: 1u8, typed: 0u64, automation: false, auto_cursor: 0u64, auto_msg: 0u8 }
+    app.draw { mut v => draw(st2, rows.clone(), autos_t.clone(), mut v) }
     assert app.contains("Review")
     assert app.contains("PERMANENT DELETE")
     assert app.contains("typing delete")
 }
 
 test "tui keyboard selects, toggles dry-run and requires explicit permanent confirmation" {
+    provide { std.sys.Host } {
     let ch = std.sync.Channel.new<u8>(4)
     let mch = std.sync.Channel.new<u64>(4)
-    let st = State { cursor: 0u64, selected_mask: 0u64, allowed_mask: 3u64, count: 2u64, dry_run: true, phase: 0u8, typed: 0u64 }
+    let st = State { cursor: 0u64, selected_mask: 0u64, allowed_mask: 3u64, count: 2u64, dry_run: true, phase: 0u8, typed: 0u64, automation: false, auto_cursor: 0u64, auto_msg: 0u8 }
     let space = terminal.Event.Key { code: ' ', mods: 0u8, kind: terminal.KEY_PRESS }
     let a1 = on_key(mut st, space, ch, mch)
     let _ = a1
@@ -417,12 +505,14 @@ test "tui keyboard selects, toggles dry-run and requires explicit permanent conf
     assert picked == 2u8
     std.sync.Channel.release(ch)
     std.sync.Channel.release(mch)
+    }
 }
 
 test "tui dry-run confirmation still works with y" {
+    provide { std.sys.Host } {
     let ch = std.sync.Channel.new<u8>(4)
     let mch = std.sync.Channel.new<u64>(4)
-    let st = State { cursor: 0u64, selected_mask: 1u64, allowed_mask: 1u64, count: 1u64, dry_run: true, phase: 1u8, typed: 0u64 }
+    let st = State { cursor: 0u64, selected_mask: 1u64, allowed_mask: 1u64, count: 1u64, dry_run: true, phase: 1u8, typed: 0u64, automation: false, auto_cursor: 0u64, auto_msg: 0u8 }
     let y = terminal.Event.Key { code: 'y', mods: 0u8, kind: terminal.KEY_PRESS }
     let a1 = on_key(mut st, y, ch, mch)
     let _ = a1
@@ -431,23 +521,26 @@ test "tui dry-run confirmation still works with y" {
     assert picked == 1u8
     std.sync.Channel.release(ch)
     std.sync.Channel.release(mch)
+    }
 }
 
 test "tui report-only rows are labelled, unselectable and never toggled" {
+    provide { std.sys.Host } {
     let rows = Vec.new<Row>()
     rows.push(Row { id: "cache.user".clone(), title: "Cache · user apps".clone(), bytes: 2048u64, items: 2u64, status: "ready".clone(), selectable: true, tier: 1u8, default_on: true })
     rows.push(Row { id: "report.logs".clone(), title: "Report · system logs".clone(), bytes: 1024u64, items: 1u64, status: "report only".clone(), selectable: false, tier: 2u8, default_on: false })
     let mask = default_mask(rows.clone())
     assert mask == 1u64
     assert selectable_mask(rows.clone()) == 1u64
-    let st = State { cursor: 1u64, selected_mask: 1u64, allowed_mask: 1u64, count: 2u64, dry_run: true, phase: 0u8, typed: 0u64 }
+    let st = State { cursor: 1u64, selected_mask: 1u64, allowed_mask: 1u64, count: 2u64, dry_run: true, phase: 0u8, typed: 0u64, automation: false, auto_cursor: 0u64, auto_msg: 0u8 }
     let app = tui.TestApp.new<Msg>(100u16, 20u16)
     let rows_draw = rows.clone()
-    app.draw { mut v => draw(st, rows_draw.clone(), mut v) }
+    let autos_t = Vec.new<app.schedule.AutoRow>()
+    app.draw { mut v => draw(st, rows_draw.clone(), autos_t.clone(), mut v) }
     assert app.contains("report only")
     assert app.contains("[-] report.logs")
-    let st2 = State { cursor: 1u64, selected_mask: 0u64, allowed_mask: 1u64, count: 2u64, dry_run: true, phase: 0u8, typed: 0u64 }
-    app.draw { mut v => draw(st2, rows.clone(), mut v) }
+    let st2 = State { cursor: 1u64, selected_mask: 0u64, allowed_mask: 1u64, count: 2u64, dry_run: true, phase: 0u8, typed: 0u64, automation: false, auto_cursor: 0u64, auto_msg: 0u8 }
+    app.draw { mut v => draw(st2, rows.clone(), autos_t.clone(), mut v) }
     assert !app.contains("✓ report.logs")
     let ch = std.sync.Channel.new<u8>(4)
     let mch = std.sync.Channel.new<u64>(4)
@@ -457,6 +550,7 @@ test "tui report-only rows are labelled, unselectable and never toggled" {
     assert st.selected_mask == 1u64
     std.sync.Channel.release(ch)
     std.sync.Channel.release(mch)
+    }
 }
 
 test "tui rows mark report-only categories as non-selectable" {
@@ -477,4 +571,23 @@ test "tui rows mark report-only categories as non-selectable" {
         }
         assert report_rows > 0u64
     }
+}
+test "tui automation screen lists rules with next run and last result" {
+    let rows = Vec.new<Row>()
+    let autos = Vec.new<app.schedule.AutoRow>()
+    autos.push(app.schedule.AutoRow { name: "nightly".clone(), when: "daily 03:30".clone(), enabled: true, dry_run: true, next_run: "2026-12-25T03:30:00Z".clone(), last_status: "ok".clone(), last_freed: 2048u64 })
+    autos.push(app.schedule.AutoRow { name: "weekly".clone(), when: "weekly sun 04:00".clone(), enabled: false, dry_run: false, next_run: "2026-12-27T04:00:00Z".clone(), last_status: "".clone(), last_freed: 0u64 })
+    let st = State { cursor: 0u64, selected_mask: 0u64, allowed_mask: 0u64, count: 0u64, dry_run: true, phase: 0u8, typed: 0u64, automation: true, auto_cursor: 0u64, auto_msg: 2u8 }
+    let app = tui.TestApp.new<Msg>(120u16, 24u16)
+    let autos_draw = autos.clone()
+    app.draw { mut v => draw(st, rows.clone(), autos_draw.clone(), mut v) }
+    assert app.contains("Automation")
+    assert app.contains("nightly")
+    assert app.contains("[on]")
+    assert app.contains("[off]")
+    assert app.contains("dry-run")
+    assert app.contains("next: 2026-12-25T03:30:00Z")
+    assert app.contains("last: ok")
+    assert app.contains("Ran selected rule now")
+    assert app.contains("e toggle")
 }

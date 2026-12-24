@@ -239,6 +239,8 @@ dialysis audit gargantua --rules-dir DIR       # Gargantua macOS cross-check
 | `history` | Operations log from `history.jsonl` (real removals only) | `--json`, `--limit N` | No |
 | `config` | Declared roots, allow-list categories, whitelist status | `--json` | No |
 | `rules --rules-path FILE` | Parse and validate a rule corpus (mcdu TOML, FreeMyDisk TOML, winapp2 INI) | `--rules-path` (repeatable), `--json` | No |
+| `schedule <subcommand>` | Scheduled cleanup rules in `~/.config/dialysis/schedule.toml` wired to systemd user timers, launchd or Task Scheduler | `list`, `add`, `edit`, `remove`, `enable`, `disable`, `run-now`, `install`, `uninstall`, `logs`, `status`, `emit --cron`, `plan`, `apply`; `--when`, `--categories`, `--dry-run`/`--live`, `--max-bytes`, `--min-age-days`, `--notify`, `--json` | Yes when a live rule runs; rules start dry-run |
+| `agent-doc` | Print the agent-facing plan/apply flow and safety caps | — | No |
 | `installers` | macOS installer files (`.dmg/.pkg/.mpkg/.iso/.xip`) with header validation | `--dry-run/-n`, `--yes/-y`, `--permanent`, `--path DIR`, `--json` | Yes, to Trash by default |
 | `purge [DIR ...]` | Project build artifacts with age, nested-repo, empty and deploy-key guards | `--paths`, `--dry-run/-n`, `--yes/-y`, `--include-empty`, `--permanent`, `--min-age-days N`, `--json` | Yes, to Trash by default |
 | `uninstall <APP>` | User `.app` bundle plus Pearcleaner-style leftovers (sensitive paths skipped); `--orphans` reverse-path scan | `--list`, `--orphans`, `--dry-run/-n`, `--with-data`, `--keep-data`, `--permanent`, `--yes/-y`, `--json` | Yes, to Trash by default |
@@ -269,6 +271,59 @@ respected.
 
 `--json` prints a single stable object per command; `items` are arrays of
 `{category, path, bytes, status, reason}`.
+
+### Scheduled cleanup (UX + AX)
+
+`dialysis schedule` (also `mo schedule`) stores rules in one portable file,
+`~/.config/dialysis/schedule.toml`:
+
+```toml
+[[rule]]
+name = "nightly"
+when = "daily 03:30"           # or "weekly sun 04:00", "hourly", or a 5-field cron
+categories = ["tier-a"]        # preset (tier-a, tier-b, tier-c, all) or category ids
+exclude = ["cache.browsers"]   # ids or presets to subtract
+dry_run = true                 # first run defaults to preview
+max_bytes = 1073741824         # per-run budget
+min_age_days = 0               # optional age guard
+notify = "error"               # none | error | summary
+enabled = true
+allow_system = false           # tier-C/system commands need explicit opt-in
+```
+
+```sh
+dialysis schedule add nightly --when "daily 03:30" --categories tier-a
+dialysis schedule list
+dialysis schedule run-now nightly            # dry-run unless --live
+dialysis schedule edit nightly --live        # after reviewing the preview
+dialysis schedule emit --cron                # plain-cron fallback line
+dialysis schedule logs --json
+dialysis schedule status
+```
+
+`schedule install` / `add` wire the OS-native scheduler and schedules survive
+reboot: **systemd user timers** on Linux (`Persistent=true`,
+`RandomizedDelaySec=10m`), **launchd LaunchAgents** on macOS, and **Task
+Scheduler** (`schtasks`) on Windows. `emit --cron` prints an equivalent
+crontab line for users who prefer plain cron. Removal leaves the config intact
+unless `--purge` is passed.
+
+The interactive TUI has an **Automation** screen (press `s`): it lists rules
+with next-run time and last result; `e` toggles a rule and `r` runs it now in
+dry-run mode.
+
+**Agents (AX):** every subcommand supports `--json` with stable schemas and
+exit codes. `dialysis schedule plan --from candidate.toml --json` returns a
+no-write diff plus next runs and the commands that would run; after user
+approval, `dialysis schedule apply --from candidate.toml --yes --json` applies
+it. `dialysis schedule run <name> --json` returns structured results
+(`freed_bytes`, `items`, `errors`, `budget_skipped`, `schedule_run_id`). The
+full flow and safety caps are in [docs/agent-usage.md](docs/agent-usage.md),
+also available from the binary with `dialysis agent-doc`.
+
+New rules default to tier-A categories, a dry-run first run, a per-run
+`max_bytes` budget, and full history logging with the schedule run id. The
+safety whitelist, mole whitelist and protected paths are always honoured.
 
 ### Drop-in aliases (`mo`, `mole`, `bleachbit`)
 

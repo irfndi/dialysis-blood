@@ -40,7 +40,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 |---|---:|---:|---:|---:|---:|---:|---:|
 | mole-macOS (main) | 23 | 21 | 1 | 0 | 1 | 100.0% | 97.7% |
 | mole-Linux | 39 | 37 | 2 | 0 | 0 | 100.0% | 97.4% |
-| mole-Windows | 22 | 17 | 5 | 0 | 0 | 100.0% | 88.6% |
+| mole-Windows | 23 | 18 | 5 | 0 | 0 | 100.0% | 89.1% |
 | BleachBit (109 cleaners) | 109 | 86 | 9 | 0 | 14 | 100.0% | 95.3% |
 | BCUninstaller / Revo leftover rules | 31 | 12 | 9 | 0 | 10 | 100.0% | 78.6% |
 | cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 100.0% | 75.0% |
@@ -53,7 +53,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | CLI compatibility — mole (mo / mole) | 17 | 9 | 1 | 2 | 5 | 81.8% | 79.2% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 1 | 4 | 92.3% | 92.3% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 17 | 1 | 1 | 2 | 94.4% | 92.1% |
-| **Overall** | **345** | **257** | **43** | **4** | **41** | **98.5%** | **91.6%** |
+| **Overall** | **346** | **258** | **43** | **4** | **41** | **98.5%** | **91.6%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -185,6 +185,7 @@ Windows-only; the count is the Windows-host funnel result.
 | installers + purge | Covered | installer, purge | header validation + guarded artifact cleanup |
 | uninstall + leftovers | Covered | windows inventory, windows uninstall, windows leftovers, windows undo, uninstall | WIN-08/09 |
 | status / history / config (read-only) | Covered | status, history, config | read-only commands |
+| schedule (UX + AX) | Covered | schedule, agent-doc | portable rules, systemd/launchd/schtasks + cron emit, plan/apply JSON |
 | analyze | Covered | analyze | directory breakdown + largest |
 | optimize | Partial | optimize | bounded refresh + report-only checks |
 

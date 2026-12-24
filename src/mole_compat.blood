@@ -139,6 +139,8 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitC
     if cmd == "analyze" || cmd == "analyse" { return analyze_cmd(args) }
     if cmd == "status" { return status_cmd(args) }
     if cmd == "history" { return history_cmd(args) }
+    if cmd == "schedule" { return app.compat.compat_exit(app.schedule.run(args)) }
+    if cmd == "agent-doc" { return app.compat.compat_exit(app.schedule.run_agent_doc()) }
     if cmd == "uninstall" || cmd == "optimize" || cmd == "purge" || cmd == "installer" || cmd == "installers" {
         if app.platform.host() == .MacOs { return app.compat.compat_exit(app.macos.dispatch(args)) }
     }
