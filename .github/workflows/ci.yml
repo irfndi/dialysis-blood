@@ -100,7 +100,7 @@ jobs:
             --seed "${DIALYSIS_FUZZ_SEEDS:-0:16}" || true
 
   macos:
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v7
 
