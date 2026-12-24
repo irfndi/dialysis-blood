@@ -96,3 +96,82 @@ jobs:
             --log ci-logs/all.log \
             --artifact "ci-logs (GitHub Actions artifact ${{ github.run_id }})" \
             --seed "${DIALYSIS_FUZZ_SEEDS:-0:16}" || true
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Blood
+        shell: bash
+        run: |
+          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch Blood dependencies
+        shell: bash
+        run: blood pkg fetch
+
+      - name: Blood unit and property tests (macOS)
+        shell: bash
+        run: blood test
+
+      - name: Build dialysis binary (macOS arm64)
+        shell: bash
+        run: blood build -o dialysis
+
+      - name: macOS end-to-end fixture tests
+        shell: bash
+        run: DIALYSIS_BIN="$PWD/dialysis" ./scripts/e2e-macos.sh
+
+  windows-cross:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Blood
+        shell: bash
+        run: |
+          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare Windows cross-link toolchain and Wine
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y lld wine
+          cargo install xwin --locked
+          printf 'yes\n' | xwin splat --output "$RUNNER_TEMP/xwin"
+          cat > "$RUNNER_TEMP/win-clang" <<'EOF'
+          #!/bin/bash
+          is_compile=0
+          for a in "$@"; do [ "$a" = "-c" ] && is_compile=1; done
+          if [ "$is_compile" = 1 ]; then exec /usr/bin/clang "$@"; fi
+          exec /usr/bin/clang "$@" \
+            -L"$XWIN_DIR/crt/lib/x86_64" \
+            -L"$XWIN_DIR/sdk/lib/um/x86_64" \
+            -L"$XWIN_DIR/sdk/lib/ucrt/x86_64"
+          EOF
+          chmod +x "$RUNNER_TEMP/win-clang"
+
+      - name: Fetch Blood dependencies
+        shell: bash
+        run: blood pkg fetch
+
+      - name: Cross-build dialysis.exe (windows-x64)
+        shell: bash
+        env:
+          XWIN_DIR: ${{ runner.temp }}/xwin
+          BLOOD_CC: ${{ runner.temp }}/win-clang
+        run: |
+          set -euo pipefail
+          blood build --target windows-x64 -o dialysis.exe
+          file dialysis.exe
+          file dialysis.exe | grep -q "PE32+"
+
+      - name: Windows end-to-end smoke test under Wine
+        shell: bash
+        run: DIALYSIS_BIN="$PWD/dialysis.exe" ./scripts/e2e-windows.sh

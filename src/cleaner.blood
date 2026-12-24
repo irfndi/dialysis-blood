@@ -121,8 +121,11 @@ fn log_entry(enabled: bool, state_dir: str, run_id: str, ts: str, cat: str, path
 }
 
 fn run_command_category(cat: app.catalog.Category, opts: CleanOpts, home: str, state_dir: str, run_id: str, ts: str, mut report_items: Vec<app.catalog.ItemResult>) -> (CategoryResult, u8) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    if !opts.system {
-        let reason = "needs sudo (opt-in; run: journalctl --vacuum-size=100M)".clone()
+    let needs_opt_in = cat.id != "recycle_bin"
+    if needs_opt_in && !opts.system {
+        let reason = "needs sudo (opt-in; run: ".clone()
+        reason.push(cat.command.clone())
+        reason.push(")")
         report_items.push(app.catalog.ItemResult { category: cat.id.clone(), path: "", bytes: 0u64, status: "skipped", reason: reason.clone() })
         log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), "", 0u64, "skipped", reason.clone())
         return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason }, 4u8)
@@ -132,10 +135,18 @@ fn run_command_category(cat: app.catalog.Category, opts: CleanOpts, home: str, s
         log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), cat.command.clone(), 0u64, "dry-run", "command")
         return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 1u64, status: "planned", reason: cat.command.clone() }, 0u8)
     }
-    let cmd = std.sys.command("journalctl")
-    std.sys.arg(mut cmd, "--vacuum-size=100M")
+    let tool_name = if cat.id == "recycle_bin" { "powershell" } else { "journalctl" }
+    let cmd = std.sys.command(tool_name.clone())
+    if cat.id == "recycle_bin" {
+        std.sys.arg(mut cmd, "-NoProfile")
+        std.sys.arg(mut cmd, "-Command")
+        std.sys.arg(mut cmd, "Clear-RecycleBin -Force -ErrorAction SilentlyContinue")
+    } else {
+        std.sys.arg(mut cmd, "--vacuum-size=100M")
+    }
     let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => {
-        let reason = "journalctl not available".clone()
+        let reason = tool_name.clone()
+        reason.push(" not available")
         report_items.push(app.catalog.ItemResult { category: cat.id.clone(), path: "", bytes: 0u64, status: "skipped", reason: reason.clone() })
         log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), "", 0u64, "skipped", reason.clone())
         return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason }, 4u8)
@@ -146,7 +157,8 @@ fn run_command_category(cat: app.catalog.Category, opts: CleanOpts, home: str, s
         log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), cat.command.clone(), 0u64, "removed", "command")
         (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 1u64, status: "removed", reason: cat.command.clone() }, 0u8)
     } else {
-        let reason = "journalctl failed (needs elevation)".clone()
+        let reason = tool_name.clone()
+        reason.push(" failed (needs elevation)")
         report_items.push(app.catalog.ItemResult { category: cat.id.clone(), path: cat.command.clone(), bytes: 0u64, status: "skipped", reason: reason.clone() })
         log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), cat.command.clone(), 0u64, "skipped", reason.clone())
         (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason }, 4u8)
@@ -161,7 +173,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
     let sel = select_categories(opts, cats)
     if !sel.error.is_empty() {
         return CleanOutcome {
-            report: CleanReport { command: "clean", os: "linux", version: "0.0.1", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
+            report: CleanReport { command: "clean", os: app.platform.name(app.platform.host()), version: "0.0.1", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
             exit_code: 2u8
             error: sel.error
         }
@@ -169,7 +181,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
     let wl = app.safety.load_whitelist(home)
     if !wl.ok {
         return CleanOutcome {
-            report: CleanReport { command: "clean", os: "linux", version: "0.0.1", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
+            report: CleanReport { command: "clean", os: app.platform.name(app.platform.host()), version: "0.0.1", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
             exit_code: 3u8
             error: "whitelist file exists but is unreadable; refusing to run".clone()
         }
@@ -233,6 +245,14 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
                 cat_bytes += cand.bytes
                 cat_items += 1u64
                 log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), cand.path.clone(), cand.bytes, "removed", "")
+            } else if reason == "remove failed" {
+                // Locked or permission-denied files (common in Windows %TEMP%) are skipped, not safety refusals.
+                let item = app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: 0u64, status: "skipped", reason: "locked or permission denied".clone() }
+                items.push(item.clone())
+                not_cleaned.push(item)
+                log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), cand.path.clone(), 0u64, "skipped", "locked or permission denied".clone())
+                cat_failed = true
+                partial = true
             } else {
                 let item = app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: 0u64, status: "refused", reason: reason.clone() }
                 items.push(item.clone())
@@ -262,7 +282,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
         exit_code = 4u8
     }
     CleanOutcome {
-        report: CleanReport { command: "clean".clone(), os: "linux".clone(), version: "0.0.1".clone(), dry_run: opts.dry_run, total_bytes: total, categories: results, items, not_cleaned }
+        report: CleanReport { command: "clean".clone(), os: app.platform.name(app.platform.host()), version: "0.0.1".clone(), dry_run: opts.dry_run, total_bytes: total, categories: results, items, not_cleaned }
         exit_code
         error: ""
     }

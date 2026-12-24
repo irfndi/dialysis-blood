@@ -1,0 +1,102 @@
+namespace app.platform
+
+/// Host operating systems Dialysis supports. Selected with Blood's
+/// compile-time `std.os` target intrinsics, with a runtime override hook
+/// (`DIALYSIS_TEST_PLATFORM`) for catalog and validator tests on any host.
+@derive(Copy, std.Eq)
+pub enum Platform {
+    Linux,
+    Windows,
+    MacOs,
+}
+
+pub fn host() -> Platform {
+    if std.os.windows() { return .Windows }
+    if std.os.macos() { return .MacOs }
+    .Linux
+}
+
+pub fn parse_name(s: str) -> Option<Platform> {
+    let l = std.text.lower(s)
+    if l == "windows" || l == "win32" || l == "win" { return .Some(.Windows) }
+    if l == "macos" || l == "darwin" || l == "osx" { return .Some(.MacOs) }
+    if l == "linux" { return .Some(.Linux) }
+    .None
+}
+
+/// Test/runtime override: unset means the compiled target's OS.
+pub fn selected() -> Platform needs { std.sys.Env } {
+    if std.sys.Env.var("DIALYSIS_TEST_PLATFORM") is .Some(v) {
+        if !v.is_empty() {
+            if parse_name(v) is .Some(p) { return p }
+        }
+    }
+    host()
+}
+
+pub fn name(p: Platform) -> str {
+    match p {
+        .Windows => "windows",
+        .MacOs => "macos",
+        .Linux => "linux",
+    }
+}
+
+pub fn title(p: Platform) -> str {
+    match p {
+        .Windows => "Windows",
+        .MacOs => "macOS",
+        .Linux => "Linux",
+    }
+}
+
+pub fn flavor(p: Platform) -> std.path.PathFlavor {
+    if p == .Windows { .Windows } else { .Posix }
+}
+
+pub fn sep(p: Platform) -> str {
+    if p == .Windows { "\\" } else { "/" }
+}
+
+pub fn sep_byte(p: Platform) -> u8 {
+    if p == .Windows { 92u8 } else { 47u8 }
+}
+
+pub fn is_sep(p: Platform, b: u8) -> bool {
+    if p == .Windows { b == 92u8 || b == 47u8 } else { b == 47u8 }
+}
+
+/// Converts a `/`-separated catalog fragment to the platform separator.
+pub fn native_rel(p: Platform, rel: str) -> str {
+    if p == .Windows { rel.replace("/", "\\") } else { rel.clone() }
+}
+
+pub fn join(p: Platform, a: str, b: str) -> str {
+    if a.is_empty() { return b.clone() }
+    if b.is_empty() { return a.clone() }
+    let s = a.clone()
+    let last = s.byte(s.len() - 1u64)
+    if !is_sep(p, last) { s.push(sep(p)) }
+    s.push(native_rel(p, b))
+    s
+}
+
+/// Strips a Windows verbatim prefix (`\\?\`) and maps `\\?\UNC\` to `\\`.
+/// Non-verbatim paths are returned unchanged.
+pub fn strip_verbatim(p: str) -> str {
+    if p.starts_with("\\\\?\\UNC\\") {
+        let s = "\\\\".clone()
+        s.push(p[8u64..p.len()].clone())
+        return s
+    }
+    if p.starts_with("\\\\?\\") {
+        return p[4u64..p.len()].clone()
+    }
+    p.clone()
+}
+
+/// Case-insensitive prefix test for Windows paths.
+pub fn starts_ci(path: str, prefix: str) -> bool {
+    if path.len() < prefix.len() { return false }
+    std.text.eq_ignore_ascii_case(path[0u64..prefix.len()], prefix)
+}

@@ -186,12 +186,10 @@ fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
     let home = app.safety.user_home()
     let path = home.clone()
     for p in c.paths { path = p.clone() }
-    if !path.starts_with("/") {
+    let flav = app.platform.flavor(app.platform.host())
+    if !std.path.is_abs_in(flav, path.clone()) {
         if std.sys.Env.var("PWD") is .Some(pwd) {
-            let joined = pwd.clone()
-            joined.push("/")
-            joined.push(path.clone())
-            path = joined
+            path = app.platform.join(app.platform.host(), pwd, path.clone())
         }
     }
     if path.is_empty() {
@@ -273,7 +271,7 @@ fn run_history_cmd(c: HistoryCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
     0u8
 }
 
-fn run_config_cmd(c: ConfigCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+fn run_config_cmd(c: ConfigCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let home = app.safety.user_home()
     if home.is_empty() {
         print_error("config".clone(), "HOME is not set".clone(), c.json)

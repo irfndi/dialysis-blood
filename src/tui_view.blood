@@ -21,7 +21,7 @@ struct Row {
     selectable: bool,
 }
 
-fn build_rows(home: str) -> Vec<Row> needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+fn build_rows(home: str) -> Vec<Row> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let rows = Vec.new<Row>()
     let wl = app.safety.load_whitelist(home.clone())
     let whitelist = Vec.new<str>()
@@ -70,7 +70,9 @@ fn selected_total(rows: Vec<Row>, mask: u64) -> u64 {
 fn draw_list(s: State, rows: Vec<Row>, mut v: tui.View<Msg>) {
     v.col(tui.Box { padding: .all(1) }) { mut v =>
         v.text("Dialysis — safe disk cleaner", .{ bold: true })
-        let sub = "Linux · dry run: ".clone()
+        let sub = "".clone()
+        sub.push(app.platform.title(app.platform.host()))
+        sub.push(" · dry run: ")
         if s.dry_run { sub.push("ON  (d toggles)") } else { sub.push("OFF (permanent deletion)  (d toggles)") }
         v.text(sub, .{ dim: true })
         v.text("", .{})
