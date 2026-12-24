@@ -78,6 +78,10 @@ pub fn is_absolute(p: str) -> bool {
     p.len() > 0 && p.byte(0) == 47u8
 }
 
+pub fn is_absolute_on(p: app.platform.Platform, path: str) -> bool {
+    std.path.is_abs_in(app.platform.flavor(p), path.clone())
+}
+
 fn is_letter(b: u8) -> bool {
     (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
 }

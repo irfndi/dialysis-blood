@@ -1,4 +1,4 @@
-Headline actionable coverage: overall **100.0%**; mole-macOS **100.0%**; mole-Linux **100.0%**; mole-Windows **100.0%**; BleachBit **100.0%**; BCUninstaller / Revo leftover rules **100.0%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **100.0%**; Stacer **100.0%**; gdu / dust / dua-cli **100.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **100.0%**; CLI compatibility — mole **100.0%**.
+Headline actionable coverage: overall **98.5%**; mole-macOS **100.0%**; mole-Linux **100.0%**; mole-Windows **100.0%**; BleachBit **100.0%**; BCUninstaller / Revo leftover rules **100.0%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **100.0%**; Stacer **100.0%**; gdu / dust / dua-cli **100.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **100.0%**; CLI compatibility — mole **81.8%**; CLI compatibility — BleachBit **92.3%**; CLI compatibility — Czkawka **94.4%**.
 # Dialysis coverage matrix
 
 Snapshot: 2026-12-24, measured against `main` after the wave-1 PRs, the read-only `find` family, the wave-2 macOS residuals and the wave-3 BleachBit parity pass. Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note).
@@ -50,8 +50,10 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | gdu / dust / dua-cli | 8 | 5 | 3 | 0 | 0 | 100.0% | 81.2% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
 | Pearcleaner / AppCleaner | 6 | 3 | 1 | 0 | 2 | 100.0% | 87.5% |
-| CLI compatibility — mole (mo / mole) | 13 | 9 | 1 | 0 | 3 | 100.0% | 95.0% |
-| **Overall** | **303** | **228** | **42** | **0** | **33** | **100.0%** | **92.2%** |
+| CLI compatibility — mole (mo / mole) | 17 | 9 | 1 | 2 | 5 | 81.8% | 79.2% |
+| CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 1 | 4 | 92.3% | 92.3% |
+| CLI compatibility — Czkawka (czkawka_cli) | 21 | 17 | 1 | 1 | 2 | 94.4% | 92.1% |
+| **Overall** | **345** | **257** | **43** | **4** | **41** | **98.5%** | **91.6%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -439,14 +441,18 @@ Windows-only; the count is the Windows-host funnel result.
 
 ## CLI compatibility — mole (mo / mole)
 
+Verified by `scripts/dropin-e2e.sh` on Linux and under Wine (`--wine`): `install.sh`
+into a temp prefix, alias dispatch, every command below, honest refusals and exit
+codes.
+
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
-| clean | Covered | clean | dry-run, whitelist, external refused honestly |
+| clean | Covered | clean | dry-run/-n, whitelist applied, MO_DEBUG; `--external PATH` is an honest refusal (DD-06) |
 | uninstall | Covered | uninstall | --list, dry-run, trash/--permanent, --with-data leftovers; system app removal refused |
 | optimize | Covered | optimize | bounded cache refresh + report-only checks; --whitelist |
 | analyze / analyse | Covered | analyze | read-only breakdown |
 | status | Covered | status | read-only snapshot |
-| purge | Covered | purge | --paths, age/nested-repo/deploy-key guards, --include-empty |
+| purge | Covered | purge | --paths, age/nested-repo/deploy-key guards, --include-empty; ~/.config/mole/purge_paths read on Linux, macOS and Windows (DD-02) |
 | installer | Covered | installer | .dmg/.pkg/.exe/.msi/.deb/.rpm with header validation |
 | slim | Partial | slim | report-only universal-binary check; binary stripping is an explicit non-goal |
 | history | Covered | history | --json, --limit 1..200 |
@@ -454,6 +460,63 @@ Windows-only; the count is the Windows-host funnel result.
 | touchid | Excluded | — | platform auth helper, out of scope |
 | update | Excluded | — | packaging/installer concern, not a cleaner command |
 | remove | Excluded | — | packaging uninstall of Dialysis itself |
+| `~/.config/mole/whitelist_optimize` reader | Missing | — | DD-02: only `whitelist` and `purge_paths` are read; optimize uses the merged whitelist |
+| `clean --whitelist` / `optimize --whitelist` editors | Missing | — | DD-02: the flags list the whitelist; an interactive editor is still open |
+| internal `MO_*` env vars (`MO_USE_FIND`, `MO_ANALYZE_PATH`, `MO_PURGE_*`) | Excluded | — | mole implementation details; `MO_DEBUG` and `MO_NO_OPLOG` are honoured (DD-03) |
+| `~/.config/mole/clean-list.t`, `install_channel` | Excluded | — | mole packaging/state files, never read or written |
+
+## CLI compatibility — BleachBit (bleachbit)
+
+Verified by `scripts/dropin-e2e.sh` on Linux and under Wine (`--wine`).
+
+| Upstream item | Our status | Our category / path | Milestone / note |
+|---|---|---|---|
+| `--list-cleaners` / `-l` | Covered | bleachbit front-end | BleachBit-style names plus native category ids, `--json` |
+| `--preview` / `-p` | Covered | clean --dry-run | prints the plan, deletes nothing |
+| `--clean` / `-c` | Covered | clean | removes named cleaners without prompting, like BleachBit's CLI |
+| `--preset` | Covered | clean | Dialysis tier-A defaults |
+| `--all-but-warning` | Covered | clean | every non-command category minus `--except` |
+| `--except NAME` / `--exclude NAME` | Covered | clean | repeatable exclusion |
+| `--sysinfo` | Covered | config | OS, home, roots and allow-list; `--json` |
+| `--debug-log FILE` | Covered | bleachbit front-end | writes a one-line debug summary |
+| `--debug` | Covered | clean / config | debug output on stderr |
+| `--no-delete-confirmation` | Covered | bleachbit front-end | accepted no-op (`--clean` never prompts) |
+| `--no-uac`, `--no-first-start`, `--no-check-online-updates`, `--no-load-cleaners`, `--exit` | Covered | bleachbit front-end | accepted no-ops (Dialysis never elevates) |
+| `--version` / `-v` | Covered | bleachbit front-end | `bleachbit <version> (Dialysis compatibility front-end)` |
+| `--shred` / `-s`, `--overwrite` / `-o`, `--wipe-empty-space` / `-w`, `--wipe-free-space` | Excluded | — | secure erase is out of scope; exit 1 "not supported", nothing changed (DD-06) |
+| `--gui` | Excluded | — | refuses and points at the `dialysis` TUI |
+| `--comms-check`, `--context-menu`, `--pot` | Excluded | — | refused honestly (exit 1, nothing changed) |
+| `--update-winapp2` | Missing | — | honest refusal; load a local corpus with `dialysis rules --rules-path FILE` (DD-10) |
+| `--uac-sid-token` | Excluded | — | Windows UAC plumbing; Dialysis never elevates |
+
+## CLI compatibility — Czkawka (czkawka_cli)
+
+`dialysis find <tool>` is the read-only equivalent; the binary name is not aliased.
+Verified by `scripts/dropin-e2e.sh` on Linux and under Wine (`--wine`).
+
+| Upstream item | Our status | Our category / path | Milestone / note |
+|---|---|---|---|
+| dup | Covered | find dup | size/partial/BLAKE3 hash stages, `--same-basename`, per-directory scan cache |
+| empty-folders | Covered | find empty-folders | read-only list |
+| big | Covered | find big | `-m/--minimal-file-size`, `-n/--number-of-files` |
+| disk-usage | Covered | find disk-usage | `--depth` |
+| empty-files | Covered | find empty-files | zero-byte files |
+| temp | Covered | find temp | temporary/backup/swap set, `-E DEFAULT` macros |
+| symlinks | Covered | find symlinks | read-only list |
+| broken | Covered | find broken | dangling and cyclic links |
+| ext | Covered | find ext | grouped by extension, `-x` / `-P` filters |
+| bad-names | Covered | find bad-names | separator/control/shortcut name hazards |
+| image | Covered | find similar-images | sampled-content fingerprint; czkawka's `image` name is accepted as a tool alias |
+| music | Covered | find same-music | ID3v2 title/artist grouping; czkawka's `music` name is accepted as a tool alias |
+| video | Covered | find similar-videos | sampled-content fingerprint; czkawka's `video` name is accepted as a tool alias |
+| video-optimizer | Covered | find video-optimizer | report-only MP4 bitrate/size candidate list; never transcodes |
+| exif-remover | Covered | find exif-remover | report-only EXIF/eXIf detection; never mutates files |
+| Common flags `-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f` | Covered | find | `DEFAULT` and `$TRASH` macros match both separators on Windows |
+| Per-tool flags `-m`, `-n`, `-A`, `-s`, `--days`, `--depth` | Covered | find | `-s size/partial/hash`, `--partial-bytes`, `--max-file-size` |
+| `-D` / `--delete-files` action strings | Excluded | — | `find` is read-only; exit 1 with a clear refusal (AN-07) |
+| `-Z` prehash cache | Partial | find dup | per-directory scan cache (`--use-cache` / `--cache-file`); not Czkawka's prehash format |
+| `-J` smallest/biggest sort mode | Missing | — | dd-05 remainder; results are size-ordered with `-n` limit |
+| Binary name `czkawka_cli` | Excluded | — | invoke `dialysis find <tool>`; no alias is shipped |
 
 ## Cross-corpus non-goals and safety notes
 

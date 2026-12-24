@@ -82,6 +82,13 @@ pub fn is_tool(name: str) -> bool {
     name == "similar-images" || name == "similar-videos" || name == "same-music" || name == "bad-extensions" || name == "video-optimizer" || name == "exif-remover"
 }
 
+fn czkawka_tool_name(name: str) -> str {
+    if name == "image" { return "similar-images".clone() }
+    if name == "music" { return "same-music".clone() }
+    if name == "video" { return "similar-videos".clone() }
+    name.clone()
+}
+
 fn starts_dash(s: str) -> bool {
     s.len() > 1u64 && s.byte(0u64) == 45u8
 }
@@ -222,10 +229,10 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
         r.opts.tool = "version".clone()
         return r
     }
-    let tool = args[0].clone()
+    let tool = czkawka_tool_name(args[0].clone())
     if !is_tool(tool.clone()) {
         r.error = "unknown tool '".clone()
-        r.error.push(tool.clone())
+        r.error.push(args[0].clone())
         r.error.push("'; ".clone())
         r.error.push(TOOL_HELP.clone())
         return r
@@ -591,8 +598,10 @@ fn matches_excluded(name: str, path: str, opts: Opts) -> bool {
     for d in opts.excluded_dirs.clone() {
         if under_dir(path.clone(), d.clone()) { return true }
     }
+    let forward = path.clone().replace("\\".clone(), "/".clone())
     for pattern in opts.excluded_items.clone() {
         if app.safety.glob_match(pattern.clone(), path.clone()) { return true }
+        if app.safety.glob_match(pattern.clone(), forward.clone()) { return true }
         if app.safety.glob_match(pattern.clone(), name.clone()) { return true }
     }
     false
@@ -1828,11 +1837,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env,
     }
     if !parsed.ok {
         if !parsed.error.is_empty() {
-            if parsed.refused {
-                std.sys.Stdio.eprintln(parsed.error.clone())
-            } else {
-                app.compat.out_text(parsed.error.clone())
-            }
+            std.sys.Stdio.eprintln(parsed.error.clone())
         }
         return parsed.code
     }
