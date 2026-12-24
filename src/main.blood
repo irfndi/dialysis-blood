@@ -19,8 +19,10 @@ pub struct CleanCmd {
     no_color: bool,
     @cli.Command(long: "gpu-shaders", help: "Include GPU shader caches (tier B)")
     gpu_shaders: bool,
-    @cli.Command(long: "system", help: "Include opt-in system commands (journalctl)")
+    @cli.Command(long: "system", help: "Include opt-in system commands (journal, package managers, reports)")
     system: bool,
+    @cli.Command(long: "docker", help: "Include Docker disk usage report and prune (tier B)")
+    docker: bool,
     @cli.Command(long: "only", value_name: "CAT", help: "Only these categories (repeatable)")
     only: Vec<str>,
     @cli.Command(long: "skip", value_name: "CAT", help: "Skip these categories (repeatable)")
@@ -122,6 +124,7 @@ fn to_clean_opts(c: CleanCmd, dry_run: bool, log: bool, yes: bool) -> app.cleane
         no_color: c.no_color
         gpu_shaders: c.gpu_shaders
         system: c.system
+        docker: c.docker
         only: c.only.clone()
         skip: c.skip.clone()
         categories: c.categories.clone()

@@ -9,7 +9,7 @@ engine. Checkbox items are independent unless marked "depends on".
 
 ### User, desktop and app caches
 
-- [ ] **LX-01** WebKitGTK shared cache
+- [x] **LX-01** WebKitGTK shared cache
       (`~/.cache/webkitgtk/{WebKitCache,MediaCache}` with owner match
       `WebKitNetworkProcess,WebKitWebProcess`). (mole linux)
 - [x] **LX-02** Browser coverage: Chromium/Chrome/Brave/Edge/Vivaldi/Firefox/Zen
@@ -24,13 +24,13 @@ engine. Checkbox items are independent unless marked "depends on".
       gitlab-runner, github actions, circleci, sonarqube, opencode, android,
       mise, libdnf5. Remaining: Corepack, Expo, Turbo, Parcel, Oh My Zsh
       (keep `completions/`), Bazel repository cache, JetBrains IDE logs,
-      Homebrew downloads. (mole linux)
-- [ ] **LX-04** Version selectors: keep current symlink target + newest other
+      Homebrew downloads — all added in the follow-up coverage pass. (mole linux)
+- [x] **LX-04** Version selectors: keep current symlink target + newest other
       version for Claude Code and Cursor Agent. (mole linux)
 - [x] **LX-05** Editor caches: `CachedData`, `CachedExtensionVSIXs`, `logs` for
       VS Code / Cursor. Remaining: `.obsolete` extension selector, Code - OSS /
       Insiders / VSCodium editor data. (mole linux)
-- [ ] **LX-06** Telegram cache (`tdata/user_data*/{cache,media_cache}`). GNOME
+- [x] **LX-06** Telegram cache (`tdata/user_data*/{cache,media_cache}`). GNOME
       Software cache is done (`cache.desktop`). (mole linux)
 - [x] **LX-07** Electron app expansion: Signal, Typora, Heroic, VSCodium,
       Code - OSS, VS Code Insiders with process guards. Keep Spotify excluded
@@ -40,49 +40,60 @@ engine. Checkbox items are independent unless marked "depends on".
       (mole linux, BleachBit)
 - [x] **LX-09** yay and paru build caches as opt-in `cache.package`.
       (mole linux)
-- [ ] **LX-10** Game caches: Wine `.msi` files only; Steam/Lutris shaders are
+- [x] **LX-10** Game caches: Wine `.msi` files only; Steam/Lutris shaders are
       covered behind `--gpu-shaders`, Lutris installer cache is covered. (mole linux)
-- [ ] **LX-11** Report `~/.cache/systemd-coredump`, `/var/lib/systemd/coredump`,
+- [x] **LX-11** Report `~/.cache/systemd-coredump`, `/var/lib/systemd/coredump`,
       `/var/crash`, `/var/log` (report-only). (Stacer, mole linux)
 
 ### Linux system and package managers (opt-in, shell out)
 
-- [ ] **LX-12** Expand command-category runner beyond hard-coded `journalctl`
+- [x] **LX-12** Expand command-category runner beyond hard-coded `journalctl`
       and implement `system.apt` (`apt-get autoclean`), `system.dnf`
       (`dnf clean all`), `system.pacman` (`paccache -r`); exact-command preview;
       never `-y`/`--noconfirm`.
-- [ ] **LX-13** `system.flatpak` (`flatpak uninstall --unused`), `system.snap`
+- [x] **LX-13** `system.flatpak` (`flatpak uninstall --unused`), `system.snap`
       (report old revisions + opt-in `snap remove --revision`), `system.docker`
       (`docker system df` report; prune behind `--docker`), `system.nix`
       (`nix-collect-garbage --delete-older-than 30d`).
-- [ ] **LX-14** `logs.user`: allow-listed known app logs only; leave unknown
+- [x] **LX-14** `logs.user`: allow-listed known app logs only; leave unknown
       files alone. (BleachBit, mole linux)
-- [ ] **LX-15** BleachBit parity add-ons worth an explicit decision: locale
+- [x] **LX-15** BleachBit parity add-ons worth an explicit decision: locale
       archives, shell caches/history (privacy — report only), desktop
       environment caches (`gnome`, `kde`, `x11`, `nautilus`), Wine/winetricks
       caches, LibreOffice/VLC/Zoom/Slack app cleaners, `sqlite3` vacuum action.
-- [ ] **LX-16** Negative tests: assert `~/.ollama`, `~/.cache/huggingface`,
+      Decisions: implemented opt-in desktop caches (`cache.desktop_env`:
+      gnome/kde/x11/nautilus/zoom/libreoffice/vlc) and Wine/winetricks `.msi`
+      cache (`cache.wine`); shell history is report-only (`report.privacy`);
+      locale archives are excluded (package-manager/admin work); LibreOffice/VLC
+      recent-document data is excluded (privacy); `sqlite3` vacuum is excluded
+      (mutates live databases; belongs to a future optimize flow); Slack/Zoom
+      caches are covered by `cache.electron`/`cache.apps`.
+- [x] **LX-16** Negative tests: assert `~/.ollama`, `~/.cache/huggingface`,
       `~/.cache/lm-studio`, `~/.ssh`, `~/.gnupg`, keychains and browser
       credentials never become candidates. (mole linux, Dialysis safety model)
 
 ## P1 — Windows catalog (M3)
 
-- [ ] **WIN-01** cleanmgr/Storage Sense native set: `%TEMP%`,
+- [x] **WIN-01** cleanmgr/Storage Sense native set: `%TEMP%`,
       `%LOCALAPPDATA%\Temp`, `C:\Windows\Temp`, INetCache, thumbcache, Recycle
       Bin (size query first), Windows Update, Delivery Optimization, WER,
       Prefetch report-only, Windows.old report-only, DirectX shader cache,
       Downloads opt-in, upgrade logs / Feedback Hub / Security Intelligence
       report-only.
-- [ ] **WIN-02** Error reports, Squirrel staging, Electron updater caches,
+- [x] **WIN-02** Error reports, Squirrel staging, Electron updater caches,
       user logs. (mole Windows)
-- [ ] **WIN-03** Windows logs, installer cache, NVIDIA driver installers.
-      (mole Windows)
+- [x] **WIN-03** Windows logs, installer cache, NVIDIA driver installers —
+      exposed as report-only sizes under `report.windows`; deletion needs admin
+      and is intentionally not implemented. (mole Windows)
 - [ ] **WIN-04** App caches (Office, OneDrive, Google Drive, Adobe, Autodesk,
       Feishu), gaming platforms, game media behind `--game-media`.
-- [ ] **WIN-05** Browser and Electron caches mirroring Linux.
+      Progress: opt-in `cache.apps` and `cache.games` cover app/launcher caches;
+      game media behind `--game-media` remains. (mole Windows)
+- [x] **WIN-05** Browser and Electron caches mirroring Linux.
 - [ ] **WIN-06** Dev caches: npm, pnpm, yarn, bun, deno, pip, uv, dotnet,
-      Go, Rust, Gradle, mise.
-- [ ] **WIN-07** Scoop cache + `scoop cleanup *`; Winget `%TEMP%\WinGet`;
+      Go, Rust, Gradle, mise. Progress: pip, npm, Yarn, uv, Go, Cargo and
+      Gradle are in `cache.devtools`; pnpm/bun/deno/dotnet/mise remain.
+- [x] **WIN-07** Scoop cache + `scoop cleanup *`; Winget `%TEMP%\WinGet`;
       Chocolatey cache.
 - [ ] **WIN-08** Uninstall inventory (registry + Store + Steam), vendor
       uninstaller invocation. (BCUninstaller)
@@ -98,16 +109,18 @@ engine. Checkbox items are independent unless marked "depends on".
 ## P2 — macOS catalog (M4)
 
 - [ ] **MAC-01** Library caches/logs, Application Support caches, containers,
-      saved state, Trash, user temp.
-- [ ] **MAC-02** Browsers + Electron apps.
-- [ ] **MAC-03** Homebrew cache, npm/pnpm/yarn/pip/uv/Go/Rust, Xcode
+      saved state, Trash, user temp. Progress: Library Caches/Logs, browser and
+      Electron app-support caches, saved state, Trash and user temp are
+      covered; generic Application Support caches and containers remain.
+- [x] **MAC-02** Browsers + Electron apps.
+- [x] **MAC-03** Homebrew cache, npm/pnpm/yarn/pip/uv/Go/Rust, Xcode
       DerivedData/Archives/Simulator/DeviceSupport, AI CLI old versions.
 - [ ] **MAC-04** Installers + project `purge`.
-- [ ] **MAC-05** APFS/TM snapshot advisory.
+- [x] **MAC-05** APFS/TM snapshot advisory.
 - [ ] **MAC-06** Pearcleaner leftover map under `uninstall`.
 - [ ] **MAC-07** `optimize`: /Library/Caches opt-in, QuickLook, DNS, SQLite
       vacuum.
-- [ ] **MAC-08** `brew autoremove`; never `slim` without separate design.
+- [x] **MAC-08** `brew autoremove`; never `slim` without separate design.
 
 ## P3 — cross-platform analyze / find / uninstall (M5)
 

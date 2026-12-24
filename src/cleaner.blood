@@ -10,6 +10,7 @@ pub struct CleanOpts {
     pub no_color: bool,
     pub gpu_shaders: bool,
     pub system: bool,
+    pub docker: bool,
     pub only: Vec<str>,
     pub skip: Vec<str>,
     pub categories: Vec<str>,
@@ -80,14 +81,27 @@ pub fn select_categories(opts: CleanOpts, cats: Vec<app.catalog.Category>) -> Se
         let has = false
         for s in selected { if s.id == "gpu_shaders" { has = true } }
         if !has {
-            if app.catalog.find_category(cats, "gpu_shaders".clone()) is .Some(c) { selected.push(c) }
+            if app.catalog.find_category(cats.clone(), "gpu_shaders".clone()) is .Some(c) { selected.push(c) }
         }
     }
     if opts.system {
-        let has = false
-        for s in selected { if s.id == "system.journal" { has = true } }
-        if !has {
-            if app.catalog.find_category(cats, "system.journal".clone()) is .Some(c) { selected.push(c) }
+        for c in cats.clone() {
+            let eligible = !c.is_command || ((c.privilege == "system" || c.id.starts_with("report.")) && c.id != "system.docker" && c.id != "system.docker.prune")
+            let wanted = c.is_command || c.id.starts_with("report.")
+            if !wanted { continue }
+            if !eligible { continue }
+            let has = false
+            for s in selected { if s.id == c.id { has = true } }
+            if !has { selected.push(c.clone()) }
+        }
+    }
+    if opts.docker {
+        for id in ["system.docker".clone(), "system.docker.prune".clone()] {
+            let has = false
+            for s in selected { if s.id == id { has = true } }
+            if !has {
+                if app.catalog.find_category(cats.clone(), id.clone()) is .Some(c) { selected.push(c) }
+            }
         }
     }
     let final = Vec.new<app.catalog.Category>()
@@ -120,49 +134,152 @@ fn log_entry(enabled: bool, state_dir: str, run_id: str, ts: str, cat: str, path
     app.history.append_entry(state_dir, entry)
 }
 
+fn flatten_output(s: str) -> str {
+    let out = "".clone()
+    for line in s.lines() {
+        let l = line.trim()
+        if l.is_empty() { continue }
+        if !out.is_empty() { out.push(" | ") }
+        out.push(l.clone())
+    }
+    if out.len() > 240u64 { return out[0u64..240u64].clone() }
+    out
+}
+
+fn command_tokens(cmd: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for part in cmd.split(" ") {
+        if !part.is_empty() { out.push(part.clone()) }
+    }
+    out
+}
+
+fn run_exact_command(cmd_text: str) -> (bool, str, bool) needs { std.sys.Process } {
+    let toks = command_tokens(cmd_text)
+    if toks.len() == 0u64 { return (false, "".clone(), false) }
+    let cmd = std.sys.command(toks[0].clone())
+    let i: u64 = 1u64
+    while i < toks.len() {
+        std.sys.arg(mut cmd, toks[i].clone())
+        i += 1u64
+    }
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return (false, "".clone(), false) }
+    let ok = match out.status { .Code { code } => code == 0u8, _ => false }
+    (true, out.stdout.clone(), ok)
+}
+
+fn command_opt_in_flag(cat: app.catalog.Category) -> str {
+    if cat.id == "recycle_bin" || cat.id == "system.snap" || cat.id.starts_with("report.") { return "" }
+    if cat.id == "system.docker.prune" { return "--docker" }
+    "--system".clone()
+}
+
+fn command_opt_in_ok(cat: app.catalog.Category, opts: CleanOpts) -> bool {
+    if cat.id == "recycle_bin" || cat.id == "system.snap" || cat.id.starts_with("report.") { return true }
+    if cat.id == "system.docker.prune" { return opts.docker }
+    if cat.id == "system.docker" { return opts.docker || opts.system }
+    opts.system
+}
+
+fn record_command_item(mut report_items: Vec<app.catalog.ItemResult>, cat: app.catalog.Category, opts: CleanOpts, state_dir: str, run_id: str, ts: str, path: str, status: str, reason: str) needs { std.sys.Fs, std.sys.Env } {
+    report_items.push(app.catalog.ItemResult { category: cat.id.clone(), path: path.clone(), bytes: 0u64, status: status.clone(), reason: reason.clone() })
+    log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), path, 0u64, status, reason)
+}
+
+fn run_snap_category(cat: app.catalog.Category, opts: CleanOpts, state_dir: str, run_id: str, ts: str, mut report_items: Vec<app.catalog.ItemResult>) -> (CategoryResult, u8) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let (ran, stdout, ok) = run_exact_command(cat.command.clone())
+    if !ran || !ok {
+        let reason = "snap not available".clone()
+        record_command_item(mut report_items, cat.clone(), opts, state_dir, run_id, ts, "".clone(), "skipped".clone(), reason.clone())
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason }, 4u8)
+    }
+    let removes = Vec.new<str>()
+    for line in stdout.lines() {
+        let t = command_tokens(line.clone())
+        if t.len() >= 6u64 && t[5] == "disabled" {
+            let c = "sudo -n snap remove ".clone()
+            c.push(t[0].clone())
+            c.push(" --revision ")
+            c.push(t[2].clone())
+            removes.push(c)
+        }
+    }
+    if opts.dry_run {
+        for c in removes {
+            record_command_item(mut report_items, cat.clone(), opts, state_dir.clone(), run_id.clone(), ts.clone(), c, "dry-run".clone(), "snap old revision".clone())
+        }
+        let status = if removes.len() > 0u64 { "planned" } else { "empty" }
+        let reason = if removes.len() > 0u64 { "".clone() } else { "no old revisions".clone() }
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: removes.len(), status, reason }, 0u8)
+    }
+    if !opts.system {
+        for c in removes {
+            record_command_item(mut report_items, cat.clone(), opts.clone(), state_dir.clone(), run_id.clone(), ts.clone(), c, "report".clone(), "run with --system to remove".clone())
+        }
+        let status = if removes.len() > 0u64 { "reported" } else { "empty" }
+        let reason = if removes.len() > 0u64 { "old revisions reported".clone() } else { "no old revisions".clone() }
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: removes.len(), status, reason }, 0u8)
+    }
+    let removed: u64 = 0
+    let failed = false
+    for c in removes {
+        let (ran2, stdout2, ok2) = run_exact_command(c.clone())
+        if !ran2 || !ok2 {
+            failed = true
+            record_command_item(mut report_items, cat.clone(), opts, state_dir.clone(), run_id.clone(), ts.clone(), c, "skipped".clone(), "snap remove failed".clone())
+            continue
+        }
+        removed += 1u64
+        record_command_item(mut report_items, cat.clone(), opts, state_dir.clone(), run_id.clone(), ts.clone(), c, "removed".clone(), "".clone())
+    }
+    let status = if failed { "partial".clone() } else if removed > 0u64 { "removed".clone() } else { "empty".clone() }
+    let reason = if failed { "some revisions failed (needs elevation)".clone() } else if removed == 0u64 { "no old revisions".clone() } else { "".clone() }
+    let code = if failed { 4u8 } else { 0u8 }
+    (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: removed, status, reason }, code)
+}
+
 fn run_command_category(cat: app.catalog.Category, opts: CleanOpts, home: str, state_dir: str, run_id: str, ts: str, mut report_items: Vec<app.catalog.ItemResult>) -> (CategoryResult, u8) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    let needs_opt_in = cat.id != "recycle_bin"
-    if needs_opt_in && !opts.system {
-        let reason = "needs sudo (opt-in; run: ".clone()
+    if cat.id == "system.snap" {
+        return run_snap_category(cat, opts, state_dir, run_id, ts, mut report_items)
+    }
+    let flag = command_opt_in_flag(cat.clone())
+    if !flag.is_empty() && !command_opt_in_ok(cat.clone(), opts) {
+        let reason = "needs opt-in (".clone()
+        reason.push(flag.clone())
+        reason.push("): ")
         reason.push(cat.command.clone())
-        reason.push(")")
-        report_items.push(app.catalog.ItemResult { category: cat.id.clone(), path: "", bytes: 0u64, status: "skipped", reason: reason.clone() })
-        log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), "", 0u64, "skipped", reason.clone())
+        record_command_item(mut report_items, cat.clone(), opts, state_dir, run_id, ts, "".clone(), "skipped".clone(), reason.clone())
         return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason }, 4u8)
     }
     if opts.dry_run {
-        report_items.push(app.catalog.ItemResult { category: cat.id.clone(), path: cat.command.clone(), bytes: 0u64, status: "dry-run", reason: "command" })
-        log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), cat.command.clone(), 0u64, "dry-run", "command")
+        record_command_item(mut report_items, cat.clone(), opts, state_dir, run_id, ts, cat.command.clone(), "dry-run".clone(), "command".clone())
         return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 1u64, status: "planned", reason: cat.command.clone() }, 0u8)
     }
-    let tool_name = if cat.id == "recycle_bin" { "powershell" } else { "journalctl" }
-    let cmd = std.sys.command(tool_name.clone())
-    if cat.id == "recycle_bin" {
-        std.sys.arg(mut cmd, "-NoProfile")
-        std.sys.arg(mut cmd, "-Command")
-        std.sys.arg(mut cmd, "Clear-RecycleBin -Force -ErrorAction SilentlyContinue")
-    } else {
-        std.sys.arg(mut cmd, "--vacuum-size=100M")
-    }
-    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => {
-        let reason = tool_name.clone()
+    let report_only_cmd = cat.privilege == "report"
+    let (ran, stdout, ok) = run_exact_command(cat.command.clone())
+    let tool_name = command_tokens(cat.command.clone())
+    let tool_label = if tool_name.len() > 0u64 { tool_name[0].clone() } else { cat.command.clone() }
+    if !ran {
+        let reason = tool_label.clone()
         reason.push(" not available")
-        report_items.push(app.catalog.ItemResult { category: cat.id.clone(), path: "", bytes: 0u64, status: "skipped", reason: reason.clone() })
-        log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), "", 0u64, "skipped", reason.clone())
+        record_command_item(mut report_items, cat.clone(), opts, state_dir, run_id, ts, "".clone(), "skipped".clone(), reason.clone())
         return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason }, 4u8)
-    } }
-    let ok = match out.status { .Code { code } => code == 0u8, _ => false }
-    if ok {
-        report_items.push(app.catalog.ItemResult { category: cat.id.clone(), path: cat.command.clone(), bytes: 0u64, status: "removed", reason: "" })
-        log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), cat.command.clone(), 0u64, "removed", "command")
-        (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 1u64, status: "removed", reason: cat.command.clone() }, 0u8)
-    } else {
-        let reason = tool_name.clone()
-        reason.push(" failed (needs elevation)")
-        report_items.push(app.catalog.ItemResult { category: cat.id.clone(), path: cat.command.clone(), bytes: 0u64, status: "skipped", reason: reason.clone() })
-        log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), cat.command.clone(), 0u64, "skipped", reason.clone())
-        (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason }, 4u8)
     }
+    if ok {
+        let status = if report_only_cmd { "reported".clone() } else { "removed".clone() }
+        let reason = if report_only_cmd { flatten_output(stdout) } else { cat.command.clone() }
+        record_command_item(mut report_items, cat.clone(), opts, state_dir, run_id, ts, cat.command.clone(), status.clone(), reason.clone())
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 1u64, status, reason }, 0u8)
+    }
+    let reason = if report_only_cmd { flatten_output(stdout) } else { tool_label.clone() }
+    if !report_only_cmd {
+        let failed = tool_label.clone()
+        failed.push(" failed (needs elevation)")
+        record_command_item(mut report_items, cat.clone(), opts, state_dir, run_id, ts, cat.command.clone(), "skipped".clone(), failed.clone())
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason: failed }, 4u8)
+    }
+    record_command_item(mut report_items, cat.clone(), opts, state_dir, run_id, ts, cat.command.clone(), "report".clone(), reason.clone())
+    (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "reported", reason }, 0u8)
 }
 
 /// Builds the plan and (unless dry_run) deletes candidates through the
@@ -197,8 +314,21 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
     let partial = false
 
     for cat in sel.cats {
+        if app.catalog.is_report_only(cat.clone()) {
+            let reps = app.catalog.report_scan(cat.clone(), home.clone())
+            let rbytes: u64 = 0
+            for r in reps {
+                rbytes += r.bytes
+                items.push(r.clone())
+                log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), r.path.clone(), r.bytes, "report", r.reason.clone())
+            }
+            let status = if reps.len() > 0u64 { "reported".clone() } else { "empty".clone() }
+            let reason = "report only".clone()
+            results.push(CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: rbytes, items: reps.len(), status, reason })
+            continue
+        }
         if cat.is_command {
-            let (cr, code) = run_command_category(cat.clone(), CleanOpts { dry_run: opts.dry_run, log: opts.log, yes: opts.yes, json: opts.json, verbose: opts.verbose, debug: opts.debug, no_color: opts.no_color, gpu_shaders: opts.gpu_shaders, system: opts.system, only: [], skip: [], categories: [] }, home, state_dir, run_id.clone(), ts.clone(), mut items)
+            let (cr, code) = run_command_category(cat.clone(), CleanOpts { dry_run: opts.dry_run, log: opts.log, yes: opts.yes, json: opts.json, verbose: opts.verbose, debug: opts.debug, no_color: opts.no_color, gpu_shaders: opts.gpu_shaders, system: opts.system, docker: opts.docker, only: [], skip: [], categories: [] }, home, state_dir, run_id.clone(), ts.clone(), mut items)
             if code == 4u8 { partial = true }
             results.push(cr)
             continue

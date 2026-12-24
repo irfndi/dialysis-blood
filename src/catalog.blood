@@ -32,6 +32,8 @@ fn env_root(env: str, rel: str) -> RootSpec { spec(10u8, env, rel) }
 fn env_dir_cache_root(env: str, rel: str) -> RootSpec { spec(11u8, env, rel) }
 fn env_firefox_cache2_root(env: str, rel: str) -> RootSpec { spec(12u8, env, rel) }
 fn darwin_cache_root() -> RootSpec { spec(13u8, "".clone(), "".clone()) }
+fn prefix_cache_root(prefix: str, rel: str) -> RootSpec { spec(6u8, prefix, rel) }
+fn deep_cache_root(rel: str) -> RootSpec { spec(8u8, "".clone(), rel) }
 
 /// Selects the OS catalog using Blood's compile-time target detection.
 pub fn categories() -> Vec<Category> {
@@ -134,6 +136,13 @@ fn linux_categories() -> Vec<Category> {
             home_root(".cache/mise"),
             home_root(".cache/libdnf5"),
             home_root(".cache/lutris/installer"),
+            home_root(".cache/node/corepack"),
+            home_root(".cache/expo"),
+            home_root(".cache/turbo"),
+            home_root(".cache/parcel"),
+            home_root(".oh-my-zsh/cache"),
+            home_root(".cache/bazel"),
+            home_root(".cache/Homebrew/downloads"),
         ]
         procs: []
         is_command: false
@@ -327,6 +336,284 @@ fn linux_categories() -> Vec<Category> {
         command: "journalctl --vacuum-size=100M"
     })
 
+    cats.push(Category {
+        id: "cache.webkitgtk"
+        title: "Cache · WebKitGTK"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "WebKitGTK shared WebKitCache and MediaCache (skipped while a WebKit app runs)"
+        roots: [home_root(".cache/webkitgtk/WebKitCache"), home_root(".cache/webkitgtk/MediaCache")]
+        procs: ["WebKitNetworkProcess", "WebKitWebProcess"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.telegram"
+        title: "Cache · Telegram"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Telegram Desktop user_data caches (cache and media_cache; skipped while Telegram runs)"
+        roots: [prefix_cache_root("user_data", ".local/share/TelegramDesktop/tdata")]
+        procs: ["telegram-desktop", "Telegram"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.editor_obsolete"
+        title: "Cache · editor extension markers"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "VS Code and Cursor extension .obsolete markers only (installed extensions are untouched)"
+        roots: [home_root(".vscode/extensions"), home_root(".cursor/extensions"), home_root(".vscode-oss/extensions")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.wine"
+        title: "Cache · Wine installers"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Wine installer .msi files only under the default prefix and download cache (opt-in)"
+        roots: [home_root(".wine/drive_c/windows/installer"), home_root(".cache/wine"), home_root(".cache/winetricks")]
+        procs: ["wine", "wineserver"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.snap"
+        title: "Cache · Snap apps"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Per-app per-revision Snap caches under ~/snap/*/*/.cache (opt-in)"
+        roots: [deep_cache_root("snap")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.ai_versions"
+        title: "Cache · AI CLI old versions"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Claude Code and Cursor Agent old version dirs, keeping the active symlink target and newest version (opt-in; skipped while running)"
+        roots: [home_root(".local/share/claude/versions"), home_root(".local/share/cursor-agent/versions")]
+        procs: ["claude", "cursor-agent"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "logs.user"
+        title: "Logs · known apps"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Allow-listed app log directories only (opt-in; unknown logs are left alone)"
+        roots: [
+            home_root(".config/Code/logs"),
+            home_root(".config/Code - OSS/logs"),
+            home_root(".config/Code - Insiders/logs"),
+            home_root(".config/Cursor/logs"),
+            home_root(".config/VSCodium/logs"),
+            home_root(".config/discord/logs"),
+            home_root(".config/Slack/logs"),
+            home_root(".config/heroic/logs"),
+            home_root(".local/share/Steam/logs"),
+        ]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.desktop_env"
+        title: "Cache · desktop environments"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "GNOME, KDE, X11 and Nautilus caches plus opt-in Zoom/VLC caches (opt-in)"
+        roots: [
+            home_root(".cache/gnome-shell"),
+            home_root(".cache/kde"),
+            home_root(".cache/x11"),
+            home_root(".cache/nautilus"),
+            home_root(".cache/zoom"),
+            home_root(".cache/libreoffice"),
+            home_root(".cache/vlc"),
+        ]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "report.coredumps"
+        title: "Report · coredumps and crash reports"
+        tier: 2u8
+        default_on: false
+        privilege: "report"
+        description: "Report-only sizes for systemd-coredump, /var/crash and user crash reports (never deleted)"
+        roots: [home_root(".cache/systemd-coredump"), abs_root("/var/lib/systemd/coredump"), abs_root("/var/crash")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "report.logs"
+        title: "Report · system logs"
+        tier: 2u8
+        default_on: false
+        privilege: "report"
+        description: "Report-only size of /var/log (never deleted; rotate or vacuum with the owner command)"
+        roots: [abs_root("/var/log")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "report.privacy"
+        title: "Report · shell history"
+        tier: 2u8
+        default_on: false
+        privilege: "report"
+        description: "Report-only shell history files; privacy data is never deleted automatically"
+        roots: [home_root(".bash_history"), home_root(".zsh_history"), home_root(".local/share/fish/fish_history")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "system.apt"
+        title: "System · APT cache"
+        tier: 2u8
+        default_on: false
+        privilege: "system"
+        description: "apt-get autoclean (opt-in with --system; exact command shown; never passes -y)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "sudo -n apt-get autoclean"
+    })
+
+    cats.push(Category {
+        id: "system.dnf"
+        title: "System · DNF cache"
+        tier: 2u8
+        default_on: false
+        privilege: "system"
+        description: "dnf clean all (opt-in with --system; exact command shown; never passes -y)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "sudo -n dnf clean all"
+    })
+
+    cats.push(Category {
+        id: "system.pacman"
+        title: "System · pacman cache"
+        tier: 2u8
+        default_on: false
+        privilege: "system"
+        description: "paccache -r (opt-in with --system; exact command shown; never passes --noconfirm)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "sudo -n paccache -r"
+    })
+
+    cats.push(Category {
+        id: "system.yum"
+        title: "System · YUM cache"
+        tier: 2u8
+        default_on: false
+        privilege: "system"
+        description: "yum clean all (opt-in with --system; exact command shown; never passes -y)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "sudo -n yum clean all"
+    })
+
+    cats.push(Category {
+        id: "system.flatpak"
+        title: "System · Flatpak unused runtimes"
+        tier: 2u8
+        default_on: false
+        privilege: "system"
+        description: "flatpak uninstall --unused (opt-in with --system; exact command shown; never passes -y)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "flatpak uninstall --unused"
+    })
+
+    cats.push(Category {
+        id: "system.snap"
+        title: "System · Snap old revisions"
+        tier: 2u8
+        default_on: false
+        privilege: "system"
+        description: "Reports disabled Snap revisions; with --system removes each with snap remove --revision (never passes --noconfirm)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "snap list --all"
+    })
+
+    cats.push(Category {
+        id: "system.docker"
+        title: "System · Docker disk usage"
+        tier: 2u8
+        default_on: false
+        privilege: "report"
+        description: "Report-only docker system df (opt-in with --docker)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "docker system df"
+    })
+
+    cats.push(Category {
+        id: "system.docker.prune"
+        title: "System · Docker prune"
+        tier: 2u8
+        default_on: false
+        privilege: "system"
+        description: "docker system prune (opt-in with --docker; exact command shown; never passes -y or -f)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "docker system prune"
+    })
+
+    cats.push(Category {
+        id: "system.nix"
+        title: "System · Nix garbage collection"
+        tier: 2u8
+        default_on: false
+        privilege: "system"
+        description: "nix-collect-garbage --delete-older-than 30d (opt-in with --system; exact command shown)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "sudo -n nix-collect-garbage --delete-older-than 30d"
+    })
+
     cats
 }
 
@@ -420,6 +707,10 @@ fn windows_categories() -> Vec<Category> {
             env_root("APPDATA", "Microsoft/Teams/Cache"),
             env_root("APPDATA", "Microsoft/Teams/Code Cache"),
             env_root("APPDATA", "Microsoft/Teams/GPUCache"),
+            env_root("LOCALAPPDATA", "discord-updater"),
+            env_root("LOCALAPPDATA", "slack-updater"),
+            env_root("LOCALAPPDATA", "ms-teams-updater"),
+            env_root("LOCALAPPDATA", "Code/updater"),
         ]
         procs: ["slack", "code", "cursor", "discord", "teams", "ms-teams"]
         is_command: false
@@ -487,6 +778,132 @@ fn windows_categories() -> Vec<Category> {
     })
 
     cats.push(Category {
+        id: "cache.windows"
+        title: "Cache · Windows user caches"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "WER reports, Squirrel staging, DirectX shader caches and Windows user temp caches"
+        roots: [
+            env_root("LOCALAPPDATA", "Microsoft/Windows/WER/ReportArchive"),
+            env_root("LOCALAPPDATA", "Microsoft/Windows/WER/ReportQueue"),
+            env_root("LOCALAPPDATA", "SquirrelTemp"),
+            env_root("LOCALAPPDATA", "D3DSCache"),
+            env_root("LOCALAPPDATA", "NVIDIA/DXCache"),
+            env_root("LOCALAPPDATA", "AMD/DxCache"),
+            env_root("LOCALAPPDATA", "Intel/ShaderCache"),
+        ]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.apps"
+        title: "Cache · desktop apps"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Office, OneDrive, Google Drive, Adobe, Autodesk, Feishu and VoIP app caches (opt-in)"
+        roots: [
+            env_root("LOCALAPPDATA", "Microsoft/Office/16.0/OfficeFileCache"),
+            env_root("LOCALAPPDATA", "Microsoft/Office/16.0/Wef"),
+            env_root("LOCALAPPDATA", "Microsoft/OneDrive/StandaloneUpdate"),
+            env_root("LOCALAPPDATA", "Google/DriveFS/Logs"),
+            env_root("LOCALAPPDATA", "Adobe/Common/Media Cache Files"),
+            env_root("LOCALAPPDATA", "Adobe/Common/Media Cache"),
+            env_root("LOCALAPPDATA", "Autodesk/Web Services/Log"),
+            env_root("APPDATA", "Feishu/Cache"),
+            env_root("APPDATA", "Feishu/Code Cache"),
+            env_root("APPDATA", "Feishu/GPUCache"),
+            env_root("APPDATA", "Zoom/data/Cache"),
+            env_root("APPDATA", "Zoom/bin/Cache"),
+        ]
+        procs: ["Feishu", "feishu", "Zoom", "zoom", "OneDrive", "Creative Cloud"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.games"
+        title: "Cache · game platforms"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Steam, Epic and Lutris launcher caches, shader caches and logs (opt-in)"
+        roots: [
+            env_root("LOCALAPPDATA", "Steam/htmlcache"),
+            env_root("LOCALAPPDATA", "Steam/appcache"),
+            env_root("LOCALAPPDATA", "Steam/logs"),
+            env_root("LOCALAPPDATA", "EpicGamesLauncher/Saved/webcache"),
+            env_root("LOCALAPPDATA", "EpicGamesLauncher/Saved/Logs"),
+            home_root(".cache/lutris/shaders"),
+        ]
+        procs: ["steam", "steamwebhelper", "EpicGamesLauncher", "lutris"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "logs.user"
+        title: "Logs · known apps"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Allow-listed app log directories only (opt-in; unknown logs are left alone)"
+        roots: [
+            env_root("LOCALAPPDATA", "Microsoft/OneDrive/logs"),
+            env_root("LOCALAPPDATA", "Steam/logs"),
+            env_root("LOCALAPPDATA", "discord/logs"),
+            env_root("APPDATA", "Slack/logs"),
+            env_root("APPDATA", "Code/logs"),
+            env_root("APPDATA", "Cursor/logs"),
+        ]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "downloads"
+        title: "Downloads"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Everything under the user's Downloads folder (opt-in; review the dry-run first)"
+        roots: [home_root("Downloads")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "report.windows"
+        title: "Report · Windows system caches"
+        tier: 2u8
+        default_on: false
+        privilege: "report"
+        description: "Report-only Windows Update, Delivery Optimization, WER, Prefetch and Windows.old sizes (never deleted)"
+        roots: [
+            env_root("SystemRoot", "SoftwareDistribution/Download"),
+            env_root("SystemRoot", "Logs/CBS"),
+            env_root("SystemRoot", "Prefetch"),
+            env_root("ProgramData", "Microsoft/Windows/WER/ReportArchive"),
+            env_root("SystemRoot", "ServiceProfiles/NetworkService/AppData/Local/Microsoft/Windows/DeliveryOptimization/Cache"),
+            env_root("SystemDrive", "Windows.old"),
+            env_root("LOCALAPPDATA", "Microsoft/Windows/FeedbackHub"),
+            env_root("ProgramData", "Microsoft/Windows Defender/Scans"),
+            env_root("SystemRoot", "Installer"),
+            env_root("ProgramData", "NVIDIA Corporation/Downloader"),
+            env_root("LOCALAPPDATA", "NVIDIA Corporation/Installer2"),
+            env_root("LOCALAPPDATA", "Package Cache"),
+        ]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
         id: "recycle_bin"
         title: "Recycle Bin"
         tier: 1u8
@@ -496,7 +913,7 @@ fn windows_categories() -> Vec<Category> {
         roots: []
         procs: []
         is_command: true
-        command: "powershell -NoProfile -Command Clear-RecycleBin -Force"
+        command: "powershell -NoProfile -Command Clear-RecycleBin -Force -ErrorAction SilentlyContinue"
     })
 
     cats
@@ -594,6 +1011,10 @@ fn macos_categories() -> Vec<Category> {
             home_root(".gradle/caches"),
             home_root("Library/Developer/Xcode/DerivedData"),
             home_root("Library/Developer/CoreSimulator/Caches"),
+            home_root("Library/pnpm/store"),
+            home_root("Library/Caches/Yarn"),
+            home_root("Library/Caches/uv"),
+            home_root("Library/Caches/bun"),
         ]
         procs: []
         is_command: false
@@ -645,11 +1066,81 @@ fn macos_categories() -> Vec<Category> {
         tier: 2u8
         default_on: false
         privilege: "user"
-        description: "~/Library/Developer/Xcode/iOS DeviceSupport (redownloadable but slow; opt-in)"
-        roots: [home_root("Library/Developer/Xcode/iOS DeviceSupport")]
+        description: "~/Library/Developer/Xcode/iOS DeviceSupport and CoreSimulator device images (redownloadable but slow; opt-in)"
+        roots: [home_root("Library/Developer/Xcode/iOS DeviceSupport"), home_root("Library/Developer/CoreSimulator/Devices")]
         procs: []
         is_command: false
         command: ""
+    })
+
+    cats.push(Category {
+        id: "xcode_archives"
+        title: "Xcode Archives"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "~/Library/Developer/Xcode/Archives (opt-in; may contain release builds you want to keep)"
+        roots: [home_root("Library/Developer/Xcode/Archives")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "logs.user"
+        title: "Logs · known apps"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Allow-listed app log directories only (opt-in; unknown logs are left alone)"
+        roots: [
+            home_root("Library/Application Support/Code/logs"),
+            home_root("Library/Application Support/Cursor/logs"),
+            home_root("Library/Application Support/Slack/logs"),
+            home_root("Library/Application Support/discord/logs"),
+        ]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.ai_versions"
+        title: "Cache · AI CLI old versions"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Claude Code and Cursor Agent old version dirs, keeping the active symlink target and newest version (opt-in)"
+        roots: [home_root(".local/share/claude/versions"), home_root(".local/share/cursor-agent/versions")]
+        procs: ["claude", "cursor-agent"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "system.brew"
+        title: "System · Homebrew autoremove"
+        tier: 2u8
+        default_on: false
+        privilege: "system"
+        description: "brew autoremove (opt-in with --system; exact command shown)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "brew autoremove"
+    })
+
+    cats.push(Category {
+        id: "report.snapshots"
+        title: "Report · APFS local snapshots"
+        tier: 2u8
+        default_on: false
+        privilege: "report"
+        description: "Report-only APFS/Time Machine local snapshot list (never deleted)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "tmutil listlocalsnapshots /"
     })
 
     cats
@@ -734,6 +1225,31 @@ fn expand_browser_leaves(mut out: Vec<str>, base: str) {
     }
 }
 
+fn expand_prefix_cache(mut out: Vec<str>, base: str, prefix: str) needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(base.clone())? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.kind != .Dir { continue }
+        if !e.name.starts_with(prefix.clone()) { continue }
+        let child = app.platform.join(app.platform.host(), base.clone(), e.name.clone())
+        push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), "cache"))
+        push_unique(mut out, app.platform.join(app.platform.host(), child, "media_cache"))
+    }
+}
+
+fn expand_deep_cache(mut out: Vec<str>, base: str) needs { std.sys.Fs } {
+    let outer = try { std.sys.Fs.list(base.clone())? } catch { std.sys.IoError { .. } => return }
+    for a in outer {
+        if a.kind != .Dir { continue }
+        let mid = app.platform.join(app.platform.host(), base.clone(), a.name.clone())
+        let inner = try { std.sys.Fs.list(mid.clone())? } catch { std.sys.IoError { .. } => return }
+        for b in inner {
+            if b.kind != .Dir { continue }
+            let leaf = app.platform.join(app.platform.host(), mid.clone(), b.name.clone())
+            push_unique(mut out, app.platform.join(app.platform.host(), leaf, ".cache"))
+        }
+    }
+}
+
 pub fn expand_roots_in(cat: Category, home: str, p: app.platform.Platform) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let out = Vec.new<str>()
     for s in cat.roots {
@@ -785,6 +1301,14 @@ pub fn expand_roots_in(cat: Category, home: str, p: app.platform.Platform) -> Ve
                 let d = darwin_cache_dir()
                 if !d.is_empty() { push_unique(mut out, d) }
             },
+            6u8 => {
+                let base = app.platform.join(p, home.clone(), s.rel.clone())
+                expand_prefix_cache(mut out, base, s.env.clone())
+            },
+            8u8 => {
+                let base = app.platform.join(p, home.clone(), s.rel.clone())
+                expand_deep_cache(mut out, base)
+            },
             _ => {}
         }
     }
@@ -813,7 +1337,9 @@ fn proc_scan_linux(name: str) -> bool needs { std.sys.Fs } {
         comm.push(n)
         comm.push("/comm")
         let text = try { std.sys.Fs.read_text(comm)? } catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
-        if text.trim() == name { return true }
+        let comm_name = text.trim()
+        if comm_name == name { return true }
+        if comm_name.len() == 15u64 && name.starts_with(comm_name.clone()) { return true }
     }
     false
 }
@@ -1038,6 +1564,64 @@ fn stat_kind_name(kind: std.sys.FileKind) -> str {
     }
 }
 
+pub fn is_report_only(cat: Category) -> bool {
+    cat.id.starts_with("report.")
+}
+
+/// Read-only measurement for report-only categories: sizes are shown but
+/// nothing is ever enumerated for deletion.
+pub fn report_scan(cat: Category, home: str) -> Vec<ItemResult> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let out = Vec.new<ItemResult>()
+    for root in expand_roots(cat.clone(), home) {
+        if !path_exists(root.clone()) { continue }
+        let bytes = measure_path(root.clone())
+        out.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes, status: "report".clone(), reason: "report only".clone() })
+    }
+    out
+}
+
+fn ai_version_candidate_ok(root: str, home: str, name: str) -> bool needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => return false }
+    let newest = "".clone()
+    let newest_ns: i64 = -9223372036854775807i64
+    for e in entries {
+        if e.kind != .Dir { continue }
+        let p = app.platform.join(app.platform.host(), root.clone(), e.name.clone())
+        let st = try { std.sys.Fs.lstat(p)? } catch { std.sys.IoError { .. } => continue }
+        if st.modified.ns > newest_ns {
+            newest_ns = st.modified.ns
+            newest = e.name.clone()
+        }
+    }
+    if name == newest { return false }
+    let bin_name = if root.contains("cursor-agent") { "cursor-agent" } else { "claude" }
+    let link = app.platform.join(app.platform.host(), home, ".local/bin/".clone())
+    let link = app.platform.join(app.platform.host(), link, bin_name)
+    let link_exists = try { std.sys.Fs.exists(link.clone())? } catch { std.sys.IoError { .. } => return false }
+    if !link_exists { return true }
+    let lst = try { std.sys.Fs.lstat(link.clone())? } catch { std.sys.IoError { .. } => return false }
+    if lst.kind != .Symlink { return false }
+    let target = try { std.sys.Fs.resolve(link)? } catch { std.sys.IoError { .. } => return false }
+    let rroot = try { std.sys.Fs.resolve(root.clone())? } catch { std.sys.IoError { .. } => return false }
+    if !target.starts_with(rroot.clone()) { return false }
+    if target.len() <= rroot.len() + 1u64 { return false }
+    let rest = target[rroot.len()..target.len()].clone()
+    let start: u64 = 0
+    while start < rest.len() && rest.byte(start) == 47u8 { start += 1u64 }
+    let end: u64 = rest.len()
+    let i = start
+    let saved = false
+    while i < rest.len() && !saved {
+        if rest.byte(i) == 47u8 {
+            end = i
+            saved = true
+        }
+        i += 1u64
+    }
+    let active = rest[start..end].clone()
+    active != name
+}
+
 /// Enumerates and validates deletion candidates for one category.
 /// No filesystem mutation happens here: the same scan feeds both the
 /// dry-run preview and the real deletion pass.
@@ -1074,6 +1658,15 @@ pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -
                 }
             }
             let path = app.platform.join(p, root.clone(), e.name.clone())
+            if cat.id == "cache.wine" {
+                if !e.name.ends_with(".msi") { continue }
+            }
+            if cat.id == "cache.editor_obsolete" {
+                if !e.name.ends_with(".obsolete") { continue }
+            }
+            if cat.id == "cache.ai_versions" {
+                if !ai_version_candidate_ok(root.clone(), home.clone(), e.name.clone()) { continue }
+            }
             if cat.id == "tmp.user" {
                 if !tmp_candidate_ok(path.clone(), now_ns) { continue }
             }

@@ -274,6 +274,7 @@ pub fn run_tui() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, te
             no_color: true,
             gpu_shaders: false,
             system: false,
+            docker: false,
             only: [],
             skip: [],
             categories: ids,

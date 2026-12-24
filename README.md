@@ -158,7 +158,7 @@ dialysis config                # show roots, allow-list and whitelist
 
 | Command | Purpose | Key flags | Deletes? |
 |---|---|---|---|
-| `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--system`, `--json`, `--verbose/-v`, `--debug`, `--no-color` | Yes, permanently, after confirmation |
+| `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--system`, `--docker`, `--json`, `--verbose/-v`, `--debug`, `--no-color` | Yes, permanently, after confirmation |
 | `analyze [path]` | Directory tree sizes and largest files | `--depth N`, `--top N`, `--largest N`, `--json` | No |
 | `status` | Disk free/total, top cache consumers, last cleanup | `--json`, `--watch`, `--interval 2s` | No |
 | `history` | Operations log from `history.jsonl` | `--json` | No |
@@ -190,8 +190,11 @@ respected.
 ### Linux categories (milestone 1)
 
 Tiering: **tier A** (`tier 1`, `default_on`) runs with plain `clean`; **tier B**
-(`tier 2`) is opt-in via `--only <category>` or by naming the category. No
-category requires root; the only command category is opt-in `journalctl`.
+(`tier 2`) is opt-in via `--only <category>` or by naming the category. System
+command categories are opt-in behind `--system` (or `--docker` for Docker),
+show the exact command in the preview, and never pass `-y`, `--yes`,
+`--noconfirm` or `--assume-yes`. Report-only categories (`report.*`) show sizes
+and never delete.
 
 | Category | Default | Roots / behavior | Priv |
 |---|---|---|---|
@@ -199,13 +202,33 @@ category requires root; the only command category is opt-in `journalctl`.
 | `cache.devtools` | on | ~60 allow-listed dev caches: npm/yarn/pnpm/bun/deno/node-gyp/electron, pip/uv/poetry/pyenv/rbenv, Go/Cargo/rustup/zig, composer/bundler/rubygems/cpan/hex/opam, Gradle, Terraform, kubectl, Docker Buildx, cloud CLI logs, CI caches, Android, mise, Playwright, puppeteer, JetBrains, plus more | U |
 | `cache.browsers` | on | Firefox/Chrome/Chromium/Brave/Edge/Vivaldi/Zen caches, profile `Cache`/`Code Cache`/`GPUCache`/`Dawn*`/`GrShaderCache`/`GraphiteDawnCache` leaves, and root shader/component/crash caches; skipped while the browser is running | U |
 | `cache.electron` | on | Slack, VS Code (+Insiders/Code-OSS/VSCodium), Cursor, Discord, Obsidian, Signal, Typora, Heroic caches and editor `CachedData`/`CachedExtensionVSIXs`/`logs`; skipped while running | U |
+| `cache.webkitgtk` | on | `~/.cache/webkitgtk/{WebKitCache,MediaCache}`; skipped while a WebKit app runs | U |
+| `cache.telegram` | on | Telegram Desktop `tdata/user_data*/{cache,media_cache}`; skipped while Telegram runs | U |
+| `cache.editor_obsolete` | on | VS Code/Cursor extension `.obsolete` markers only | U |
+| `cache.snap` | off (B) | Per-app Snap caches `~/snap/*/*/.cache` | U |
+| `cache.wine` | off (B) | Wine/winetricks installer `.msi` files only | U |
+| `cache.ai_versions` | off (B) | Claude Code / Cursor Agent old version dirs, keeping the active symlink target and newest version; skipped while running | U |
 | `cache.desktop` | off (B) | Thunderbird profile `cache2` and GNOME Software cache; skipped while running | U |
+| `cache.desktop_env` | off (B) | Opt-in GNOME/KDE/X11/Nautilus/Zoom/LibreOffice/VLC caches | U |
+| `logs.user` | off (B) | Allow-listed app log directories only; unknown logs are left alone | U |
 | `cache.flatpak` | off (B) | Per-app `~/.var/app/*/cache`; app data is never touched | U |
 | `cache.package` | off (B) | yay/paru build caches; skipped while a package manager runs | U |
 | `tmp.user` | on | Own files in `/tmp` and `/var/tmp` older than 7 days | U |
 | `trash` | on | `~/.local/share/Trash/{files,info}` entries matched by `.trashinfo` | U |
 | `gpu_shaders` | off (B) | Mesa/NVIDIA/Steam/Lutris shader caches behind `--gpu-shaders` | U |
-| `system.journal` | off (B) | `journalctl --vacuum-size=100M` behind `--system`; no `sudo` is invoked by Dialysis | S |
+| `report.coredumps` | off (B) | Report-only sizes of `~/.cache/systemd-coredump`, `/var/lib/systemd/coredump`, `/var/crash` | R |
+| `report.logs` | off (B) | Report-only size of `/var/log` | R |
+| `report.privacy` | off (B) | Report-only shell history files (never deleted) | R |
+| `system.journal` | off (B) | `journalctl --vacuum-size=100M` behind `--system` | S |
+| `system.apt` | off (B) | `sudo -n apt-get autoclean` behind `--system` | S |
+| `system.dnf` | off (B) | `sudo -n dnf clean all` behind `--system` | S |
+| `system.pacman` | off (B) | `sudo -n paccache -r` behind `--system` | S |
+| `system.yum` | off (B) | `sudo -n yum clean all` behind `--system` | S |
+| `system.flatpak` | off (B) | `flatpak uninstall --unused` behind `--system` | S |
+| `system.snap` | off (B) | Reports disabled revisions; `--system` removes each with `sudo -n snap remove <name> --revision <rev>` | S |
+| `system.nix` | off (B) | `sudo -n nix-collect-garbage --delete-older-than 30d` behind `--system` | S |
+| `system.docker` | off (B) | Report-only `docker system df` behind `--docker` | R |
+| `system.docker.prune` | off (B) | `docker system prune` behind `--docker` (no `-y`/`-f`) | S |
 
 Unknown `~/.cache` directories and everything outside the declared roots are
 reported under "not cleaned" and left untouched.
@@ -218,7 +241,13 @@ reported under "not cleaned" and left untouched.
 | `cache.inet` | on | `%LOCALAPPDATA%\Microsoft\Windows\INetCache` | U |
 | `cache.explorer` | on | `%LOCALAPPDATA%\Microsoft\Windows\Explorer` (thumbcache/icon cache) | U |
 | `cache.browsers` | on | Chrome, Edge, Brave, Opera and Firefox profile `Cache`/`Code Cache`/`GPUCache` dirs; skipped while running | U |
-| `cache.electron` | on | VS Code, Cursor, Slack, Discord, Teams caches under `%APPDATA%` | U |
+| `cache.electron` | on | VS Code, Cursor, Slack, Discord, Teams caches/updaters under `%APPDATA%` and `%LOCALAPPDATA%` | U |
+| `cache.windows` | on | User WER reports, Squirrel staging, DirectX/NVIDIA/AMD/Intel shader caches | U |
+| `cache.apps` | off (B) | Office, OneDrive, Google Drive, Adobe, Autodesk, Feishu and Zoom caches | U |
+| `cache.games` | off (B) | Steam/Epic/Lutris launcher caches and logs | U |
+| `logs.user` | off (B) | Allow-listed app log directories only | U |
+| `downloads` | off (B) | User Downloads folder (opt-in; review the dry-run first) | U |
+| `report.windows` | off (B) | Report-only Windows Update, Delivery Optimization, WER, Prefetch, Windows.old, installer/NVIDIA cache and Defender scan sizes | R |
 | `cache.devtools` | on | `%LOCALAPPDATA%\{pip\cache,npm-cache,Yarn\Cache,uv\cache,go-build}`, `~\.cargo\registry\cache`, `~\.gradle\caches` | U |
 | `cache.scoop` | on | `%USERPROFILE%\scoop\cache` (user-level Scoop download cache) | U |
 | `cache.winget` | on | `%TEMP%\WinGet` downloads (Store package cache is report-only) | U |
@@ -226,10 +255,10 @@ reported under "not cleaned" and left untouched.
 | `recycle_bin` | on | Empties the Recycle Bin after confirmation via PowerShell `Clear-RecycleBin` fallback | U |
 
 Admin-required categories from the spec (Windows Update cache, Delivery
-Optimization, Error Reporting archives, `C:\Windows\Temp`, Prefetch,
-`Windows.old`) are **out of scope**: Dialysis refuses to elevate and never
-deletes outside the user profile. Run Windows' own Storage Sense/`cleanmgr`
-for those. Windows path validation handles drive letters, backslashes,
+Optimization, `C:\Windows\Installer`, Prefetch, `Windows.old`, NVIDIA driver
+installers) are **report-only** or out of scope: Dialysis refuses to elevate
+and never deletes outside the user profile. Run Windows' own Storage
+Sense/`cleanmgr` for those. Windows path validation handles drive letters, backslashes,
 case-insensitive roots, `\\?\` verbatim prefixes, UNC paths, and rejects
 reparse points/junctions, alternate data streams, device paths, and reserved
 device names.
@@ -241,11 +270,16 @@ device names.
 | `cache.user` | on | `~/Library/Caches` allow-list by immediate child (protected bundle IDs skipped), `~/Library/Logs` | U |
 | `cache.browsers` | on | Safari, Chrome, Firefox, Brave, Edge caches and app-support `Cache`/`Code Cache`/`GPUCache` dirs; skipped while running | U |
 | `cache.electron` | on | Known Electron app caches under `~/Library/Application Support` | U |
-| `cache.devtools` | on | Homebrew cache, `~/.npm`, pip/Go/Playwright/puppeteer/JetBrains caches, Cargo/Gradle, Xcode `DerivedData`, CoreSimulator caches | U |
+| `cache.devtools` | on | Homebrew cache, `~/.npm`, pnpm store, Yarn/uv/bun, pip/Go/Playwright/puppeteer/JetBrains caches, Cargo/Gradle, Xcode `DerivedData`, CoreSimulator caches | U |
+| `cache.ai_versions` | off (B) | Claude Code / Cursor Agent old version dirs, keeping active symlink target and newest | U |
+| `logs.user` | off (B) | Allow-listed app log directories only | U |
+| `xcode_archives` | off (B) | `~/Library/Developer/Xcode/Archives` (opt-in; may hold release builds) | U |
+| `system.brew` | off (B) | `brew autoremove` behind `--system` | S |
+| `report.snapshots` | off (B) | Report-only APFS/Time Machine local snapshot list (`tmutil listlocalsnapshots /`) | R |
 | `tmp.user` | on | Own files older than 7 days in `/private/tmp` and `DARWIN_USER_CACHE_DIR` | U |
 | `trash` | on | `~/.Trash` (volume trashes under `/Volumes/*/.Trashes` are never touched) | U |
 | `saved_state` | on | `~/Library/Saved Application State` | U |
-| `device_support` | off | `~/Library/Developer/Xcode/iOS DeviceSupport` behind tier-B opt-in | U |
+| `device_support` | off | `~/Library/Developer/Xcode/iOS DeviceSupport` and `CoreSimulator/Devices` behind tier-B opt-in | U |
 
 `/System`, `/Applications`, `/Library`, `/private/etc`, and `/private/var`
 (except `/private/var/folders`) are protected by the deny-list. Symlinks and
@@ -258,8 +292,10 @@ The measurable matrix against mole (macOS/Linux/Windows branches), BleachBit's
 cleanmgr/Storage Sense, Czkawka, Stacer, gdu/dust/dua, package managers and
 Pearcleaner lives in [`docs/coverage.md`](docs/coverage.md) (with per-corpus and
 overall coverage percentages). The prioritized path-level checklist is
-[`docs/TODO.md`](docs/TODO.md). Windows and macOS rows are mostly missing until
-the DIAL-7 catalog PR lands.
+[`docs/TODO.md`](docs/TODO.md). Windows and macOS catalogs, Linux package-manager
+commands and report-only caches/logs are included; the remaining gaps are
+tracked as unchecked TODO items with explicit exclusions for admin-only and
+privacy-sensitive cleaners.
 
 ### Config and whitelist
 
