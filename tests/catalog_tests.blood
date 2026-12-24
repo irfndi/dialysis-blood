@@ -105,12 +105,57 @@ test "category resolver fuzz rejects unknown names" (seed: u64) {
         assert sel.cats.len() == 0u64
         n += 1u64
     }
-    let known = ["cache.user", "cache.devtools", "cache.browsers", "cache.electron", "tmp.user", "trash", "gpu_shaders", "system.journal"]
+    let known = ["cache.user", "cache.devtools", "cache.browsers", "cache.electron", "cache.desktop", "cache.flatpak", "cache.package", "tmp.user", "trash", "gpu_shaders", "system.journal"]
     for id in known {
         let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, system: false, only: [id.clone()], skip: [], categories: [] }
         let sel = app.cleaner.select_categories(opts, cats.clone())
         assert sel.error.is_empty()
         assert sel.cats.len() == 1u64
         assert sel.cats[0].id == id
+    }
+}
+
+test "expanded linux categories remove only declared caches and preserve app data" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-expand")?
+        defer t.close()?
+        let home = t.path()
+        let files = [
+            ".cache/vivaldi/v.bin",
+            ".config/google-chrome/Default/DawnCache/d.bin",
+            ".config/google-chrome/ShaderCache/s.bin",
+            ".config/Code/CachedData/c.bin",
+            ".var/app/org.example.App/cache/tmp.bin",
+            ".var/app/org.example.App/data/keep.bin",
+            ".cache/yay/pkg.build",
+            ".cache/lutris/shaders/steam.idx",
+            ".cache/thunderbird/prof/cache2/tb.bin",
+            ".bun/install/cache/bun.bin",
+        ]
+        for rel in files {
+            let p = app.catalog.join2(home.clone(), rel.clone())
+            let parent = try { std.path.parent(p.clone())? } catch { std.NotFound { .. } => home.clone() }
+            try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => () }
+            let _ = try { std.sys.write_text(p, "x")? } catch { std.sys.IoError { .. } => () }
+        }
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: true, system: false, only: [], skip: [], categories: ["cache.browsers".clone(), "cache.electron".clone(), "cache.devtools".clone(), "cache.desktop".clone(), "cache.flatpak".clone(), "cache.package".clone(), "gpu_shaders".clone()] }
+        let outcome = app.cleaner.perform_clean(opts, home.clone(), state)
+        assert outcome.exit_code == 0u8
+        let removed = [
+            ".cache/vivaldi/v.bin",
+            ".config/google-chrome/Default/DawnCache/d.bin",
+            ".config/google-chrome/ShaderCache/s.bin",
+            ".config/Code/CachedData/c.bin",
+            ".var/app/org.example.App/cache/tmp.bin",
+            ".cache/yay/pkg.build",
+            ".cache/lutris/shaders/steam.idx",
+            ".cache/thunderbird/prof/cache2/tb.bin",
+            ".bun/install/cache/bun.bin",
+        ]
+        for rel in removed {
+            assert !app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone()))
+        }
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".var/app/org.example.App/data/keep.bin".clone()))
     }
 }

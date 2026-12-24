@@ -183,19 +183,36 @@ respected.
 
 ### Linux categories (milestone 1)
 
+Tiering: **tier A** (`tier 1`, `default_on`) runs with plain `clean`; **tier B**
+(`tier 2`) is opt-in via `--only <category>` or by naming the category. No
+category requires root; the only command category is opt-in `journalctl`.
+
 | Category | Default | Roots / behavior | Priv |
 |---|---|---|---|
 | `cache.user` | on | `~/.cache/thumbnails`, `~/.cache/fontconfig` (allow-listed subdirectories only) | U |
-| `cache.devtools` | on | `~/.cache/{pip,uv,yarn,pnpm,go-build,ms-playwright,puppeteer,JetBrains}`, `~/.npm/_cacache`, `~/.cargo/registry/cache`, `~/go/pkg/mod/cache/download`, `~/.gradle/caches` | U |
-| `cache.browsers` | on | Firefox/Chrome/Chromium/Brave/Edge caches and Firefox `*/cache2` profiles; skipped while the browser is running | U |
-| `cache.electron` | on | Known Slack, VS Code, Cursor, Discord, Obsidian `Cache`, `Code Cache`, `GPUCache`, `Partitions` dirs | U |
+| `cache.devtools` | on | ~60 allow-listed dev caches: npm/yarn/pnpm/bun/deno/node-gyp/electron, pip/uv/poetry/pyenv/rbenv, Go/Cargo/rustup/zig, composer/bundler/rubygems/cpan/hex/opam, Gradle, Terraform, kubectl, Docker Buildx, cloud CLI logs, CI caches, Android, mise, Playwright, puppeteer, JetBrains, plus more | U |
+| `cache.browsers` | on | Firefox/Chrome/Chromium/Brave/Edge/Vivaldi/Zen caches, profile `Cache`/`Code Cache`/`GPUCache`/`Dawn*`/`GrShaderCache`/`GraphiteDawnCache` leaves, and root shader/component/crash caches; skipped while the browser is running | U |
+| `cache.electron` | on | Slack, VS Code (+Insiders/Code-OSS/VSCodium), Cursor, Discord, Obsidian, Signal, Typora, Heroic caches and editor `CachedData`/`CachedExtensionVSIXs`/`logs`; skipped while running | U |
+| `cache.desktop` | off (B) | Thunderbird profile `cache2` and GNOME Software cache; skipped while running | U |
+| `cache.flatpak` | off (B) | Per-app `~/.var/app/*/cache`; app data is never touched | U |
+| `cache.package` | off (B) | yay/paru build caches; skipped while a package manager runs | U |
 | `tmp.user` | on | Own files in `/tmp` and `/var/tmp` older than 7 days | U |
 | `trash` | on | `~/.local/share/Trash/{files,info}` entries matched by `.trashinfo` | U |
-| `gpu_shaders` | off | Mesa/NVIDIA shader caches behind `--gpu-shaders` | U |
-| `system.journal` | off | `journalctl --vacuum-size=100M` behind `--system`; no `sudo` is invoked by Dialysis | S |
+| `gpu_shaders` | off (B) | Mesa/NVIDIA/Steam/Lutris shader caches behind `--gpu-shaders` | U |
+| `system.journal` | off (B) | `journalctl --vacuum-size=100M` behind `--system`; no `sudo` is invoked by Dialysis | S |
 
 Unknown `~/.cache` directories and everything outside the declared roots are
 reported under "not cleaned" and left untouched.
+
+### Coverage parity
+
+The measurable matrix against mole (macOS/Linux/Windows branches), BleachBit's
+109 cleaner definitions, BCUninstaller leftover rules, winapp2.ini,
+cleanmgr/Storage Sense, Czkawka, Stacer, gdu/dust/dua, package managers and
+Pearcleaner lives in [`docs/coverage.md`](docs/coverage.md) (with per-corpus and
+overall coverage percentages). The prioritized path-level checklist is
+[`docs/TODO.md`](docs/TODO.md). Windows and macOS rows are mostly missing until
+the DIAL-7 catalog PR lands.
 
 ### Config and whitelist
 

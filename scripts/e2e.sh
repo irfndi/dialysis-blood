@@ -36,6 +36,11 @@ write(".cache/thumbnails/nested/b.png", 1024)
 write(".cache/fontconfig/f.cache", 2048)
 write(".cache/unknown/keep.bin", 3072)
 write(".npm/_cacache/blob", 512)
+write(".config/google-chrome/Default/DawnCache/d.bin", 128)
+write(".var/app/org.example.App/cache/tmp.bin", 64)
+write(".var/app/org.example.App/data/keep.bin", 32)
+write(".cache/yay/build.bin", 64)
+write(".cache/thunderbird/p1/cache2/tb.bin", 64)
 write(".config/app/settings.json", 128, b"{")
 write(".local/share/Trash/files/old.txt", 100)
 write(".local/share/Trash/files/unmatched.txt", 64)
@@ -85,6 +90,20 @@ for rel in [".cache/unknown/keep.bin", ".config/app/settings.json", ".local/shar
     assert os.path.exists(os.path.join(home, rel)), "should remain: " + rel
 PY
 
+# 3b. expanded categories remove only declared caches and leave app data
+EXPANDED_OUT="$TMP/expanded.json"
+"$BIN" clean --yes --json --only cache.browsers cache.desktop cache.flatpak cache.package > "$EXPANDED_OUT"
+python3 - "$EXPANDED_OUT" "$HOME_DIR" <<'PY'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+home = sys.argv[2]
+assert d["total_bytes"] == 128 + 64 + 64 + 64, d["total_bytes"]
+assert all(i["status"] == "removed" for i in d["items"]), d["items"]
+for rel in [".config/google-chrome/Default/DawnCache/d.bin", ".var/app/org.example.App/cache/tmp.bin", ".cache/yay/build.bin", ".cache/thunderbird/p1/cache2/tb.bin"]:
+    assert not os.path.exists(os.path.join(home, rel)), "not removed: " + rel
+assert os.path.exists(os.path.join(home, ".var/app/org.example.App/data/keep.bin")), "app data removed"
+PY
+
 # 4. history records the operations and json output is stable
 HIST="$TMP/history.json"
 "$BIN" history --json > "$HIST"
@@ -92,11 +111,11 @@ python3 - "$HIST" "$STATE_DIR" <<'PY'
 import json, os, sys
 h = json.load(open(sys.argv[1]))
 assert h["command"] == "history"
-assert h["count"] == len(h["entries"]) and h["count"] >= 12, h["count"]
+assert h["count"] == len(h["entries"]) and h["count"] >= 16, h["count"]
 results = {e["result"] for e in h["entries"]}
 assert "removed" in results and "dry-run" in results, results
 removed = [e for e in h["entries"] if e["result"] == "removed"]
-assert len(removed) == 6, len(removed)
+assert len(removed) == 10, len(removed)
 assert all(e["command"] == "clean" and e["ts"] and e["run_id"] for e in h["entries"])
 raw = open(os.path.join(sys.argv[2], "history.jsonl")).read().strip().splitlines()
 assert len(raw) == h["count"]
@@ -123,7 +142,7 @@ assert s["command"] == "status" and s["os"] == "linux"
 assert s["home"] == sys.argv[2]
 assert s["disk_total_bytes"] > 0 and s["disk_free_bytes"] >= 0
 assert isinstance(s["top_consumers"], list)
-assert s["history_entries"] >= 12
+assert s["history_entries"] >= 16
 assert s["last_cleanup_at"]
 PY
 CONFIG="$TMP/config.json"
