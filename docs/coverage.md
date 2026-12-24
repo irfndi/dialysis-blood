@@ -1,7 +1,7 @@
-Headline actionable coverage: overall **81.4%**; mole-macOS **100.0%**; mole-Linux **100.0%**; mole-Windows **89.5%**; BleachBit **68.8%**; BCUninstaller / Revo leftover rules **70.6%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **66.7%**; Stacer **75.0%**; gdu / dust / dua-cli **80.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **66.7%**; CLI compatibility — mole **100.0%**.
+Headline actionable coverage: overall **93.2%**; mole-macOS **100.0%**; mole-Linux **100.0%**; mole-Windows **89.5%**; BleachBit **100.0%**; BCUninstaller / Revo leftover rules **70.6%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **66.7%**; Stacer **75.0%**; gdu / dust / dua-cli **80.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **66.7%**; CLI compatibility — mole **100.0%**.
 # Dialysis coverage matrix
 
-Snapshot: 2026-12-24, measured against `main` after the wave-1 PRs, the read-only `find` family and the wave-2 macOS residuals. Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note).
+Snapshot: 2026-12-24, measured against `main` after the wave-1 PRs, the read-only `find` family, the wave-2 macOS residuals and the wave-3 BleachBit parity pass. Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note).
 
 Coverage metrics (computed by `python3 scripts/measure-coverage.py`):
 
@@ -41,7 +41,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | mole-macOS (main) | 23 | 21 | 1 | 0 | 1 | 100.0% | 97.7% |
 | mole-Linux | 39 | 37 | 2 | 0 | 0 | 100.0% | 97.4% |
 | mole-Windows | 22 | 17 | 3 | 2 | 0 | 89.5% | 84.1% |
-| BleachBit (109 cleaners) | 109 | 64 | 9 | 29 | 7 | 68.8% | 67.2% |
+| BleachBit (109 cleaners) | 109 | 86 | 9 | 0 | 14 | 100.0% | 95.3% |
 | BCUninstaller / Revo leftover rules | 31 | 12 | 9 | 5 | 5 | 70.6% | 63.5% |
 | cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 100.0% | 75.0% |
 | CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 100.0% | 66.7% |
@@ -51,7 +51,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
 | Pearcleaner / AppCleaner | 6 | 2 | 1 | 1 | 2 | 66.7% | 62.5% |
 | CLI compatibility — mole (mo / mole) | 13 | 9 | 1 | 0 | 3 | 100.0% | 95.0% |
-| **Overall** | **303** | **197** | **40** | **45** | **21** | **81.4%** | **77.0%** |
+| **Overall** | **303** | **219** | **40** | **16** | **28** | **93.2%** | **86.9%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -190,8 +190,8 @@ Windows-only; the count is the Windows-host funnel result.
 
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
-| adobe_reader — Adobe Reader [any] | Missing | — | M3 (any) |
-| amsn — aMSN [linux] | Missing | — | not covered (linux) |
+| adobe_reader — Adobe Reader [any] | Covered | cache.apps | opt-in caches on Linux/Windows/macOS; MRU excluded |
+| amsn — aMSN [linux] | Covered | cache.apps | opt-in display-picture cache; chat logs excluded |
 | amule — aMule [any] | Excluded | — | P2P profile/peer identity state; not cache |
 | android_studio — Android Studio [any] | Partial | cache.devtools | ~/.android caches only (any) |
 | apt — APT [linux] | Covered | system.apt | LX-12 opt-in |
@@ -199,35 +199,35 @@ Windows-only; the count is the Windows-host funnel result.
 | bash — Bash [unix] | Covered | report.privacy | report-only shell history; deletion excluded |
 | beagle — Beagle [linux] | Covered | cache.apps | opt-in cache/index |
 | brave — Brave [any] | Covered | cache.browsers | (any) |
-| chatgpt — ChatGPT [macos] | Missing | — | M4 (macos) |
-| chatgpt_classic — ChatGPT Classic [macos] | Missing | — | M4 (macos) |
+| chatgpt — ChatGPT [macos] | Covered | cache.apps | macOS opt-in Codex GPU caches |
+| chatgpt_classic — ChatGPT Classic [macos] | Covered | cache.user | macOS ~/Library/Caches; conversation stores excluded |
 | chromium — Chromium [any] | Covered | cache.browsers | (any) |
 | claude — Claude [any] | Partial | cache.ai_versions | old versions only (opt-in) |
 | d4x — Downloader for X [linux] | Excluded | — | history/cookies privacy data |
-| deepscan — Deep scan [any] | Missing | — | not covered (any) |
+| deepscan — Deep scan [any] | Excluded | — | whole-home regex deep scan of project/tooling dirs and arbitrary backups; not an allow-listed cache |
 | discord — Discord [any] | Covered | cache.electron | caches only; cookies/history excluded |
 | dnf — DNF [linux] | Covered | system.dnf | LX-12 opt-in |
 | docker — Docker Desktop [any] | Partial | system.docker, system.docker.prune | CLI df report + prune opt-in |
 | easytag — EasyTAG [unix] | Covered | cache.apps | opt-in cache |
 | elinks — ELinks [linux] | Covered | report.privacy | report-only history/cookies; deletion excluded |
-| emesene — emesene [linux] | Missing | — | not covered (linux) |
+| emesene — emesene [linux] | Covered | cache.apps | opt-in cache dirs; chat logs excluded |
 | epiphany — Epiphany [linux] | Covered | cache.apps | opt-in browser cache |
 | evolution — Evolution [linux] | Covered | cache.apps | opt-in cache |
 | exaile — Exaile [linux] | Covered | cache.apps | opt-in cache |
 | filezilla — FileZilla [any] | Covered | report.privacy | report-only recent servers; deletion excluded |
 | firefox — Firefox [any] | Covered | cache.browsers | (any) |
 | fish — fish [unix] | Covered | report.privacy | report-only shell history; deletion excluded |
-| flash — Flash Player [any] | Missing | — | not covered (any) |
+| flash — Flash Player [any] | Covered | cache.apps | opt-in caches (Linux/Windows); site cookies/data excluded |
 | geary — Geary [linux] | Covered | cache.apps | opt-in cache |
 | gedit — gedit [linux] | Covered | cache.apps | opt-in cache |
 | gftp — gFTP [linux] | Covered | cache.apps | opt-in cache |
 | gimp — GIMP [any] | Covered | cache.apps | opt-in cache |
-| gl-117 — GL-117 [linux] | Missing | — | not covered (linux) |
+| gl-117 — GL-117 [linux] | Covered | logs.user | opt-in debug log |
 | gnome — GNOME [unix] | Covered | cache.desktop, cache.desktop_env, report.privacy | GNOME Software/cache opt-in; run/search history report-only |
 | google_chrome — Google Chrome [any] | Covered | cache.browsers | (any) |
 | google_earth — Google Earth [any] | Covered | cache.apps | opt-in cache/temp |
 | gpodder — gPodder [any] | Covered | cache.apps | opt-in cache |
-| gwenview — Gwenview [unix] | Missing | — | not covered (unix) |
+| gwenview — Gwenview [unix] | Covered | report.privacy | report-only recent folders/URLs |
 | helium — Helium [any] | Covered | cache.browsers | browser caches only; cookies/history excluded |
 | hexchat — HexChat [any] | Excluded | — | chat logs/scrollback privacy data |
 | hippo_opensim_viewer — Hippo OpenSim Viewer [any] | Covered | cache.apps | opt-in cache/logs |
@@ -244,57 +244,57 @@ Windows-only; the count is the Windows-host funnel result.
 | mc — Midnight Commander [any] | Covered | report.privacy | report-only history; deletion excluded |
 | microsoft_edge — Microsoft Edge [any] | Covered | cache.browsers | (any) |
 | microsoft_office — Microsoft Office [windows,macos] | Partial | cache.apps | office caches opt-in |
-| miro — Miro [any] | Missing | — | not covered (any) |
+| miro — Miro [any] | Covered | cache.apps, logs.user | opt-in caches and logs |
 | nautilus — Nautilus [linux] | Covered | cache.desktop_env, report.privacy | opt-in cache; history report-only |
 | nexuiz — Nexuiz by Alientrap Games [linux] | Covered | cache.apps | opt-in download cache |
 | octave — Octave [any] | Covered | report.privacy | report-only history; deletion excluded |
 | openoffice — Apache OpenOffice [any] | Covered | cache.apps | opt-in registry cache |
 | opera — Opera [any] | Covered | cache.browsers | browser caches only; cookies/history excluded |
 | pacman — pacman [linux] | Covered | system.pacman | LX-12 opt-in |
-| paint — Paint [windows] | Missing | — | M3/M4 (windows) |
+| paint — Paint [windows] | Excluded | — | registry-only MRU history; registry deletion out of scope |
 | palemoon — Pale Moon [any] | Covered | cache.browsers | browser caches only; cookies/history excluded |
 | pidgin — Pidgin [any] | Covered | cache.apps | icon cache only; chat logs excluded |
 | profanity — Profanity [unix] | Covered | cache.apps | opt-in download/log cache |
 | python — Python [any] | Partial | cache.devtools | pip/uv cache, not __pycache__ (any) |
-| realplayer — RealPlayer [any] | Missing | — | not covered (any) |
+| realplayer — RealPlayer [any] | Covered | logs.user, report.privacy | logs opt-in; cookies/history report-only |
 | recoll — Recoll [linux] | Covered | cache.apps | opt-in search index |
 | rhythmbox — Rhythmbox [linux] | Covered | cache.apps | opt-in cache; library excluded |
-| safari — Safari [macos] | Missing | — | M4 (macos) |
-| safari_windows — Safari [windows] | Missing | — | M3 (windows) |
-| screenlets — Screenlets [any] | Missing | — | not covered (any) |
+| safari — Safari [macos] | Covered | cache.browsers, cache.containers | caches only; cookies/history/session/form data excluded, vacuum excluded |
+| safari_windows — Safari [windows] | Covered | cache.browsers | Cache.db only; cookies/history excluded, vacuum excluded |
+| screenlets — Screenlets [any] | Covered | logs.user | opt-in log files |
 | seamonkey — SeaMonkey [any] | Covered | cache.browsers | browser caches only; cookies/history excluded |
 | secondlife_viewer — Second Life Viewer [any] | Covered | cache.apps | opt-in cache/logs |
-| silverlight — Silverlight [windows] | Missing | — | M3/M4 (windows) |
+| silverlight — Silverlight [windows] | Covered | logs.user | opt-in temp logs; isolated-storage/cookies excluded |
 | skype — Skype [any] | Excluded | — | chat messages privacy data |
 | slack — Slack [any] | Covered | cache.electron | caches only; cookies/history excluded |
-| smartftp — SmartFTP [windows] | Missing | — | M3/M4 (windows) |
+| smartftp — SmartFTP [windows] | Covered | cache.apps | opt-in cache/log; MRU registry excluded |
 | snap — snap [linux] | Covered | system.snap | LX-13 opt-in |
 | sqlite3 — sqlite3 [unix] | Covered | report.privacy | history report-only; sqlite vacuum excluded (mutates live DBs) |
-| teamviewer — TeamViewer [windows,macos] | Missing | — | not covered (windows,macos) |
+| teamviewer — TeamViewer [windows,macos] | Covered | cache.user, cache.apps, logs.user | macOS caches + HTTPStorages; Windows logs opt-in; cookies/site data/MRU excluded |
 | thumbnails — Thumbnails [unix] | Covered | cache.user | (unix) |
 | thunderbird — Thunderbird [any] | Covered | cache.desktop | coverage opt-in (any) |
-| tortoisesvn — TortoiseSVN [windows] | Missing | — | M3/M4 (windows) |
+| tortoisesvn — TortoiseSVN [windows] | Excluded | — | registry-only history; registry deletion out of scope |
 | transmission — Transmission [linux] | Excluded | — | active torrent state/config belongs to the user |
-| tremulous — Tremulous [linux] | Missing | — | not covered (linux) |
+| tremulous — Tremulous [linux] | Covered | cache.apps | opt-in server cache file |
 | vim — VIM [any] | Covered | report.privacy | report-only viminfo history; deletion excluded |
 | vivaldi — Vivaldi [any] | Covered | cache.browsers | (any) |
 | vlc — VLC media player [any] | Covered | cache.desktop_env, report.privacy | opt-in cache/crashdump; MRU report-only |
 | vscode — Visual Studio Code and forks [any] | Partial | cache.electron | caches/editor data only (any) |
-| vuze — Vuze/Azureus [any] | Missing | — | not covered (any) |
-| warzone2100 — Warzone2100 [any] | Missing | — | not covered (any) |
+| vuze — Vuze/Azureus [any] | Covered | cache.apps, logs.user | opt-in cache/logs; profile backup/state excluded |
+| warzone2100 — Warzone2100 [any] | Covered | logs.user | opt-in logs |
 | waterfox — Waterfox [any] | Covered | cache.browsers | browser caches only; cookies/history excluded |
-| winamp — Winamp [windows] | Missing | — | M3/M4 (windows) |
+| winamp — Winamp [windows] | Covered | report.privacy | report-only playlist MRU |
 | windows_defender — Windows Defender [windows] | Partial | report.windows | report-only |
 | windows_explorer — Windows Explorer [windows] | Partial | cache.explorer, report.windows | thumbcache + report-only privacy |
-| windows_media_player — Windows Media Player [windows] | Missing | — | M3 (windows) |
+| windows_media_player — Windows Media Player [windows] | Covered | cache.apps | opt-in media caches/log; registry MRU excluded |
 | wine — WINE [linux] | Covered | cache.wine | opt-in installer/temp caches |
 | winetricks — winetricks [linux] | Covered | cache.wine | opt-in caches/temp |
-| winrar — WinRAR [windows] | Missing | — | M3 (windows) |
-| winzip — WinZip [windows] | Missing | — | M3 (windows) |
-| wordpad — WordPad [windows] | Missing | — | M3/M4 (windows) |
+| winrar — WinRAR [windows] | Excluded | — | Program Files install dir and registry history; not user cache |
+| winzip — WinZip [windows] | Excluded | — | registry-only MRU history; registry deletion out of scope |
+| wordpad — WordPad [windows] | Excluded | — | registry-only MRU history; registry deletion out of scope |
 | x11 — X11 [linux] | Covered | cache.desktop_env | opt-in session logs/cache |
-| xine — Xine [linux] | Missing | — | not covered (linux) |
-| yahoo_messenger — Yahoo! Messenger [windows] | Missing | — | M3/M4 (windows) |
+| xine — Xine [linux] | Covered | cache.apps | opt-in catalog cache file |
+| yahoo_messenger — Yahoo! Messenger [windows] | Excluded | — | Program Files install dir and chat logs; not user cache |
 | yum — yum [linux] | Covered | system.yum | LX-12 opt-in |
 | zen — Zen [any] | Covered | cache.browsers | (any) |
 | zoom — Zoom [any] | Covered | cache.desktop_env, cache.apps | opt-in cache/logs; recordings excluded |

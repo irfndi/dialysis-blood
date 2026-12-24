@@ -486,3 +486,83 @@ test "bleachbit parity app caches and report-only privacy roots" {
         }
     }
 }
+
+test "bleachbit remaining cleaner specs attach roots and resolve aliases" {
+    if !std.os.linux() { return }
+    assert app.bleachbit.resolve("adobe_reader".clone()) == "cache.apps"
+    assert app.bleachbit.resolve("adobe_reader:cache".clone()) == "cache.apps"
+    assert app.bleachbit.resolve("xine".clone()) == "cache.apps"
+    assert app.bleachbit.resolve("tremulous".clone()) == "cache.apps"
+    assert app.bleachbit.resolve("flash".clone()) == "cache.apps"
+    assert app.bleachbit.resolve("gwenview".clone()) == "report.privacy"
+    assert app.bleachbit.resolve("winamp".clone()) == "report.privacy"
+    assert app.bleachbit.resolve("gl-117".clone()) == "logs.user"
+    assert app.bleachbit.resolve("safari".clone()) == "cache.browsers"
+    assert app.bleachbit.resolve("safari_windows".clone()) == "cache.browsers"
+    assert app.bleachbit.resolve("chatgpt_classic".clone()) == "cache.user"
+    assert app.bleachbit.resolve("chatgpt".clone()) == "cache.apps"
+    assert app.bleachbit.resolve("winrar".clone()).is_empty()
+    assert app.bleachbit.resolve_scoped("adobe_reader".clone()).markers.len() > 1u64
+    assert app.bleachbit.resolve_scoped("safari".clone()).markers.len() > 0u64
+
+    provide { std.sys.Host } {
+        let mac = app.catalog.categories_for(.MacOs)
+        assert app.catalog.find_category(mac.clone(), "cache.apps".clone()).is_some()
+        let mac_apps = app.catalog.find_category(mac.clone(), "cache.apps".clone())
+        if mac_apps is .Some(c) {
+            let roots = app.catalog.expand_roots_in(c, "/Users/tester".clone(), .MacOs)
+            let has_codex = false
+            for r in roots { if r.ends_with("Codex/Default/GPUCache".clone()) { has_codex = true } }
+            assert has_codex
+        }
+        let mac_browsers = app.catalog.find_category(mac, "cache.browsers".clone())
+        if mac_browsers is .Some(c) {
+            let roots = app.catalog.expand_roots_in(c, "/Users/tester".clone(), .MacOs)
+            let has_meta = false
+            for r in roots { if r.ends_with("Library/Safari/Metadata Cache".clone()) { has_meta = true } }
+            assert has_meta
+        }
+        let win = app.catalog.categories_for(.Windows)
+        assert app.catalog.find_category(win, "cache.apps".clone()).is_some()
+        let t = std.r#test.TempDir.with_prefix("dialysis-bb-remaining")?
+        defer t.close()?
+        let home = t.path()
+        let gone = [
+            ".adobe/Acrobat/2024/Cache/blob.bin",
+            ".xine/catalog.cache",
+            ".tremulous/servercache.dat",
+            ".amsn/acct/displaypic/cache/pic.dat",
+            ".gl-117/logfile.txt",
+            ".config/Screenlets/app.log",
+        ]
+        let kept = [
+            ".adobe/Acrobat/2024/settings.local",
+            ".xine/config",
+            ".tremulous/config",
+            ".amsn/acct/displaypic/keep.png",
+            ".gl-117/config.cfg",
+            ".config/Screenlets/app.ini",
+        ]
+        for rel in gone { write_fixture_file(home.clone(), rel.clone()) }
+        for rel in kept { write_fixture_file(home.clone(), rel.clone()) }
+        write_fixture_file(home.clone(), ".kde/share/apps/gwenview/recenturls/recent.rc".clone())
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.apps".clone(), "logs.user".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let outcome = app.cleaner.perform_clean(opts, home.clone(), state)
+        assert outcome.exit_code == 0u8
+        for rel in gone { assert !app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone())) }
+        for rel in kept { assert app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone())) }
+        let cats = app.catalog.categories()
+        let privacy = app.catalog.find_category(cats, "report.privacy".clone())
+        assert privacy.is_some()
+        if privacy is .Some(c) {
+            let reps = app.catalog.report_scan(c, home.clone())
+            let seen = false
+            for rep in reps {
+                if rep.path.ends_with("gwenview/recenturls/recent.rc".clone()) { seen = true }
+            }
+            assert seen
+            assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".kde/share/apps/gwenview/recenturls/recent.rc".clone()))
+        }
+    }
+}

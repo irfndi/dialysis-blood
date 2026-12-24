@@ -213,9 +213,10 @@ PY
 python3 - "$TMP/mac-caches.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-assert d["total_bytes"] == 100 + 100 + 120 + 80, d["total_bytes"]
+assert d["total_bytes"] == 100 + 100 + 128 + 120 + 80, d["total_bytes"]
 paths = [i["path"] for i in d["items"] if i["status"] == "dry-run"]
 assert any("ExampleApp/Cache" in p for p in paths), paths
+assert any("t3code-v2/Cache" in p for p in paths), paths
 assert any("com.example.sandbox" in p for p in paths), paths
 assert not any("1password" in p for p in paths), paths
 PY
