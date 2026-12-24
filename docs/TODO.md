@@ -268,7 +268,7 @@ under `corpora/mcdu/`.
 - [x] **DD-14 (P2)** Bundled the MIT-licensed mcdu default rules
       (`corpora/mcdu/`, 101 rules) and its loader; 78 pass the funnel, the rest
       are refused (root is `$HOME`) and reported with reasons.
-- [x] **DD-16 (P1)** Scheduled cleanup (`dialysis schedule`, `mo schedule`):
+- [x] **DD-20 (P1)** Scheduled cleanup (`dialysis schedule`, `mo schedule`):
       portable `~/.config/dialysis/schedule.toml`, friendly/cron `when`,
       OS-native scheduler entries (systemd user timers, launchd, Task
       Scheduler) plus `emit --cron`, dry-run-first rules, per-run `max_bytes`
