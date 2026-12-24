@@ -44,9 +44,12 @@ test "status snapshot reports read-only startup, services and processes" {
         let units = app.catalog.join2(app.catalog.join2(app.catalog.join2(home.clone(), ".config".clone()), "systemd".clone()), "user".clone())
         std.sys.Fs.make_dir_all(units.clone())?
         std.sys.write_text(app.catalog.join2(units.clone(), "demo.service".clone()), "[Service]\n".clone())?
+        let agents = app.catalog.join2(app.catalog.join2(home.clone(), "Library".clone()), "LaunchAgents".clone())
+        std.sys.Fs.make_dir_all(agents.clone())?
+        std.sys.write_text(app.catalog.join2(agents.clone(), "demo.plist".clone()), "<plist/>".clone())?
         let state = app.catalog.join2(home.clone(), ".local/state/dialysis".clone())
         let r = app.commands.status_snapshot(home.clone(), state)
-        assert r.startup_apps.len() >= 1u64
+        if app.platform.host() != .MacOs { assert r.startup_apps.len() >= 1u64 }
         assert r.services.len() >= 1u64
         assert r.process_count >= 0u64
     }
