@@ -1,29 +1,74 @@
 # Dialysis coverage matrix
 
-Snapshot: 2026-12-24 (refreshed after the mole remaining-commands pass). Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note). Coverage % = (Covered + 0.5 × Partial) ÷ (rows − Excluded).
+Snapshot: 2026-12-24, measured against `main` after PRs #17 and #23 (`d831abb`). Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note).
 
-Companion checklist: [`TODO.md`](TODO.md). This matrix is measured against `main` after the Windows/macOS catalogs and the remaining Linux command/report gaps landed.
+Coverage metrics (computed by `python3 scripts/measure-coverage.py`):
+
+- **Actionable coverage %** (primary goal metric) = `Covered ÷ (Covered + Missing)`. `Partial` rows are counted separately and excluded from both sides.
+- **Weighted coverage %** (legacy continuity) = `(Covered + 0.5 × Partial) ÷ (Rows − Excluded)`.
+
+Companion checklist: [`TODO.md`](TODO.md).
+
+## Matrix row format
+
+Every corpus section has a four-column Markdown table. One row per upstream item; keep the section heading text identical to its row in **Summary coverage** (the measurement script maps them by exact heading name).
+
+```markdown
+| Upstream item | Our status | Our category / path | Milestone / note |
+|---|---|---|---|
+| Short description of the upstream cleaner/path | Covered | cache.devtools | note, issue code, or milestone |
+```
+
+- **Upstream item** — short, stable name of the category/path/command from the upstream corpus.
+- **Our status** — exactly one of `Covered`, `Partial`, `Missing`, `Excluded` (case-sensitive; unknown values fail the parser).
+- **Our category / path** — implemented category id(s) or command/path, or `—` when nothing exists.
+- **Milestone / note** — milestone (M3/M4/M5/M6), reason for `Excluded`, or context for `Partial`.
+
+To change coverage: edit the row status/note in its corpus table, then run:
+
+```bash
+python3 scripts/measure-coverage.py --update   # refresh summary table + headline
+python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/malformed matrix
+```
+
+`--json` prints the full per-corpus breakdown for tooling. Never hand-edit counts in the summary table; the script owns them.
 
 ## Summary coverage
 
-| Upstream corpus | Rows | Covered | Partial | Missing | Excluded | Coverage % |
-|---|---:|---:|---:|---:|---:|---:|
-| mole-macOS (main) | 21 | 14 | 4 | 2 | 1 | 80.0% |
-| mole-Linux | 39 | 37 | 2 | 0 | 0 | 97.4% |
-| mole-Windows | 22 | 14 | 5 | 3 | 0 | 75.0% |
-| mole CLI commands (`mo` 13 commands) | 13 | 9 | 1 | 0 | 3 | 95.0% |
-| BleachBit (109 cleaners) | 109 | 15 | 23 | 69 | 2 | 24.8% |
-| BCUninstaller / Revo leftover rules | 31 | 1 | 1 | 24 | 5 | 5.8% |
-| cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 75.0% |
-| CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 66.7% |
-| Czkawka / Krokiet | 16 | 1 | 1 | 14 | 0 | 9.4% |
-| Stacer | 6 | 3 | 2 | 1 | 0 | 66.7% |
-| gdu / dust / dua-cli | 8 | 2 | 3 | 3 | 0 | 43.8% |
-| Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 95.5% |
-| Pearcleaner / AppCleaner | 6 | 0 | 0 | 6 | 0 | 0.0% |
-| **Overall** | **298** | **112** | **50** | **122** | **14** | **48.2%** |
+| Upstream corpus | Rows | Covered | Partial | Missing | Excluded | Actionable % | Weighted % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| mole-macOS (main) | 23 | 16 | 4 | 2 | 1 | 88.9% | 81.8% |
+| mole-Linux | 39 | 37 | 2 | 0 | 0 | 100.0% | 97.4% |
+| mole-Windows | 22 | 14 | 5 | 3 | 0 | 82.4% | 75.0% |
+| BleachBit (109 cleaners) | 109 | 15 | 23 | 69 | 2 | 17.9% | 24.8% |
+| BCUninstaller / Revo leftover rules | 31 | 1 | 1 | 24 | 5 | 4.0% | 5.8% |
+| cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 100.0% | 75.0% |
+| CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 100.0% | 66.7% |
+| Czkawka / Krokiet | 16 | 1 | 1 | 14 | 0 | 6.7% | 9.4% |
+| Stacer | 6 | 3 | 2 | 1 | 0 | 75.0% | 66.7% |
+| gdu / dust / dua-cli | 8 | 2 | 3 | 3 | 0 | 40.0% | 43.8% |
+| Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
+| Pearcleaner / AppCleaner | 6 | 0 | 0 | 6 | 0 | 0.0% | 0.0% |
+| CLI compatibility — mole (mo / mole) | 13 | 9 | 1 | 0 | 3 | 100.0% | 95.0% |
+| **Overall** | **300** | **114** | **50** | **122** | **14** | **48.3%** | **48.6%** |
 
-Headline coverage: **48.2%** overall; mole Linux **97.4%**; mole Windows **75.0%**; mole macOS **80.0%**; mole CLI **95.0%**; BleachBit **24.8%**; BCUninstaller/Revo **5.8%**.
+Headline actionable coverage: overall **48.3%**; mole-macOS **88.9%**; mole-Linux **100.0%**; mole-Windows **82.4%**; BleachBit **17.9%**; BCUninstaller / Revo leftover rules **4.0%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **6.7%**; Stacer **75.0%**; gdu / dust / dua-cli **40.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **0.0%**; CLI compatibility — mole **100.0%**.
+
+## Rule corpus loader coverage (M6, opt-in)
+
+Third-party rule corpora are user-supplied (not bundled) and run through the
+same fail-closed funnel. Measured 2026-12-24 with `dialysis rules --rules-path`
+for CleanerML and the platform-aware funnel for Windows-host winapp2 rules
+(upstream corpora are not copied into the repo):
+
+| Corpus | Rows | Parsed with safe file targets | Honored (≥1 safe in-scope target) | Refused | Notes |
+|---|---:|---:|---:|---:|---|
+| BleachBit CleanerML (`cleaners/*.xml`) | 109 | 87 | 75 (68.8%) | 34 | 775 safe delete targets honored; 22 command-only cleaners and 12 wholly out-of-scope cleaners refused; regex/vacuum/winreg/cookie actions skipped |
+| MoscaDotTo/Winapp2 (`Winapp2.ini`) | 4,068 | 3,192 | 2,683 (65.9%) | 1,385 | 911 unsafe/private targets dropped; 876 registry-only/privacy-only or path-less sections; 509 sections with no in-scope target after macro expansion |
+
+CleanerML and winapp2 are ingestion paths for user-supplied data and do not
+change the built-in CleanerML/winapp2 rows above. Winapp2 rules are
+Windows-only; the count is the Windows-host funnel result.
 
 ## How to read the status column
 
@@ -41,7 +86,7 @@ Headline coverage: **48.2%** overall; mole Linux **97.4%**; mole Windows **75.0%
 | M3 (shipped catalog) | Windows catalog (DIAL-7 + cleanmgr/Scoop/Winget/Chocolatey); leftovers/uninstall remain M5 |
 | M4 (shipped catalog) | macOS catalog (mole main + Homebrew/Xcode); Pearcleaner leftovers remain M5 |
 | M5 (commands shipped) | `purge`, `installer`, `uninstall`, `optimize`, report-only `slim`, `completion`; `find` analyzer suite (Czkawka) remains |
-| M6 | Data-driven rule engine (CleanerML/winapp2-style), selectors |
+| M6 (shipped loaders) | Data-driven rule engine: user-supplied winapp2.ini + CleanerML XML + mcdu/FreeMyDisk TOML fenced by the shared funnel; selectors remain INF-02 |
 
 ## mole-macOS (main)
 
@@ -390,23 +435,23 @@ Headline coverage: **48.2%** overall; mole Linux **97.4%**; mole Windows **75.0%
 | Undo history / restore | Missing | — | M4/M5 |
 | Sensitive path skip list | Missing | — | M4 safety model |
 
-## CLI compatibility — mole (`mo` / `mole`)
+## CLI compatibility — mole (mo / mole)
 
-| Command | Status | Notes |
-|---|---|---|
-| `clean` | Covered | dry-run, whitelist, external refused honestly |
-| `uninstall` | Covered | `--list`, dry-run, trash/`--permanent`, `--with-data` leftovers; system app removal refused |
-| `optimize` | Covered | bounded cache refresh + report-only checks; `--whitelist` |
-| `analyze` / `analyse` | Covered | read-only breakdown |
-| `status` | Covered | read-only snapshot |
-| `purge` | Covered | `--paths`, age/nested-repo/deploy-key guards, `--include-empty` |
-| `installer` | Covered | `.dmg/.pkg/.exe/.msi/.deb/.rpm` with header validation |
-| `slim` | Partial | report-only universal-binary check; binary stripping is an explicit non-goal |
-| `history` | Covered | `--json`, `--limit 1..200` |
-| `completion` | Covered | bash, zsh, fish for `mo`/`mole` and `dialysis` |
-| `touchid` | Excluded | platform auth helper, out of scope |
-| `update` | Excluded | packaging/installer concern, not a cleaner command |
-| `remove` | Excluded | packaging uninstall of Dialysis itself |
+| Upstream item | Our status | Our category / path | Milestone / note |
+|---|---|---|---|
+| clean | Covered | clean | dry-run, whitelist, external refused honestly |
+| uninstall | Covered | uninstall | --list, dry-run, trash/--permanent, --with-data leftovers; system app removal refused |
+| optimize | Covered | optimize | bounded cache refresh + report-only checks; --whitelist |
+| analyze / analyse | Covered | analyze | read-only breakdown |
+| status | Covered | status | read-only snapshot |
+| purge | Covered | purge | --paths, age/nested-repo/deploy-key guards, --include-empty |
+| installer | Covered | installer | .dmg/.pkg/.exe/.msi/.deb/.rpm with header validation |
+| slim | Partial | slim | report-only universal-binary check; binary stripping is an explicit non-goal |
+| history | Covered | history | --json, --limit 1..200 |
+| completion | Covered | completion | bash, zsh, fish for mo/mole and dialysis |
+| touchid | Excluded | — | platform auth helper, out of scope |
+| update | Excluded | — | packaging/installer concern, not a cleaner command |
+| remove | Excluded | — | packaging uninstall of Dialysis itself |
 
 ## Cross-corpus non-goals and safety notes
 

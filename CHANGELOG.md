@@ -7,6 +7,24 @@ Releases are versioned with [Changesets](https://github.com/changesets/changeset
 
 ## [Unreleased]
 
+### Fixed
+- Operations log (`history.jsonl`) records only real removals; `--dry-run`
+  previews, refused and skipped items no longer append entries (#10).
+- `status` "Last cleanup" reports the last run's total bytes and item count,
+  not its final single file (#11).
+- Symlinks inside allow-listed caches (Arch's `~/.cache/fontconfig`) are
+  skipped as ordinary hygiene instead of safety refusals, so clean and
+  `--dry-run` exit 0 (#12).
+- BleachBit cleaner aliases are scoped to the cache roots their names imply
+  (`npm.cache` → `~/.npm/_cacache`; `firefox.cache` → Firefox only) and the
+  browser process guard is per browser, so a running Brave no longer blocks
+  other browsers' cleaners (#13).
+- TUI marks report-only categories as non-selectable `report only` rows and a
+  dry-run confirm exits 0 instead of 4 for report-only or in-use categories
+  (#14).
+- README states Blood 0.0.21+ builds the tree and documents that
+  `blood pkg lock` refreshes the pin commits in `package.lock` (#16).
+
 ### Changed
 - Relicensed from MIT to the PolyForm Noncommercial License 1.0.0
   (`PolyForm-Noncommercial-1.0.0`): personal and other noncommercial use stays

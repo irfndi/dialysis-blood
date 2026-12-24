@@ -226,6 +226,79 @@ test "mcdu, FreeMyDisk and winapp2 corpora parse into normalized rules" {
     }
 }
 
+test "CleanerML XML corpus parses delete actions, vars, and skips unsafe commands" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-cleanerml")?
+        defer t.close()?
+        let home = t.path()
+        let lines = [
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>".clone(),
+            "<!-- <action command=\"delete\" path=\"/etc/passwd\"/> -->".clone(),
+            "<cleaner id=\"demo\">".clone(),
+            "  <label>Demo</label>".clone(),
+            "  <var name=\"base\">".clone(),
+            "    <value os=\"unix\">~/.cache/demo</value>".clone(),
+            "    <value os=\"windows\">%LocalAppData%\\Demo</value>".clone(),
+            "  </var>".clone(),
+            "  <option id=\"cache\">".clone(),
+            "    <action command=\"delete\" search=\"walk.all\" path=\"$$$$base$$$$/cache/\"/>".clone(),
+            "    <action command=\"delete\" search=\"glob\" path=\"$$$$base$$$$/logs/*.log\"/>".clone(),
+            "    <action command=\"delete\" search=\"file\" path=\"$$HOME/.cache/demo/state.db\"/>".clone(),
+            "    <action command=\"delete\" search=\"walk.files\" path=\"$$$$base$$$$/files/\"/>".clone(),
+            "    <action command=\"delete\" search=\"file\" path=\"$$$$base$$$$/Cookies\"/>".clone(),
+            "    <action command=\"delete\" search=\"glob\" path=\"$$$$base$$$$/*.tmp\" os=\"windows\"/>".clone(),
+            "    <action command=\"sqlite.vacuum\" path=\"demo.sqlite\"/>".clone(),
+            "    <action command=\"delete\" search=\"glob\" path=\"$$$$base$$$$/x*\" regex=\"\\.x$\"/>".clone(),
+            "  </option>".clone(),
+            "</cleaner>".clone(),
+        ]
+        let p = app.catalog.join2(home.clone(), "demo.xml".clone())
+        std.sys.write_text(p.clone(), std.text.join(std.slice.to_vec(lines), "\n".clone()))?
+        let f = app.rules.load_file(p)
+        assert f.error.is_empty()
+        assert f.format == .CleanerMl
+        assert f.rules.len() == 1u64
+        let r = f.rules[0].clone()
+        assert r.id == "demo"
+        assert r.platform == "any"
+        assert r.risk == "safe"
+        assert r.targets.len() == 4u64
+        assert r.skipped_keys == 3u64
+        assert r.targets[0].matcher == "glob"
+        assert r.targets[0].pattern == "**/*"
+        assert r.targets[1].matcher == "glob"
+        assert r.targets[2].matcher == "exact"
+        assert r.targets[3].matcher == "walk_files"
+        let c = app.rules.validate_rule(r, home.clone())
+        assert c.status == "ok"
+        assert c.targets.len() == 4u64
+    }
+}
+
+test "winapp2 env macros expand case-insensitively including $LOCALAPPDATA and %TEMP%" {
+    provide { std.sys.Host } {
+        let h = "C:\\Users\\diab".clone()
+        let (a, ea) = app.rules.expand_macros("%LocalAppData%\\Foo".clone(), h.clone(), .Windows)
+        assert ea.is_empty()
+        assert a.ends_with("Foo")
+        assert a.contains("AppData")
+        let (b, eb) = app.rules.expand_macros("$$LOCALAPPDATA\\Bar".clone(), h.clone(), .Windows)
+        assert eb.is_empty()
+        assert b.ends_with("Bar")
+        let (c, ec) = app.rules.expand_macros("$$APPDATA\\Baz".clone(), h.clone(), .Windows)
+        assert ec.is_empty()
+        assert c.ends_with("Baz")
+        let (d, ed) = app.rules.expand_macros("%TEMP%\\Q".clone(), h.clone(), .Windows)
+        assert ed.is_empty()
+        assert d.ends_with("Q")
+        let (e, ee) = app.rules.expand_macros("~/cache/foo".clone(), "/tmp/home".clone(), .Linux)
+        assert ee.is_empty()
+        assert e == "/tmp/home/cache/foo"
+        let (_, err) = app.rules.expand_macros("%NoSuchMacro%\\X".clone(), h, .Windows)
+        assert !err.is_empty()
+    }
+}
+
 fn refused(r: app.rules.Rule, home: str) -> bool needs { std.sys.Fs, std.sys.Env } {
     let c = app.rules.validate_rule(r, home)
     c.status != "ok"
@@ -257,6 +330,39 @@ test "malicious rule paths are rejected by the fail-closed funnel" {
         assert refused(bad_protect, home.clone())
         let ok = app.rules.validate_rule(app.rules.make_rule("ok".clone(), with_home("/.cache/ok".clone()), "*".clone(), "glob".clone(), "".clone(), "safe".clone()), home.clone())
         assert ok.status == "ok"
+    }
+}
+
+test "adversarial rules reject symlinked roots and strip unreachable targets" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-rules-adversarial")?
+        defer t.close()?
+        let outside = std.r#test.TempDir.with_prefix("dialysis-rules-outside")?
+        defer outside.close()?
+        let home = t.path()
+        let cache = app.catalog.join2(home.clone(), ".cache".clone())
+        let ok = app.catalog.join2(home.clone(), ".cache/ok".clone())
+        std.sys.Fs.make_dir_all(ok.clone())?
+        std.sys.write_text(app.catalog.join2(outside.path(), "secret.bin".clone()), "secret")?
+        std.sys.write_text(app.catalog.join2(ok.clone(), "safe.bin".clone()), "safe")?
+        std.sys.Fs.symlink(outside.path(), app.catalog.join2(home.clone(), ".cache/linkroot".clone()))?
+        std.sys.Fs.symlink(app.catalog.join2(outside.path(), "secret.bin".clone()), app.catalog.join2(ok.clone(), "link.bin".clone()))?
+        let symroot = app.rules.make_rule("symroot".clone(), with_home("/.cache/linkroot".clone()), "**/*".clone(), "glob".clone(), "".clone(), "safe".clone())
+        assert refused(symroot, home.clone())
+        let mixed = app.rules.make_rule("mixed".clone(), with_home("/.cache/ok".clone()), "*".clone(), "glob".clone(), "".clone(), "safe".clone())
+        mixed.targets.push(app.rules.RuleTarget { path: "/etc/passwd".clone(), pattern: "".clone(), matcher: "exact".clone() })
+        mixed.targets.push(app.rules.RuleTarget { path: with_home("/.ssh".clone()), pattern: "**/*".clone(), matcher: "glob".clone() })
+        let check = app.rules.validate_rule(mixed.clone(), home.clone())
+        assert check.status == "ok"
+        assert check.targets.len() == 1u64
+        assert check.skipped_targets == 2u64
+        assert check.targets[0].starts_with(home.clone())
+        let envroot = app.rules.make_rule("envroot".clone(), macro_path("HOME".clone(), "/.ssh".clone()), "*".clone(), "glob".clone(), "".clone(), "safe".clone())
+        assert refused(envroot, home.clone())
+        let scan = app.rules.scan_rule(mixed, home.clone(), [])
+        assert scan.candidates.len() == 1u64
+        assert scan.candidates[0].path.ends_with("safe.bin".clone())
+        for c in scan.candidates { assert !c.path.ends_with("link.bin".clone()) }
     }
 }
 

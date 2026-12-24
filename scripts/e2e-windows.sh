@@ -143,7 +143,8 @@ run_win history --json > "$TMP/history.json"
 python3 - "$TMP/history.json" <<'PY'
 import json, sys
 h = json.load(open(sys.argv[1]))
-assert h["command"] == "history" and h["count"] >= 9, h["count"]
+assert h["command"] == "history" and h["count"] >= 6, h["count"]
+assert {e["result"] for e in h["entries"]} == {"removed"}, h["entries"]
 PY
 
 run_win status --json > "$TMP/status.json"
@@ -151,7 +152,8 @@ python3 - "$TMP/status.json" <<'PY'
 import json, sys
 s = json.load(open(sys.argv[1]))
 assert s["command"] == "status" and s["os"] == "windows", s
-assert s["history_entries"] >= 9
+assert s["history_entries"] >= 6
+assert s["last_cleanup_items"] >= 1 and s["last_cleanup_bytes"] > 0
 PY
 
 echo "e2e-windows: PASS"

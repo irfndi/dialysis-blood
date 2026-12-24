@@ -10,6 +10,14 @@ permissions:
   issues: write
 
 jobs:
+  coverage-matrix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Coverage matrix matches summary
+        run: python3 scripts/measure-coverage.py --check
+
   test:
     runs-on: ubuntu-latest
     steps:

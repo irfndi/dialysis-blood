@@ -12,41 +12,45 @@ pub struct CleanerAlias {
     pub name: str,
     pub category: str,
     pub description: str,
+    pub markers: Vec<str>,
 }
 
-fn alias(name: str, category: str, description: str) -> CleanerAlias {
-    CleanerAlias { name: name.clone(), category: category.clone(), description: description.clone() }
+fn alias(name: str, category: str, description: str, markers: Vec<str>) -> CleanerAlias {
+    CleanerAlias { name: name.clone(), category: category.clone(), description: description.clone(), markers: markers.clone() }
 }
 
 // BleachBit-style cleaner names mapped onto Dialysis categories. Native
 // category ids (e.g. `cache.browsers`) are accepted as cleaner names too.
+// `markers` narrow the category to the declared roots whose path contains one
+// of them, so `npm.cache` touches npm's cache and nothing else. An empty list
+// means the cleaner is the whole category.
 pub fn aliases() -> Vec<CleanerAlias> {
     let out = Vec.new<CleanerAlias>()
-    out.push(alias("system.tmp".clone(), "tmp.user".clone(), "User temporary files".clone()))
-    out.push(alias("system.trash".clone(), "trash".clone(), "User trash / recycle bin".clone()))
-    out.push(alias("thumbnails.cache".clone(), "cache.user".clone(), "Thumbnail cache".clone()))
-    out.push(alias("fontconfig.cache".clone(), "cache.user".clone(), "Fontconfig cache".clone()))
-    out.push(alias("firefox.cache".clone(), "cache.browsers".clone(), "Firefox cache".clone()))
-    out.push(alias("google_chrome.cache".clone(), "cache.browsers".clone(), "Google Chrome cache".clone()))
-    out.push(alias("chromium.cache".clone(), "cache.browsers".clone(), "Chromium cache".clone()))
-    out.push(alias("brave.cache".clone(), "cache.browsers".clone(), "Brave cache".clone()))
-    out.push(alias("microsoft_edge.cache".clone(), "cache.browsers".clone(), "Microsoft Edge cache".clone()))
-    out.push(alias("vivaldi.cache".clone(), "cache.browsers".clone(), "Vivaldi cache".clone()))
-    out.push(alias("zen.cache".clone(), "cache.browsers".clone(), "Zen browser cache".clone()))
-    out.push(alias("slack.cache".clone(), "cache.electron".clone(), "Slack cache".clone()))
-    out.push(alias("discord.cache".clone(), "cache.electron".clone(), "Discord cache".clone()))
-    out.push(alias("code.cache".clone(), "cache.electron".clone(), "VS Code cache".clone()))
-    out.push(alias("npm.cache".clone(), "cache.devtools".clone(), "npm cache".clone()))
-    out.push(alias("pip.cache".clone(), "cache.devtools".clone(), "pip cache".clone()))
-    out.push(alias("uv.cache".clone(), "cache.devtools".clone(), "uv cache".clone()))
-    out.push(alias("cargo.cache".clone(), "cache.devtools".clone(), "Cargo cache".clone()))
-    out.push(alias("go.cache".clone(), "cache.devtools".clone(), "Go build cache".clone()))
-    out.push(alias("gradle.cache".clone(), "cache.devtools".clone(), "Gradle cache".clone()))
-    out.push(alias("nodejs.cache".clone(), "cache.devtools".clone(), "Node.js cache".clone()))
-    out.push(alias("flatpak.cache".clone(), "cache.flatpak".clone(), "Flatpak per-app caches".clone()))
-    out.push(alias("yay.cache".clone(), "cache.package".clone(), "yay build cache".clone()))
-    out.push(alias("paru.cache".clone(), "cache.package".clone(), "paru build cache".clone()))
-    out.push(alias("gpu_shader_cache".clone(), "gpu_shaders".clone(), "Opt-in GPU shader caches".clone()))
+    out.push(alias("system.tmp".clone(), "tmp.user".clone(), "User temporary files".clone(), []))
+    out.push(alias("system.trash".clone(), "trash".clone(), "User trash / recycle bin".clone(), []))
+    out.push(alias("thumbnails.cache".clone(), "cache.user".clone(), "Thumbnail cache".clone(), [".cache/thumbnails".clone()]))
+    out.push(alias("fontconfig.cache".clone(), "cache.user".clone(), "Fontconfig cache".clone(), [".cache/fontconfig".clone()]))
+    out.push(alias("firefox.cache".clone(), "cache.browsers".clone(), "Firefox cache".clone(), ["mozilla/firefox".clone()]))
+    out.push(alias("google_chrome.cache".clone(), "cache.browsers".clone(), "Google Chrome cache".clone(), ["google-chrome".clone(), "google/chrome".clone()]))
+    out.push(alias("chromium.cache".clone(), "cache.browsers".clone(), "Chromium cache".clone(), ["chromium".clone()]))
+    out.push(alias("brave.cache".clone(), "cache.browsers".clone(), "Brave cache".clone(), ["bravesoftware".clone()]))
+    out.push(alias("microsoft_edge.cache".clone(), "cache.browsers".clone(), "Microsoft Edge cache".clone(), ["microsoft-edge".clone(), "microsoft/edge".clone()]))
+    out.push(alias("vivaldi.cache".clone(), "cache.browsers".clone(), "Vivaldi cache".clone(), ["vivaldi".clone()]))
+    out.push(alias("zen.cache".clone(), "cache.browsers".clone(), "Zen browser cache".clone(), ["/zen".clone(), "\\zen".clone()]))
+    out.push(alias("slack.cache".clone(), "cache.electron".clone(), "Slack cache".clone(), [".config/slack".clone()]))
+    out.push(alias("discord.cache".clone(), "cache.electron".clone(), "Discord cache".clone(), [".config/discord".clone()]))
+    out.push(alias("code.cache".clone(), "cache.electron".clone(), "VS Code cache".clone(), [".config/code".clone()]))
+    out.push(alias("npm.cache".clone(), "cache.devtools".clone(), "npm cache".clone(), [".npm/_cacache".clone(), "npm-cache".clone()]))
+    out.push(alias("nodejs.cache".clone(), "cache.devtools".clone(), "Node.js cache".clone(), [".npm/_cacache".clone(), "npm-cache".clone()]))
+    out.push(alias("pip.cache".clone(), "cache.devtools".clone(), "pip cache".clone(), [".cache/pip".clone(), "pip/cache".clone()]))
+    out.push(alias("uv.cache".clone(), "cache.devtools".clone(), "uv cache".clone(), [".cache/uv".clone(), "uv/cache".clone()]))
+    out.push(alias("cargo.cache".clone(), "cache.devtools".clone(), "Cargo cache".clone(), [".cargo/registry/cache".clone()]))
+    out.push(alias("go.cache".clone(), "cache.devtools".clone(), "Go build cache".clone(), [".cache/go-build".clone(), "go-build".clone()]))
+    out.push(alias("gradle.cache".clone(), "cache.devtools".clone(), "Gradle cache".clone(), [".gradle/caches".clone()]))
+    out.push(alias("flatpak.cache".clone(), "cache.flatpak".clone(), "Flatpak per-app caches".clone(), []))
+    out.push(alias("yay.cache".clone(), "cache.package".clone(), "yay build cache".clone(), [".cache/yay".clone()]))
+    out.push(alias("paru.cache".clone(), "cache.package".clone(), "paru build cache".clone(), [".cache/paru".clone()]))
+    out.push(alias("gpu_shader_cache".clone(), "gpu_shaders".clone(), "Opt-in GPU shader caches".clone(), []))
     out
 }
 
@@ -64,17 +68,29 @@ fn cleaner_base(name: str) -> str {
 // Resolves a cleaner name (alias or native id) to a Dialysis category id, or
 // "" when unknown.
 pub fn resolve(name: str) -> str {
-    let base = cleaner_base(name.clone())
-    for a in aliases() {
-        if a.name == base { return a.category.clone() }
-    }
-    for c in app.catalog.categories() {
-        if std.text.lower(c.id.clone()) == base { return c.id.clone() }
-    }
-    "".clone()
+    let r = resolve_scoped(name)
+    r.category
 }
 
-const HELP_TEXT: str = "BleachBit-compatible front-end (Dialysis)\n\nUsage: bleachbit [options] <cleaner>[:option] ...\n\nCommands (exactly one):\n  -l, --list-cleaners     List cleaner names\n  -p, --preview           Preview what --clean would remove\n  -c, --clean             Remove the given cleaners\n  --sysinfo               Show OS, home and allow-list roots\n  -v, --version           Print version\n\nModifiers:\n  --preset                Add Dialysis tier-A defaults\n  --all-but-warning       Add all non-command categories\n  --except NAME           Exclude a cleaner (repeatable; --exclude is an alias)\n  --debug                 Debug output\n  --debug-log FILE        Write a debug summary to FILE\n  --no-delete-confirmation  Accepted (--clean never prompts, like BleachBit)\n  --json                  Machine-readable output (Dialysis extension)\n\nCleaner names are BleachBit-style (e.g. firefox.cache, system.tmp) or native\nDialysis category ids (e.g. cache.browsers, tmp.user).\n\nRefused honestly with exit 1: --shred, --overwrite, --wipe-empty-space, --gui,\n--update-winapp2, --comms-check, --context-menu.\n"
+pub struct Resolved {
+    pub category: str,
+    pub markers: Vec<str>,
+}
+
+/// Resolves a cleaner name to its category and the path markers that narrow
+/// it, or an empty category when unknown.
+pub fn resolve_scoped(name: str) -> Resolved {
+    let base = cleaner_base(name.clone())
+    for a in aliases() {
+        if a.name == base { return Resolved { category: a.category.clone(), markers: a.markers.clone() } }
+    }
+    for c in app.catalog.categories() {
+        if std.text.lower(c.id.clone()) == base { return Resolved { category: c.id.clone(), markers: [] } }
+    }
+    Resolved { category: "".clone(), markers: [] }
+}
+
+const HELP_TEXT: str = "BleachBit-compatible front-end (Dialysis)\n\nUsage: bleachbit [options] <cleaner>[:option] ...\n\nCommands (exactly one):\n  -l, --list-cleaners     List cleaner names\n  -p, --preview           Preview what --clean would remove\n  -c, --clean             Remove the given cleaners\n  --sysinfo               Show OS, home and allow-list roots\n  -v, --version           Print version\n\nModifiers:\n  --preset                Add Dialysis tier-A defaults\n  --all-but-warning       Add all non-command categories\n  --except NAME           Exclude a cleaner (repeatable; --exclude is an alias)\n  --debug                 Debug output\n  --debug-log FILE        Write a debug summary to FILE\n  --no-delete-confirmation  Accepted (--clean never prompts, like BleachBit)\n  --json                  Machine-readable output (Dialysis extension)\n\nCleaner names are BleachBit-style (e.g. firefox.cache, system.tmp) or native\nDialysis category ids (e.g. cache.browsers, tmp.user). A BleachBit cleaner name\nonly touches the cache roots its name implies (npm.cache -> ~/.npm/_cacache,\nfirefox.cache -> Firefox caches); a native category id cleans that whole\ncategory.\n\nRefused honestly with exit 1: --shred, --overwrite, --wipe-empty-space, --gui,\n--update-winapp2, --comms-check, --context-menu.\n"
 
 pub struct Parsed {
     pub command: str
@@ -296,30 +312,41 @@ fn clean_cmd(p: Parsed, home: str) -> u8 needs { std.sys.Fs, std.sys.Process, st
     let cats = app.catalog.categories()
     let only = Vec.new<str>()
     let skip = Vec.new<str>()
+    let scopes = Vec.new<app.cleaner.Scope>()
     for c in p.cleaners {
-        let resolved = resolve(c.clone())
-        if resolved.is_empty() {
+        let r = resolve_scoped(c.clone())
+        if r.category.is_empty() {
             let m = "unknown cleaner: ".clone()
             m.push(c.clone())
             return usage_fail(m)
         }
         let exists = false
-        for cat in cats { if cat.id == resolved { exists = true } }
+        for cat in cats { if cat.id == r.category { exists = true } }
         if !exists {
             let m = "cleaner not available on this platform: ".clone()
             m.push(c.clone())
             return usage_fail(m)
         }
-        only.push(resolved)
+        only.push(r.category.clone())
+        if r.markers.len() > 0u64 {
+            scopes.push(app.cleaner.Scope { category: r.category.clone(), markers: r.markers.clone() })
+        }
     }
+    let broad = Vec.new<str>()
     if p.preset {
-        for cat in cats {
-            if cat.tier == 1u8 && cat.default_on && !cat.is_command { only.push(cat.id.clone()) }
+        for cat in cats.clone() {
+            if cat.tier == 1u8 && cat.default_on && !cat.is_command {
+                only.push(cat.id.clone())
+                broad.push(cat.id.clone())
+            }
         }
     }
     if p.all_but_warning {
-        for cat in cats {
-            if !cat.is_command { only.push(cat.id.clone()) }
+        for cat in cats.clone() {
+            if !cat.is_command {
+                only.push(cat.id.clone())
+                broad.push(cat.id.clone())
+            }
         }
     }
     for e in p.excl {
@@ -334,7 +361,8 @@ fn clean_cmd(p: Parsed, home: str) -> u8 needs { std.sys.Fs, std.sys.Process, st
     if only.len() == 0u64 {
         return usage_fail("no cleaners specified (give cleaner names or --preset)".clone())
     }
-    let dry = p.command == "preview"
+    let dry = p.command == "preview" || env_dry_run()
+    if app.catalog.is_root() { return usage_fail("refusing to run as root".clone()) }
     if p.debug {
         let line = "bleachbit[debug]: mapped cleaners to categories [".clone()
         line.push(std.text.join(only.clone(), ","))
@@ -343,9 +371,17 @@ fn clean_cmd(p: Parsed, home: str) -> u8 needs { std.sys.Fs, std.sys.Process, st
         line.push("\n")
         eprint(line)
     }
-    let cc = app.CleanCmd {
+    let active_scopes = Vec.new<app.cleaner.Scope>()
+    for s in scopes {
+        let is_broad = false
+        for b in broad.clone() { if b == s.category { is_broad = true } }
+        if !is_broad { active_scopes.push(s.clone()) }
+    }
+    let state_dir = app.safety.user_state_dir(home.clone())
+    let opts = app.cleaner.CleanOpts {
         dry_run: dry
-        yes: !dry
+        log: true
+        yes: true
         json: p.json
         verbose: false
         debug: p.debug
@@ -357,9 +393,27 @@ fn clean_cmd(p: Parsed, home: str) -> u8 needs { std.sys.Fs, std.sys.Process, st
         skip
         categories: []
         mole_whitelist: false
-        rules_path: []
+        rules: []
+        scopes: active_scopes
     }
-    let code = app.compat.compat_exit(app.run_clean_cmd(cc))
+    let outcome = app.cleaner.perform_clean(opts, home, state_dir)
+    if !outcome.error.is_empty() {
+        let m = "bleachbit: ".clone()
+        m.push(outcome.error.clone())
+        eprint(m)
+    } else if p.json {
+        out_json_text(std.json.encode(outcome.report))
+    } else {
+        app.commands.print_clean(outcome.report, false)
+    }
+    let code = app.compat.compat_exit(outcome.exit_code)
     if !p.debug_log.is_empty() { write_debug_log(p.debug_log.clone(), p.clone(), code) }
     code
+}
+
+fn env_dry_run() -> bool needs { std.sys.Env } {
+    if std.sys.Env.var("DIALYSIS_DRY_RUN".clone()) is .Some(v) {
+        if v == "1" || v == "true" { return true }
+    }
+    false
 }
