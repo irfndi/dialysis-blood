@@ -1,0 +1,23 @@
+# AUR PKGBUILD template.
+# Publish by copying to an AUR repository named `dialysis`:
+#   git clone ssh://aur@aur.archlinux.org/dialysis.git
+# Update pkgver and sha256sums from the release's SHA256SUMS.txt.
+pkgname=dialysis
+pkgver=0.0.1
+pkgrel=1
+pkgdesc="Fast, safe, open-source disk cleaner with a CLI and TUI, written in Blood"
+arch=('x86_64' 'aarch64')
+url="https://github.com/irfndi/dialysis-blood"
+license=('MIT')
+options=('!strip')
+
+_archmap_x86_64="x64"
+_archmap_aarch64="arm64"
+_asset="dialysis-linux-${_archmap_${CARCH}:-x64}.tar.gz"
+source=("${_asset}::https://github.com/irfndi/dialysis-blood/releases/download/v${pkgver}/${_asset}")
+sha256sums=('SKIP')
+
+package() {
+  install -Dm755 "${srcdir}/dialysis" "${pkgdir}/usr/bin/dialysis"
+  install -Dm644 /dev/null "${pkgdir}/usr/share/doc/${pkgname}/README.md" 2>/dev/null || true
+}

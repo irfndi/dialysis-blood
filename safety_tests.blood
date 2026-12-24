@@ -1,0 +1,111 @@
+namespace app.safety_tests
+
+fn seed_next(x: u64) -> u64 {
+    let a = std.u64.wrapping_mul(x, 6364136223846793005u64)
+    std.u64.wrapping_add(a, 1442695040888963407u64)
+}
+
+test "lexical validator rejects adversarial paths" {
+    let home = "/home/tester".clone()
+    let root = "/home/tester/.cache/thumbnails".clone()
+    let bad = [
+        "",
+        ".",
+        "relative/path",
+        "/tmp/foo/../bar",
+        "/home/tester/.cache/thumbnails/../secret",
+        "/",
+        "/etc/passwd",
+        "/bin/sh",
+        "/sbin/init",
+        "/usr/bin/env",
+        "/boot/vmlinuz",
+        "/dev/null",
+        "/proc/self/environ",
+        "/sys/kernel",
+        "/var/lib/dpkg",
+        "/home/tester",
+        "/home/tester/.ssh/id_rsa",
+        "/home/tester/.gnupg/secring.gpg",
+        "/home/tester/.config",
+        "/home/tester/.local/share",
+        "/home/tester/.cache/thumbnails",
+        "/home/tester/.cache/thumbnails2/file",
+        "/home/tester/.cache/thumbnails/Login Data",
+        "/home/tester/.cache/thumbnails/Cookies",
+        "/home/tester/.cache/thumbnails/a\tb",
+        "/home/tester/.cache/thumbnails/a\nb",
+        "/home/tester/.cache/thumbnails/a\u{1}b",
+    ]
+    for p in bad {
+        let v = app.safety.lexical_candidate(p.clone(), root.clone(), home.clone())
+        assert !v.allowed
+    }
+    let good = "/home/tester/.cache/thumbnails/a.png"
+    let ok = app.safety.lexical_candidate(good, root, home)
+    assert ok.allowed
+}
+
+test "symlink candidates and symlink ancestors are rejected" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-sym")?
+        defer t.close()?
+        let home = t.path()
+        let root = t.join(".cache/thumbnails")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let target_dir = t.join("outside")?
+        std.sys.Fs.make_dir_all(target_dir.clone())?
+        let secret = target_dir.clone()
+        let secret = app.catalog.join2(secret.clone(), "secret.txt".clone())
+        std.sys.write_text(secret.clone(), "keep")?
+        let link = root.clone()
+        let link = app.catalog.join2(link.clone(), "link".clone())
+        std.sys.Fs.symlink(target_dir.clone(), link.clone())?
+        let cand_symlink = app.safety.validate_candidate(link.clone(), root.clone(), home.clone())
+        assert !cand_symlink.allowed
+        let through = link.clone()
+        let through = app.catalog.join2(through.clone(), "secret.txt".clone())
+        let cand_ancestor = app.safety.validate_candidate(through, root.clone(), home.clone())
+        assert !cand_ancestor.allowed
+        let file = root.clone()
+        let file = app.catalog.join2(file.clone(), "ok.txt".clone())
+        std.sys.write_text(file.clone(), "data")?
+        let cand_ok = app.safety.validate_candidate(file, root, home)
+        assert cand_ok.allowed
+    }
+}
+
+test "path validator property fuzz" (seed: u64) {
+    let home = "/home/tester".clone()
+    let root = "/home/tester/.cache/thumbnails".clone()
+    let parts = ["..", ".", "thumbnails", "secret", "", " ", "a", "é", "缓存", "x\u{0}y", "x\ty", "a/b", "....", "Thumbnails", "-rf"]
+    let prefixes = ["", "/", "/home/tester/", "/home/tester/.cache/thumbnails/", "/home/tester/.cache/thumbnails/../../etc/", "/etc/", "relative/"]
+    let s = seed + 1u64
+    let n: u64 = 0
+    while n < 1000u64 {
+        s = seed_next(s)
+        let p0 = (s % 6u64)
+        s = seed_next(s)
+        let a0 = (s % 14u64)
+        s = seed_next(s)
+        let a1 = (s % 14u64)
+        s = seed_next(s)
+        let a2 = (s % 14u64)
+        let candidate = prefixes[p0].clone()
+        candidate.push(parts[a0].clone())
+        candidate.push("/")
+        candidate.push(parts[a1].clone())
+        candidate.push("/")
+        candidate.push(parts[a2].clone())
+        let v = app.safety.lexical_candidate(candidate.clone(), root.clone(), home.clone())
+        if v.allowed {
+            assert app.safety.is_absolute(candidate.clone())
+            assert !app.safety.has_relative_component(candidate.clone())
+            assert !app.safety.has_control(candidate.clone())
+            let norm = std.path.normalize(candidate.clone())
+            assert app.safety.is_strict_descendant(norm.clone(), root.clone())
+            assert app.safety.denied_reason(norm, home.clone()).is_none()
+        }
+        n += 1u64
+    }
+}

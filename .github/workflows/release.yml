@@ -1,0 +1,107 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.0.1)"
+        required: true
+        default: "v0.0.1"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-latest
+            binary: dialysis
+            asset: dialysis-linux-x64.tar.gz
+            archive: tar
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+            binary: dialysis
+            asset: dialysis-linux-arm64.tar.gz
+            archive: tar
+          - target: windows-x64
+            runner: windows-latest
+            binary: dialysis.exe
+            asset: dialysis-windows-x64.zip
+            archive: zip
+          - target: macos-arm64
+            runner: macos-latest
+            binary: dialysis
+            asset: dialysis-macos-arm64.tar.gz
+            archive: tar
+          - target: macos-x64
+            runner: macos-13
+            binary: dialysis
+            asset: dialysis-macos-x64.tar.gz
+            archive: tar
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Blood
+        shell: bash
+        run: |
+          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch Blood dependencies
+        shell: bash
+        run: blood pkg fetch
+
+      - name: Build ${{ matrix.target }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          blood build -o "${{ matrix.binary }}"
+          chmod +x "${{ matrix.binary }}" || true
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            python3 -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); z.write(sys.argv[2], arcname='dialysis.exe'); z.close()" "${{ matrix.asset }}" "${{ matrix.binary }}"
+          else
+            tar -czf "${{ matrix.asset }}" "${{ matrix.binary }}"
+          fi
+          sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256" 2>/dev/null || shasum -a 256 "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Build checksums
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          ls -la
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/dialysis-*
+            dist/SHA256SUMS.txt

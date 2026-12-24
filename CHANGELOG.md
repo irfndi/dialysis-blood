@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to Dialysis are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Releases are versioned with [Changesets](https://github.com/changesets/changesets).
+
+## [0.0.1] - 2026-12-24
+
+### Added
+- Blood 0.0.21 package (`package.blood`, `entry: app.main`) producing a single
+  native `dialysis` binary.
+- CLI subcommands `clean`, `analyze`, `status`, `history`, and `config` with
+  derived parsing, global `--dry-run`, `--yes`, `--json`, `--verbose`,
+  `--no-color`, plus `--gpu-shaders`, `--system`, `--only`, `--skip`.
+- Linux tier-A catalog: allow-listed `~/.cache` directories, dev-tool caches,
+  browser and Electron caches, user temp files older than 7 days, and the
+  freedesktop trash matched by `.trashinfo`.
+- Safety model: fail-closed declared-root allow-list, single path-validation
+  funnel (absolute, no `..`/`.` components, control-character rejection,
+  symlink and ancestor-symlink rejection, deny-list, mount-point check),
+  size measurement before delete, dry-run from the same scan path, permanent
+  clean with explicit confirmation, unreadable whitelist refusal, JSONL
+  operations log, and no network/telemetry.
+- Single-column `pkg/tui` terminal UI with category sizes, selection,
+  dry-run toggle, review/confirm, and quit.
+- Quality layers: Blood unit/property tests, seeded fuzz sweeps, end-to-end
+  tests against the fixture binary, PTY TUI smoke test, a TLA+ safety state
+  machine checked by everystate, and Lean 4 containment proofs.
+- Distribution: `install.sh`, GitHub release workflow building Linux x64/arm64,
+  Windows x64, and macOS binaries, Homebrew formula template, Scoop manifest,
+  and an AUR PKGBUILD note.
+- Failure reporting: `scripts/report-failure.mjs` files or updates deduplicated
+  GitHub issues with reproduction data from CI and scheduled fuzz runs.
+
+[0.0.1]: https://github.com/irfndi/dialysis-blood/releases/tag/v0.0.1

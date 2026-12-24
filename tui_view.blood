@@ -1,0 +1,334 @@
+namespace app.tui_view
+
+@derive(Copy)
+enum Msg { None }
+
+@derive(Copy)
+struct State {
+    cursor: u64,
+    selected_mask: u64,
+    count: u64,
+    dry_run: bool,
+    phase: u8,
+}
+
+struct Row {
+    id: str,
+    title: str,
+    bytes: u64,
+    items: u64,
+    status: str,
+    selectable: bool,
+}
+
+fn build_rows(home: str) -> Vec<Row> needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let rows = Vec.new<Row>()
+    let wl = app.safety.load_whitelist(home.clone())
+    let whitelist = Vec.new<str>()
+    if wl.ok { whitelist = wl.entries }
+    for cat in app.catalog.categories() {
+        if cat.is_command {
+            rows.push(Row { id: cat.id.clone(), title: cat.title.clone(), bytes: 0u64, items: 0u64, status: "opt-in (needs --system)".clone(), selectable: false })
+            continue
+        }
+        let scan = app.catalog.scan_category(cat.clone(), home.clone(), whitelist.clone(), false)
+        let bytes: u64 = 0
+        for c in scan.candidates { bytes += c.bytes }
+        let n = scan.candidates.len()
+        let status = "ready".clone()
+        if !scan.skipped_reason.is_empty() {
+            status = "skipped: ".clone()
+            status.push(scan.skipped_reason.clone())
+        } else if n == 0u64 {
+            status = "empty".clone()
+        }
+        rows.push(Row { id: cat.id.clone(), title: cat.title.clone(), bytes, items: n, status, selectable: true })
+    }
+    rows
+}
+
+fn selected_bit(mask: u64, idx: u64) -> bool {
+    if idx >= 64u64 { return false }
+    (mask >> idx) & 1u64 == 1u64
+}
+
+fn toggle_bit(mask: u64, idx: u64) -> u64 {
+    if idx >= 64u64 { return mask }
+    mask ^ (1u64 << idx)
+}
+
+fn selected_total(rows: Vec<Row>, mask: u64) -> u64 {
+    let total: u64 = 0
+    let i: u64 = 0
+    for r in rows {
+        if selected_bit(mask, i) { total += r.bytes }
+        i += 1u64
+    }
+    total
+}
+
+fn draw_list(s: State, rows: Vec<Row>, mut v: tui.View<Msg>) {
+    v.col(tui.Box { padding: .all(1) }) { mut v =>
+        v.text("Dialysis — safe disk cleaner", .{ bold: true })
+        let sub = "Linux · dry run: ".clone()
+        if s.dry_run { sub.push("ON  (d toggles)") } else { sub.push("OFF (permanent deletion)  (d toggles)") }
+        v.text(sub, .{ dim: true })
+        v.text("", .{})
+        let i: u64 = 0
+        for r in rows {
+            let line = "".clone()
+            if i == s.cursor { line.push("▸ ") } else { line.push("  ") }
+            if selected_bit(s.selected_mask, i) && r.selectable { line.push("[✓] ") } else { line.push("[ ] ") }
+            line.push(r.id.clone())
+            line.push(" — ")
+            line.push(r.title.clone())
+            line.push("  ")
+            line.push(app.commands.format_bytes(r.bytes))
+            line.push("  ")
+            std.text.push_u64(mut line, r.items)
+            line.push(" items  ")
+            line.push(r.status.clone())
+            if i == s.cursor { v.text(line, .{ bold: true }) } else { v.text(line, .{}) }
+            i += 1u64
+        }
+        v.text("", .{})
+        let total_line = "Total selected: ".clone()
+        total_line.push(app.commands.format_bytes(selected_total(rows, s.selected_mask)))
+        v.text(total_line, .{ bold: true })
+        v.text("↑/↓ move · Space toggle · a all · d dry-run · Enter review · q quit", .{ dim: true })
+    }
+}
+
+fn draw_review(s: State, rows: Vec<Row>, mut v: tui.View<Msg>) {
+    v.col(tui.Box { padding: .all(1) }) { mut v =>
+        v.text("Review — confirm selection", .{ bold: true })
+        if s.dry_run {
+            v.text("Mode: DRY RUN (nothing will be removed)", .{ bold: true })
+        } else {
+            v.text("Mode: PERMANENT DELETE (clean removes caches permanently)", .{ bold: true })
+        }
+        v.text("", .{})
+        let i: u64 = 0
+        for r in rows {
+            if selected_bit(s.selected_mask, i) && r.selectable {
+                let line = "  ✓ ".clone()
+                line.push(r.id.clone())
+                line.push("  ")
+                line.push(app.commands.format_bytes(r.bytes))
+                line.push("  ")
+                std.text.push_u64(mut line, r.items)
+                line.push(" items")
+                v.text(line, .{})
+            }
+            i += 1u64
+        }
+        v.text("", .{})
+        let total = "Total: ".clone()
+        total.push(app.commands.format_bytes(selected_total(rows, s.selected_mask)))
+        v.text(total, .{ bold: true })
+        v.text("y / Enter confirm · any other key cancel", .{ dim: true })
+    }
+}
+
+fn draw(s: State, rows: Vec<Row>, mut v: tui.View<Msg>) {
+    if s.phase == 1u8 {
+        draw_review(s, rows, mut v)
+    } else {
+        draw_list(s, rows, mut v)
+    }
+}
+
+fn on_key(mut s: State, ev: terminal.Event, choice: std.sync.Channel<u8>, mask_ch: std.sync.Channel<u64>) -> tui.Action {
+    let is_up = tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) || tui.matches_chord(tui.chord('k', 0), ev)
+    let is_down = tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) || tui.matches_chord(tui.chord('j', 0), ev)
+    let is_space = tui.matches_chord(tui.chord(' ', 0), ev)
+    let is_enter = tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev)
+    let is_quit = tui.matches_chord(tui.chord('q', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev)
+    let is_a = tui.matches_chord(tui.chord('a', 0), ev)
+    let is_d = tui.matches_chord(tui.chord('d', 0), ev)
+    let is_y = tui.matches_chord(tui.chord('y', 0), ev) || tui.matches_chord(tui.chord('Y', 0), ev)
+
+    if s.phase == 1u8 {
+        if is_y || is_enter {
+            s.phase = 2u8
+            let result: u8 = if s.dry_run { 1u8 } else { 2u8 }
+            let _ = std.sync.Channel.try_send(mask_ch, s.selected_mask)
+            let _ = std.sync.Channel.try_send(choice, result)
+            return .Quit
+        }
+        s.phase = 0u8
+        return .Redraw
+    }
+    if s.phase != 0u8 {
+        if is_quit { return .Quit }
+        return .None
+    }
+    if is_quit { return .Quit }
+    if is_up {
+        if s.cursor > 0u64 { s.cursor -= 1u64 }
+        return .Redraw
+    }
+    if is_down {
+        if s.cursor + 1u64 < s.count { s.cursor += 1u64 }
+        return .Redraw
+    }
+    if is_space {
+        s.selected_mask = toggle_bit(s.selected_mask, s.cursor)
+        return .Redraw
+    }
+    if is_a {
+        if s.selected_mask == 0u64 {
+            let m: u64 = 0
+            let i: u64 = 0
+            while i < s.count && i < 64u64 {
+                m |= (1u64 << i)
+                i += 1u64
+            }
+            s.selected_mask = m
+        } else {
+            s.selected_mask = 0u64
+        }
+        return .Redraw
+    }
+    if is_d {
+        s.dry_run = !s.dry_run
+        return .Redraw
+    }
+    if is_enter {
+        if s.selected_mask != 0u64 {
+            s.phase = 1u8
+            return .Redraw
+        }
+        return .None
+    }
+    .None
+}
+
+fn default_mask(rows: Vec<Row>) -> u64 {
+    let mask: u64 = 0
+    let i: u64 = 0
+    for r in rows {
+        if r.selectable && r.id != "gpu_shaders" {
+            mask |= (1u64 << i)
+        }
+        i += 1u64
+    }
+    mask
+}
+
+/// Interactive TUI: single-column category list with sizes, selection,
+/// dry-run toggle, review/confirm and quit.
+pub fn run_tui() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+        let home = app.safety.user_home()
+        if home.is_empty() { return 1u8 }
+        let state_dir = app.safety.user_state_dir(home.clone())
+        if app.catalog.is_root() { return 3u8 }
+        let rows = build_rows(home.clone())
+        let count = rows.len()
+        let mask = default_mask(rows.clone())
+        let choice = std.sync.Channel.new<u8>(4)
+        let mask_ch = std.sync.Channel.new<u64>(4)
+        let inbox = std.sync.Channel.new<Msg>(16)
+        let config = tui.RunConfig { title: "Dialysis" }
+        let rt = tui.Runtime.new<Msg>(80u16, 24u16, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
+        let wake = terminal.WakeChannel.open()
+        let state = State { cursor: 0u64, selected_mask: mask, count, dry_run: true, phase: 0u8 }
+        let rows_draw = rows.clone()
+        let rows_draw2 = rows.clone()
+        let status = tui.run(
+            mut rt, mut state, config, wake, inbox,
+            { mut s, mut v => draw(s, rows_draw.clone(), mut v) },
+            { mut s, move msg => { let _ = s; let _ = msg; tui.Action.Redraw } },
+            { mut s, ev, _ => on_key(mut s, ev, choice, mask_ch) },
+        )
+        let _ = status
+        terminal.WakeChannel.close(move wake)
+        std.sync.Channel.release(inbox)
+        let picked: u8 = 0
+        match std.sync.Channel.try_recv(choice) {
+            .Ok(v) => { picked = v }
+            .Err(_) => { picked = 0u8 }
+        }
+        let final_mask = match std.sync.Channel.try_recv(mask_ch) {
+            .Ok(v) => { v }
+            .Err(_) => { 0u64 }
+        }
+        std.sync.Channel.release(choice)
+        std.sync.Channel.release(mask_ch)
+        if picked == 0u8 { return 0u8 }
+        let ids = Vec.new<str>()
+        let i: u64 = 0
+        for r in rows {
+            if selected_bit(final_mask, i) && r.selectable { ids.push(r.id.clone()) }
+            i += 1u64
+        }
+        let opts = app.cleaner.CleanOpts {
+            dry_run: picked == 1u8,
+            log: true,
+            yes: true,
+            json: false,
+            verbose: false,
+            debug: false,
+            no_color: true,
+            gpu_shaders: false,
+            system: false,
+            only: [],
+            skip: [],
+            categories: ids,
+        }
+        let outcome = app.cleaner.perform_clean(opts, home, state_dir)
+        if !outcome.error.is_empty() {
+            app.commands.print_clean(outcome.report, false)
+            return outcome.exit_code
+        }
+        app.commands.print_clean(outcome.report, false)
+        outcome.exit_code
+    }
+
+test "tui renders category list and review screen" {
+    let rows = Vec.new<Row>()
+    rows.push(Row { id: "cache.user".clone(), title: "Cache · user apps".clone(), bytes: 2048u64, items: 2u64, status: "ready".clone(), selectable: true })
+    rows.push(Row { id: "system.journal".clone(), title: "System · journal".clone(), bytes: 0u64, items: 0u64, status: "opt-in".clone(), selectable: false })
+    let st = State { cursor: 0u64, selected_mask: 1u64, count: 2u64, dry_run: true, phase: 0u8 }
+    let app = tui.TestApp.new<Msg>(100u16, 20u16)
+    let rows_draw = rows.clone()
+    app.draw { mut v => draw(st, rows_draw.clone(), mut v) }
+    assert app.contains("Dialysis")
+    assert app.contains("cache.user")
+    assert app.contains("dry run: ON")
+    assert app.contains("Total selected")
+    let st2 = State { cursor: 0u64, selected_mask: 1u64, count: 2u64, dry_run: false, phase: 1u8 }
+    app.draw { mut v => draw(st2, rows.clone(), mut v) }
+    assert app.contains("Review")
+    assert app.contains("PERMANENT DELETE")
+}
+
+test "tui keyboard selects, toggles dry-run and confirms" {
+    let ch = std.sync.Channel.new<u8>(4)
+    let mch = std.sync.Channel.new<u64>(4)
+    let st = State { cursor: 0u64, selected_mask: 0u64, count: 2u64, dry_run: true, phase: 0u8 }
+    let space = terminal.Event.Key { code: ' ', mods: 0u8, kind: terminal.KEY_PRESS }
+    let a1 = on_key(mut st, space, ch, mch)
+    let _ = a1
+    assert st.selected_mask == 1u64
+    let down = terminal.Event.Key { code: terminal.KEY_DOWN, mods: 0u8, kind: terminal.KEY_PRESS }
+    let a2 = on_key(mut st, down, ch, mch)
+    let _ = a2
+    assert st.cursor == 1u64
+    let d = terminal.Event.Key { code: 'd', mods: 0u8, kind: terminal.KEY_PRESS }
+    let a3 = on_key(mut st, d, ch, mch)
+    let _ = a3
+    assert !st.dry_run
+    let enter = terminal.Event.Key { code: terminal.KEY_ENTER, mods: 0u8, kind: terminal.KEY_PRESS }
+    let a4 = on_key(mut st, enter, ch, mch)
+    let _ = a4
+    assert st.phase == 1u8
+    let y = terminal.Event.Key { code: 'y', mods: 0u8, kind: terminal.KEY_PRESS }
+    let a5 = on_key(mut st, y, ch, mch)
+    let _ = a5
+    assert st.phase == 2u8
+    let picked = match std.sync.Channel.try_recv(ch) { .Ok(v) => v, .Err(_) => 0u8 }
+    assert picked == 2u8
+    std.sync.Channel.release(ch)
+    std.sync.Channel.release(mch)
+}

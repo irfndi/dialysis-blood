@@ -1,0 +1,35 @@
+namespace app.cli_tests
+
+test "derived CLI parses all commands, flags and positionals" {
+    let clean = cli.parse<app.Cmd>(["clean", "--dry-run", "--json", "--only", "cache.user", "--only", "trash", "--skip", "tmp.user", "--gpu-shaders", "cache.devtools"])?
+    if clean is .Clean(c) {
+        assert c.dry_run && c.json && c.gpu_shaders
+        assert c.only.len() == 2u64 && c.only[0] == "cache.user" && c.only[1] == "trash"
+        assert c.skip.len() == 1u64 && c.skip[0] == "tmp.user"
+        assert c.categories.len() == 1u64 && c.categories[0] == "cache.devtools"
+    } else { assert false }
+    let analyze = cli.parse<app.Cmd>(["analyze", "/tmp", "--depth", "2", "--top", "3", "--largest", "5", "--json"])?
+    if analyze is .Analyze(a) {
+        assert a.depth == 2u64 && a.top == 3u64 && a.largest == 5u64 && a.json
+        assert a.paths.len() == 1u64 && a.paths[0] == "/tmp"
+    } else { assert false }
+    let defaults = cli.parse<app.Cmd>(["analyze"])?
+    if defaults is .Analyze(a) {
+        assert a.depth == 4u64 && a.top == 15u64 && a.largest == 10u64
+    } else { assert false }
+    let status = cli.parse<app.Cmd>(["status", "--watch", "--interval", "5s", "--json"])?
+    if status is .Status(st) { assert st.watch && st.interval == "5s" && st.json } else { assert false }
+    let history = cli.parse<app.Cmd>(["history", "--json"])?
+    if history is .History(h) { assert h.json } else { assert false }
+    let config = cli.parse<app.Cmd>(["config", "--json"])?
+    if config is .Config(co) { assert co.json } else { assert false }
+}
+
+test "unknown subcommand, flag and missing option value are usage errors (exit 2)" {
+    let a = try { let _ = cli.parse<app.Cmd>(["frobnicate".clone()])?; 0u8 } catch { u => u.code }
+    assert a == 2u8
+    let b = try { let _ = cli.parse<app.Cmd>(["clean", "--nope".clone()])?; 0u8 } catch { u => u.code }
+    assert b == 2u8
+    let c = try { let _ = cli.parse<app.Cmd>(["clean", "--only".clone()])?; 0u8 } catch { u => u.code }
+    assert c == 2u8
+}

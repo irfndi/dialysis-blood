@@ -1,0 +1,269 @@
+namespace app.cleaner
+
+pub struct CleanOpts {
+    pub dry_run: bool,
+    pub log: bool,
+    pub yes: bool,
+    pub json: bool,
+    pub verbose: bool,
+    pub debug: bool,
+    pub no_color: bool,
+    pub gpu_shaders: bool,
+    pub system: bool,
+    pub only: Vec<str>,
+    pub skip: Vec<str>,
+    pub categories: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct CategoryResult {
+    pub id: str,
+    pub title: str,
+    pub tier: u8,
+    pub bytes: u64,
+    pub items: u64,
+    pub status: str,
+    pub reason: str,
+}
+
+@derive(std.Json)
+pub struct CleanReport {
+    pub command: str,
+    pub os: str,
+    pub version: str,
+    pub dry_run: bool,
+    pub total_bytes: u64,
+    pub categories: Vec<CategoryResult>,
+    pub items: Vec<app.catalog.ItemResult>,
+    pub not_cleaned: Vec<app.catalog.ItemResult>,
+}
+
+pub struct CleanOutcome {
+    pub report: CleanReport
+    pub exit_code: u8
+    pub error: str
+}
+
+pub struct Selection {
+    pub cats: Vec<app.catalog.Category>
+    pub error: str
+}
+
+pub fn select_categories(opts: CleanOpts, cats: Vec<app.catalog.Category>) -> Selection {
+    let selected = Vec.new<app.catalog.Category>()
+    let explicit = Vec.new<str>()
+    for c in opts.categories { explicit.push(c.clone()) }
+    for c in opts.only { explicit.push(c.clone()) }
+    if explicit.len() > 0u64 {
+        for id in explicit {
+            match app.catalog.find_category(cats, id) {
+                .Some(cat) => {
+                    let seen = false
+                    for s in selected {
+                        if s.id == cat.id { seen = true }
+                    }
+                    if !seen { selected.push(cat) }
+                }
+                .None => {
+                    let msg = "unknown category: ".clone()
+                    msg.push(id)
+                    return Selection { cats: [], error: msg }
+                }
+            }
+        }
+    } else {
+        for c in cats {
+            if c.tier == 1u8 && c.default_on { selected.push(c.clone()) }
+        }
+    }
+    if opts.gpu_shaders {
+        let has = false
+        for s in selected { if s.id == "gpu_shaders" { has = true } }
+        if !has {
+            if app.catalog.find_category(cats, "gpu_shaders".clone()) is .Some(c) { selected.push(c) }
+        }
+    }
+    if opts.system {
+        let has = false
+        for s in selected { if s.id == "system.journal" { has = true } }
+        if !has {
+            if app.catalog.find_category(cats, "system.journal".clone()) is .Some(c) { selected.push(c) }
+        }
+    }
+    let final = Vec.new<app.catalog.Category>()
+    for c in app.catalog.categories() {
+        let wanted = false
+        for s in selected {
+            if s.id == c.id { wanted = true }
+        }
+        for id in opts.skip {
+            if id == c.id { wanted = false }
+        }
+        if wanted { final.push(c.clone()) }
+    }
+    Selection { cats: final, error: "" }
+}
+
+fn log_entry(enabled: bool, state_dir: str, run_id: str, ts: str, cat: str, path: str, bytes: u64, result: str, reason: str) needs { std.sys.Fs, std.sys.Env } {
+    if !enabled { return }
+    if !app.history.logging_enabled() { return }
+    let entry = app.history.HistoryEntry {
+        ts: ts.clone()
+        run_id: run_id.clone()
+        command: "clean".clone()
+        category: cat.clone()
+        path: path.clone()
+        bytes
+        result: result.clone()
+        reason: reason.clone()
+    }
+    app.history.append_entry(state_dir, entry)
+}
+
+fn run_command_category(cat: app.catalog.Category, opts: CleanOpts, home: str, state_dir: str, run_id: str, ts: str, mut report_items: Vec<app.catalog.ItemResult>) -> (CategoryResult, u8) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if !opts.system {
+        let reason = "needs sudo (opt-in; run: journalctl --vacuum-size=100M)".clone()
+        report_items.push(app.catalog.ItemResult { category: cat.id.clone(), path: "", bytes: 0u64, status: "skipped", reason: reason.clone() })
+        log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), "", 0u64, "skipped", reason.clone())
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason }, 4u8)
+    }
+    if opts.dry_run {
+        report_items.push(app.catalog.ItemResult { category: cat.id.clone(), path: cat.command.clone(), bytes: 0u64, status: "dry-run", reason: "command" })
+        log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), cat.command.clone(), 0u64, "dry-run", "command")
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 1u64, status: "planned", reason: cat.command.clone() }, 0u8)
+    }
+    let cmd = std.sys.command("journalctl")
+    std.sys.arg(mut cmd, "--vacuum-size=100M")
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => {
+        let reason = "journalctl not available".clone()
+        report_items.push(app.catalog.ItemResult { category: cat.id.clone(), path: "", bytes: 0u64, status: "skipped", reason: reason.clone() })
+        log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), "", 0u64, "skipped", reason.clone())
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason }, 4u8)
+    } }
+    let ok = match out.status { .Code { code } => code == 0u8, _ => false }
+    if ok {
+        report_items.push(app.catalog.ItemResult { category: cat.id.clone(), path: cat.command.clone(), bytes: 0u64, status: "removed", reason: "" })
+        log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), cat.command.clone(), 0u64, "removed", "command")
+        (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 1u64, status: "removed", reason: cat.command.clone() }, 0u8)
+    } else {
+        let reason = "journalctl failed (needs elevation)".clone()
+        report_items.push(app.catalog.ItemResult { category: cat.id.clone(), path: cat.command.clone(), bytes: 0u64, status: "skipped", reason: reason.clone() })
+        log_entry(opts.log, state_dir, run_id, ts, cat.id.clone(), cat.command.clone(), 0u64, "skipped", reason.clone())
+        (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason }, 4u8)
+    }
+}
+
+/// Builds the plan and (unless dry_run) deletes candidates through the
+/// single removal funnel. The scan used for the preview is the same one
+/// used for execution.
+pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    let cats = app.catalog.categories()
+    let sel = select_categories(opts, cats)
+    if !sel.error.is_empty() {
+        return CleanOutcome {
+            report: CleanReport { command: "clean", os: "linux", version: "0.0.1", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
+            exit_code: 2u8
+            error: sel.error
+        }
+    }
+    let wl = app.safety.load_whitelist(home)
+    if !wl.ok {
+        return CleanOutcome {
+            report: CleanReport { command: "clean", os: "linux", version: "0.0.1", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
+            exit_code: 3u8
+            error: "whitelist file exists but is unreadable; refusing to run".clone()
+        }
+    }
+    let run_id = app.history.new_run_id()
+    let ts = app.history.now_rfc3339()
+    let results = Vec.new<CategoryResult>()
+    let items = Vec.new<app.catalog.ItemResult>()
+    let not_cleaned = Vec.new<app.catalog.ItemResult>()
+    let total: u64 = 0
+    let exit_code: u8 = 0
+    let safety_refused = false
+    let partial = false
+
+    for cat in sel.cats {
+        if cat.is_command {
+            let (cr, code) = run_command_category(cat.clone(), CleanOpts { dry_run: opts.dry_run, log: opts.log, yes: opts.yes, json: opts.json, verbose: opts.verbose, debug: opts.debug, no_color: opts.no_color, gpu_shaders: opts.gpu_shaders, system: opts.system, only: [], skip: [], categories: [] }, home, state_dir, run_id.clone(), ts.clone(), mut items)
+            if code == 4u8 { partial = true }
+            results.push(cr)
+            continue
+        }
+        let scan = app.catalog.scan_category(cat.clone(), home, wl.entries, opts.gpu_shaders)
+        if !scan.skipped_reason.is_empty() {
+            let reason = scan.skipped_reason.clone()
+            results.push(CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason: reason.clone() })
+            let skip_item = app.catalog.ItemResult { category: cat.id.clone(), path: "", bytes: 0u64, status: "skipped", reason: reason.clone() }
+            not_cleaned.push(skip_item.clone())
+            items.push(skip_item)
+            log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), "", 0u64, "skipped", reason)
+            partial = true
+            continue
+        }
+        for r in scan.refused {
+            not_cleaned.push(r.clone())
+            items.push(r.clone())
+            log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), r.path.clone(), 0u64, "refused", r.reason.clone())
+            safety_refused = true
+        }
+        for w in scan.whitelisted {
+            not_cleaned.push(w.clone())
+            items.push(w.clone())
+            log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), w.path.clone(), 0u64, "skipped", "whitelisted".clone())
+        }
+        let cat_bytes: u64 = 0
+        let cat_items: u64 = 0
+        let cat_failed = false
+        for cand in scan.candidates {
+            if opts.dry_run {
+                let reason = "planned (dry-run; clean deletes permanently)".clone()
+                let item = app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: cand.bytes, status: "dry-run", reason: reason.clone() }
+                items.push(item)
+                cat_bytes += cand.bytes
+                cat_items += 1u64
+                log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), cand.path.clone(), cand.bytes, "dry-run", reason)
+                continue
+            }
+            let (ok, reason) = app.catalog.remove_path(cand.path.clone(), cand.root.clone(), home)
+            if ok {
+                let item = app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: cand.bytes, status: "removed", reason: "" }
+                items.push(item)
+                cat_bytes += cand.bytes
+                cat_items += 1u64
+                log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), cand.path.clone(), cand.bytes, "removed", "")
+            } else {
+                let item = app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: 0u64, status: "refused", reason: reason.clone() }
+                items.push(item.clone())
+                not_cleaned.push(item)
+                log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), cand.path.clone(), 0u64, "skipped", reason.clone())
+                cat_failed = true
+                safety_refused = true
+            }
+        }
+        let status = if cat_failed {
+            "partial"
+        } else if cat_items == 0u64 {
+            if scan.refused.len() > 0u64 { "partial" } else { "empty" }
+        } else if opts.dry_run {
+            "planned"
+        } else {
+            "removed"
+        }
+        let reason = if cat_items == 0u64 && status == "empty" { "nothing to clean".clone() } else { "".clone() }
+        results.push(CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: cat_bytes, items: cat_items, status, reason })
+        total += cat_bytes
+    }
+
+    if safety_refused {
+        exit_code = 3u8
+    } else if partial {
+        exit_code = 4u8
+    }
+    CleanOutcome {
+        report: CleanReport { command: "clean".clone(), os: "linux".clone(), version: "0.0.1".clone(), dry_run: opts.dry_run, total_bytes: total, categories: results, items, not_cleaned }
+        exit_code
+        error: ""
+    }
+}

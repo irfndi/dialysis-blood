@@ -1,0 +1,307 @@
+<p align="center">
+  <img src="assets/banner.svg" alt="Dialysis banner" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/irfndi/dialysis-blood/actions/workflows/ci.yml"><img src="https://github.com/irfndi/dialysis-blood/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/version-v0.0.1-38bdf8" alt="Version v0.0.1">
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="License MIT">
+  <img src="https://img.shields.io/badge/written%20in-Blood-7dd3fc" alt="Written in Blood">
+</p>
+
+<p align="center">
+  <strong>A fast, safe, open-source disk cleaner with a CLI and TUI.</strong><br>
+  Written in <a href="https://blood-lang.org">Blood</a> — one native executable, no runtime, no telemetry.
+</p>
+
+Dialysis measures first and deletes only what it can prove is safe: every
+removal passes one fail-closed path validator that checks a declared allow-list
+root, rejects `..` and relative components, rejects symlinks and symlinked
+ancestors, and re-validates at the deletion boundary. Dry-run previews come
+from the exact same scan that performs real deletion.
+
+> **Milestone 1** is Linux-first at user privilege: allow-listed `~/.cache`
+> directories, dev-tool caches, browser/Electron caches, user temp files older
+> than 7 days, and the freedesktop trash. Windows and macOS catalogs, plus
+> `purge`, `installers`, `uninstall`, and `optimize`, arrive in later milestones.
+
+---
+
+## Hero
+
+### Interactive TUI
+
+![Dialysis TUI](assets/tui.svg)
+
+Single-column category list with live sizes, selection, dry-run toggle
+(default **on**), review/confirm, and quit. Built on Blood's `pkg/tui`.
+
+### `dialysis clean --dry-run`
+
+![dialysis clean --dry-run](assets/clean-dry-run.svg)
+
+### ASCII demo
+
+```text
+$ dialysis clean --dry-run
+Dialysis clean · Linux · dry run
+  ✓ cache.user              5 items  3.5 MB
+  ✓ cache.devtools          2 items 15.2 MB
+  ✓ cache.browsers          2 items  5.5 MB
+  ✓ cache.electron          1 items  1.2 MB
+  ✓ trash                   2 items  3.6 MB
+Next: 29.0 MB across 5 categories. Re-run without --dry-run to remove.
+
+$ dialysis clean --yes
+Dialysis clean · Linux
+  ✓ cache.user              5 items  3.5 MB
+  ✓ cache.devtools          2 items 15.2 MB
+  ...
+Total: 29.0 MB freed across 5 categories.
+
+$ dialysis analyze ~ --json | jq '.scan_status, .total_bytes'
+"complete"
+123456789
+```
+
+---
+
+## Install
+
+Binaries are the primary channel: Blood compiles to a single native executable.
+
+### One-line script (Linux & macOS)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/irfndi/dialysis-blood/main/install.sh | sh
+```
+
+The script detects your OS/arch, downloads `dialysis-<os>-<arch>.tar.gz` from
+GitHub Releases, verifies it against `SHA256SUMS.txt`, and installs to
+`~/.local/bin/dialysis`. Options:
+
+```sh
+# Pin a version and a prefix
+curl -fsSL https://raw.githubusercontent.com/irfndi/dialysis-blood/main/install.sh | sh -s -- --version v0.0.1 --prefix /usr/local/bin
+```
+
+### Homebrew (tap)
+
+```sh
+brew install irfndi/tap/dialysis
+```
+
+Tap repository setup (manual, one-time): create `irfndi/homebrew-tap`, copy
+[`packaging/homebrew/dialysis.rb`](packaging/homebrew/dialysis.rb) to
+`Formula/dialysis.rb`, and replace the `sha256` placeholders with the values
+from the release's `SHA256SUMS.txt`.
+
+### Scoop (Windows)
+
+```powershell
+scoop bucket add irfndi https://github.com/irfndi/scoop-bucket
+scoop install dialysis
+```
+
+Copy [`packaging/scoop/dialysis.json`](packaging/scoop/dialysis.json) into an
+`irfndi/scoop-bucket` repository and replace the hash placeholder from the
+release's `SHA256SUMS.txt`. Windows cleaning catalogs are scheduled for a later
+milestone; the Windows binary currently ships the same read-only `status`,
+`history`, and `config` commands and refuses destructive paths outside the
+declared roots.
+
+### AUR (Arch Linux)
+
+Copy [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) into an AUR repository
+named `dialysis`, update `pkgver`/`sha256sums` from the release checksums, and
+publish with the usual AUR workflow.
+
+### winget
+
+A winget manifest can wrap the same `dialysis-windows-x64.zip` release asset
+(`ManifestVersion: 1.6.0`, `InstallerType: zip`, `NestedInstallerType: portable`).
+Publishing to `microsoft/winget-pkgs` is a manual step requiring a fork and PR.
+
+### Build from source
+
+Requires Blood 0.0.21 and Clang 16+.
+
+```sh
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood pkg lock
+blood build -o dialysis
+./dialysis --version
+```
+
+---
+
+## Usage
+
+```sh
+dialysis                       # interactive TUI (requires a TTY; otherwise help)
+dialysis clean [category ...]  # clean selected categories (default: tier A)
+dialysis analyze [path]        # read-only disk usage breakdown
+dialysis status                # read-only snapshot (disk, top consumers, last cleanup)
+dialysis history               # show the operations log
+dialysis config                # show roots, allow-list and whitelist
+```
+
+### Commands
+
+| Command | Purpose | Key flags | Deletes? |
+|---|---|---|---|
+| `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--system`, `--json`, `--verbose/-v`, `--debug`, `--no-color` | Yes, permanently, after confirmation |
+| `analyze [path]` | Directory tree sizes and largest files | `--depth N`, `--top N`, `--largest N`, `--json` | No |
+| `status` | Disk free/total, top cache consumers, last cleanup | `--json`, `--watch`, `--interval 2s` | No |
+| `history` | Operations log from `history.jsonl` | `--json` | No |
+| `config` | Declared roots, allow-list categories, whitelist status | `--json` | No |
+
+Global behavior: `--dry-run` (or `DIALYSIS_DRY_RUN=1`) prints the plan and
+removes nothing. Without `--dry-run`, an interactive TTY shows the plan and
+asks `Proceed? [y/N]`; non-interactive use requires `--yes`. `NO_COLOR` is
+respected.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | Runtime error |
+| `2` | Usage error (unknown command/flag/category) |
+| `3` | Refused: validation or safety (root, failed validator, unreadable whitelist, missing `--yes` non-interactively) |
+| `4` | Partial: some categories or items were skipped |
+
+`--json` prints a single stable object per command; `items` are arrays of
+`{category, path, bytes, status, reason}`.
+
+### Linux categories (milestone 1)
+
+| Category | Default | Roots / behavior | Priv |
+|---|---|---|---|
+| `cache.user` | on | `~/.cache/thumbnails`, `~/.cache/fontconfig` (allow-listed subdirectories only) | U |
+| `cache.devtools` | on | `~/.cache/{pip,uv,yarn,pnpm,go-build,ms-playwright,puppeteer,JetBrains}`, `~/.npm/_cacache`, `~/.cargo/registry/cache`, `~/go/pkg/mod/cache/download`, `~/.gradle/caches` | U |
+| `cache.browsers` | on | Firefox/Chrome/Chromium/Brave/Edge caches and Firefox `*/cache2` profiles; skipped while the browser is running | U |
+| `cache.electron` | on | Known Slack, VS Code, Cursor, Discord, Obsidian `Cache`, `Code Cache`, `GPUCache`, `Partitions` dirs | U |
+| `tmp.user` | on | Own files in `/tmp` and `/var/tmp` older than 7 days | U |
+| `trash` | on | `~/.local/share/Trash/{files,info}` entries matched by `.trashinfo` | U |
+| `gpu_shaders` | off | Mesa/NVIDIA shader caches behind `--gpu-shaders` | U |
+| `system.journal` | off | `journalctl --vacuum-size=100M` behind `--system`; no `sudo` is invoked by Dialysis | S |
+
+Unknown `~/.cache` directories and everything outside the declared roots are
+reported under "not cleaned" and left untouched.
+
+### Config and whitelist
+
+Dialysis keeps a whitelist at `~/.config/dialysis/whitelist` (one absolute path
+per line, `#` comments allowed). Whitelisted paths and their children are
+skipped. If the whitelist file exists but cannot be read, `clean` aborts with
+exit code `3` (fail closed). The operations log is JSON Lines at
+`~/.local/state/dialysis/history.jsonl` (override with `XDG_STATE_HOME` or
+`DIALYSIS_STATE_DIR`); disable logging with `DIALYSIS_NO_OPLOG=1`.
+
+---
+
+## Safety model
+
+1. **Fail closed.** Nothing is deleted unless the target is a strict descendant
+   of a declared root after validation. Unknown paths are reported, never
+   guessed.
+2. **Declared roots.** Every category declares its roots; a root itself is
+   never a deletion target.
+3. **Single validation funnel** (`app.safety.validate_candidate`):
+   - rejects empty, relative, control-character, and `.`/`..` component paths;
+   - rejects candidates that are symlinks and any symlink ancestor under the root;
+   - canonicalizes and requires the resolved path to remain strictly under the
+     resolved declared root;
+   - checks a deny-list first: `/`, system roots (`/bin`, `/sbin`, `/usr`
+     except `/usr/local`, `/etc`, `/boot`, `/dev`, `/proc`, `/sys`, `/var/lib`,
+     macOS system paths), home itself, `~/.ssh`, `~/.gnupg`,
+     `~/.password-store`, `~/.config` and `~/.local/share` themselves, browser
+     credential files (`Login Data`, `Cookies`, `key4.db`, …);
+   - rejects mount points (device mismatch with the parent).
+4. **Dry-run shows the truth.** The same scan feeds the preview and execution;
+   dry-run stops before the deletion funnel.
+5. **Size before delete.** Sizes are measured with a bounded recursive walk
+   that skips symlinks and other filesystems.
+6. **Re-validation at delete time.** `remove_path` runs the validator again
+   immediately before `remove`/`remove_tree` (TOCTOU guard). Recoverable flows
+   can route through the freedesktop Trash helper; `clean` states "permanent"
+   explicitly.
+7. **Confirmation.** Interactive `Proceed? [y/N]`; non-interactive requires
+   `--yes`; running as root is refused.
+8. **Operations log.** JSONL with timestamp, command, category, path, bytes,
+   result, reason, and run id. No network, no telemetry, no self-update.
+9. **Test hooks.** `DIALYSIS_TEST_ROOT` points the whole catalog at a sandbox
+   home; `DIALYSIS_DRY_RUN=1` forces dry-run.
+
+---
+
+## Testing and formal verification
+
+The weight is on deep and adversarial checks rather than shallow unit coverage.
+
+| Layer | Command | What it checks |
+|---|---|---|
+| Blood tests | `blood test` | CLI parsing, path validator adversarial cases, symlink attacks, size accounting, dry-run/real clean invariants, whitelist refusal, JSONL history, headless TUI |
+| Seeded fuzz | `./scripts/fuzz.sh` | Path-validator property fuzz (1000 cases/seed) and category-resolver fuzz (200 cases/seed); override `DIALYSIS_FUZZ_SEEDS=0:64` |
+| End-to-end | `./scripts/e2e.sh` | Builds the real binary and drives it against a temp fixture HOME: dry-run deletes nothing, real clean removes only allow-listed paths, history/analyze/status/config JSON, exit codes, unreadable whitelist, and a TUI smoke under a real PTY |
+| TLA+ model | `./scripts/check-tla.sh` | `specs/cleaner.tla` state machine (`SCAN → PLAN → CONFIRM → DELETE`, plus dry-run/cancel) checked with [everystate](https://github.com/mattzcarey/everystate); invariants: only allow-listed paths deleted, roots never deleted, dry-run and unconfirmed plans never delete. `cleaner_broken.tla` proves the check can fail |
+| Lean 4 proofs | `./scripts/check-lean.sh` | `formal/Cleaner.lean` models root containment and normalization: accepted paths are strictly under a declared root, accepted paths stay under that root after normalization, parent escapes are rejected, and the root itself is never accepted |
+
+CI (`.github/workflows/ci.yml`) runs every layer on `ubuntu-latest` for each PR.
+
+### Failure reports and issues
+
+`scripts/report-failure.mjs` turns a failed subprocess into a GitHub issue (or
+comments on the existing open one, deduplicated by fingerprint). The CI and
+scheduled fuzz workflows call it automatically on failure, with the exact
+command, seed, commit, OS, log tail, and artifact names. See
+[`docs/failure-reports.md`](docs/failure-reports.md) for the report format and
+how to reproduce from an issue.
+
+---
+
+## Release and versioning
+
+- Version starts at **0.0.1** (`package.blood`, `package.json`, `CHANGELOG.md`).
+- [Changesets](https://github.com/changesets/changesets) tracks changes in
+  `.changeset/`; `.github/workflows/changesets.yml` opens a version PR on
+  `main`. Merging it bumps the version and runs `scripts/publish-tag.sh`, which
+  creates `vX.Y.Z` and pushes the tag.
+- Pushing a `v*` tag (or dispatching `release.yml` with a tag) builds
+  `linux-x64`, `linux-arm64`, `windows-x64`, `macos-arm64`, and `macos-x64`,
+  archives them, writes `SHA256SUMS.txt`, and attaches everything to the GitHub
+  Release.
+- Manual release: bump `package.blood`, `package.json`, and `CHANGELOG.md`, then
+  `git tag vX.Y.Z && git push origin vX.Y.Z`.
+- Cross-compiling notes: Linux builds natively (arm64 on an arm64 runner);
+  Windows can also be cross-linked with `lld` + `xwin`; macOS requires a macOS
+  runner.
+
+---
+
+## Repository layout
+
+```text
+package.blood        Blood manifest (entry app.main, tui dependency)
+main.blood           derived CLI subcommands and dispatch
+safety.blood         single path-validation funnel, deny-list, whitelist
+catalog.blood        Linux category catalog, scanning, sizing, removal, trash
+cleaner.blood        category selection, plan/execute pipeline, JSON report
+commands.blood       analyze/status/history/config, formatting
+history.blood        JSONL operations log
+tui_view.blood       pkg/tui interactive category list
+*_tests.blood        Blood unit/property tests
+specs/               TLA+ safety model + everystate configs
+formal/              Lean 4 containment proofs
+scripts/             e2e, fuzz, asset capture, failure reporting
+packaging/           Homebrew, Scoop, AUR templates
+assets/              banner/logo and captured screenshots
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE). Dialysis is a clean-room implementation in Blood;
+it copies behaviour and safety posture from prior art (mole, BleachBit,
+Czkawka, gdu, dust), never GPL code.
