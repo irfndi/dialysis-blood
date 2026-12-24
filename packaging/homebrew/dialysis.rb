@@ -10,13 +10,10 @@ class Dialysis < Formula
   license "MIT"
 
   on_macos do
-    if Hardware::CPU.arm?
-      url "https://github.com/irfndi/dialysis-blood/releases/download/v#{version}/dialysis-macos-arm64.tar.gz"
-      sha256 "REPLACE_WITH_MACOS_ARM64_SHA256"
-    else
-      url "https://github.com/irfndi/dialysis-blood/releases/download/v#{version}/dialysis-macos-x64.tar.gz"
-      sha256 "REPLACE_WITH_MACOS_X64_SHA256"
-    end
+    odie "dialysis v#{version} provides macOS arm64 (Apple Silicon) builds only" unless Hardware::CPU.arm?
+
+    url "https://github.com/irfndi/dialysis-blood/releases/download/v#{version}/dialysis-macos-arm64.tar.gz"
+    sha256 "REPLACE_WITH_MACOS_ARM64_SHA256"
   end
 
   on_linux do

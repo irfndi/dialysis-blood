@@ -70,7 +70,12 @@ $ dialysis analyze ~ --json | jq '.scan_status, .total_bytes'
 
 Binaries are the primary channel: Blood compiles to a single native executable.
 
-### One-line script (Linux & macOS)
+Supported release assets for **v0.0.1**: `linux-x64`, `linux-arm64`,
+`windows-x64`, and `macos-arm64` (Apple Silicon). Intel macOS (`macos-x64`) is
+not built: `macos-13` runners are retired, Blood cannot link `macos-x64` from
+Linux, and it is deferred to a later release.
+
+### One-line script (Linux & macOS arm64)
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/irfndi/dialysis-blood/main/install.sh | sh
@@ -78,7 +83,8 @@ curl -fsSL https://raw.githubusercontent.com/irfndi/dialysis-blood/main/install.
 
 The script detects your OS/arch, downloads `dialysis-<os>-<arch>.tar.gz` from
 GitHub Releases, verifies it against `SHA256SUMS.txt`, and installs to
-`~/.local/bin/dialysis`. Options:
+`~/.local/bin/dialysis`. It refuses unsupported combinations such as Intel
+macOS. Options:
 
 ```sh
 # Pin a version and a prefix
@@ -270,14 +276,15 @@ how to reproduce from an issue.
   `main`. Merging it bumps the version and runs `scripts/publish-tag.sh`, which
   creates `vX.Y.Z` and pushes the tag.
 - Pushing a `v*` tag (or dispatching `release.yml` with a tag) builds
-  `linux-x64`, `linux-arm64`, `windows-x64`, `macos-arm64`, and `macos-x64`,
-  archives them, writes `SHA256SUMS.txt`, and attaches everything to the GitHub
-  Release.
+  `linux-x64`, `linux-arm64`, `windows-x64`, and `macos-arm64`, archives them,
+  writes `SHA256SUMS.txt`, and attaches everything to the GitHub Release.
 - Manual release: bump `package.blood`, `package.json`, and `CHANGELOG.md`, then
   `git tag vX.Y.Z && git push origin vX.Y.Z`.
 - Cross-compiling notes: Linux builds natively (arm64 on an arm64 runner);
-  Windows can also be cross-linked with `lld` + `xwin`; macOS requires a macOS
-  runner.
+  `windows-x64` is cross-linked on Ubuntu with `lld`, MSVC/UCRT import libs
+  from `xwin`, and a link-only `BLOOD_CC` wrapper; macOS arm64 builds natively
+  on `macos-latest` (Apple Silicon). `macos-x64` is not shipped for v0.0.1 —
+  `macos-13` is retired and Blood cannot link it from Linux.
 
 ---
 

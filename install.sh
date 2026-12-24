@@ -37,6 +37,11 @@ case "$ARCH_RAW" in
   *) echo "install: unsupported architecture $ARCH_RAW" >&2; exit 1 ;;
 esac
 
+if [ "$OS" = "macos" ] && [ "$ARCH" = "x64" ]; then
+  echo "install: macOS x86_64 is not supported in this release (macOS arm64 / Apple Silicon only)" >&2
+  exit 1
+fi
+
 ASSET="dialysis-${OS}-${ARCH}.tar.gz"
 if [ -n "$VERSION" ]; then
   BASE="https://github.com/${REPO}/releases/download/${VERSION}"
