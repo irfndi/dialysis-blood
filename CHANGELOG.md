@@ -21,6 +21,13 @@ Releases are versioned with [Changesets](https://github.com/changesets/changeset
   arrays for `x86_64` and `aarch64` and pins real checksums.
 
 ### Fixed
+- Homebrew, AUR and Scoop packages now install only the `dialysis` binary by
+  default instead of also creating `mo`, `mole` and `bleachbit` aliases, so
+  Homebrew linking no longer fails beside the real `mole` formula and AUR/Scoop
+  installs no longer collide with existing `mole`/BleachBit packages. The
+  formula caveats, Scoop notes, PKGBUILD comments and README document the
+  opt-in alias commands; package CI pre-seeds an existing `/opt/homebrew/bin/mole`
+  (and equivalents for Linux/Scoop/AUR), asserts `dialysis` is on `PATH`.
 - Operations log (`history.jsonl`) records only real removals; `--dry-run`
   previews, refused and skipped items no longer append entries (#10).
 - `status` "Last cleanup" reports the last run's total bytes and item count,
