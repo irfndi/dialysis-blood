@@ -223,8 +223,9 @@ jobs:
               command -v dialysis
               dialysis --version
               pacman -Ql dialysis
-              ! pacman -Ql dialysis | grep -Eq '/usr/bin/(mo|mole|bleachbit)$'
+              ! pacman -Ql dialysis | grep -Eq "/usr/bin/(mo|mole|bleachbit)$"
               # The documented opt-in alias works.
+              mkdir -p /usr/local/bin
               ln -sf /usr/bin/dialysis /usr/local/bin/mole
               /usr/local/bin/mole --version
             '
