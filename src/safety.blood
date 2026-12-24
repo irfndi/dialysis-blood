@@ -590,11 +590,63 @@ pub fn load_whitelist(home: str) -> Whitelist needs { std.sys.Fs } {
     Whitelist { ok: true, entries }
 }
 
+pub fn find_glob(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == 42u8 || b == 63u8 { return true }
+        i += 1u64
+    }
+    false
+}
+
+fn fold_path(p: app.platform.Platform, s: str) -> str {
+    if p == .Windows { std.text.lower(s) } else { s.clone() }
+}
+
+/// Shell-style glob match where `*` matches any run of characters (including
+/// separators) and `?` matches one character. Iterative with backtracking so
+/// adversarial patterns stay linear and never recurse.
+pub fn glob_match(pattern: str, text: str) -> bool {
+    let pi: u64 = 0
+    let ti: u64 = 0
+    let star_p: u64 = std.u64.MAX
+    let star_t: u64 = 0
+    while ti < text.len() {
+        if pi < pattern.len() && (pattern.byte(pi) == text.byte(ti) || pattern.byte(pi) == 63u8) {
+            pi += 1u64
+            ti += 1u64
+        } else if pi < pattern.len() && pattern.byte(pi) == 42u8 {
+            star_p = pi
+            star_t = ti
+            pi += 1u64
+        } else if star_p != std.u64.MAX {
+            pi = star_p + 1u64
+            star_t += 1u64
+            ti = star_t
+        } else {
+            return false
+        }
+    }
+    while pi < pattern.len() && pattern.byte(pi) == 42u8 { pi += 1u64 }
+    pi == pattern.len()
+}
+
 pub fn is_whitelisted(path: str, entries: Vec<str>) -> bool {
-    let p = normalize_on(app.platform.host(), path)
+    let host = app.platform.host()
+    let p = normalize_on(host, path)
     for e in entries {
-        let n = normalize_on(app.platform.host(), e)
-        if p == n || under_or_equal_in(app.platform.host(), p.clone(), n) { return true }
+        if find_glob(e.clone()) {
+            let np = fold_path(host, p.clone())
+            let base = fold_path(host, normalize_on(host, e.clone()))
+            if glob_match(base.clone(), np.clone()) { return true }
+            let subtree = base.clone()
+            subtree.push("/*")
+            if glob_match(subtree, np.clone()) { return true }
+            continue
+        }
+        let n = normalize_on(host, e)
+        if p == n || under_or_equal_in(host, p.clone(), n) { return true }
     }
     false
 }

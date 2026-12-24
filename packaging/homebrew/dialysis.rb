@@ -28,6 +28,9 @@ class Dialysis < Formula
 
   def install
     bin.install "dialysis"
+    bin.install_symlink "dialysis" => "mo"
+    bin.install_symlink "dialysis" => "mole"
+    bin.install_symlink "dialysis" => "bleachbit"
   end
 
   test do

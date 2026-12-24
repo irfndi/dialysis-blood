@@ -6,35 +6,39 @@ const VERSION: str = "0.0.1"
 @derive(cli.Command)
 pub struct CleanCmd {
     @cli.Command(long: "dry-run", help: "Preview the plan; remove nothing")
-    dry_run: bool,
+    pub dry_run: bool,
     @cli.Command(long: "yes", short: "y", help: "Skip the confirmation prompt")
-    yes: bool,
+    pub yes: bool,
     @cli.Command(long: "json", help: "Machine-readable JSON output")
-    json: bool,
+    pub json: bool,
     @cli.Command(long: "verbose", short: "v", help: "List every planned entry")
-    verbose: bool,
+    pub verbose: bool,
     @cli.Command(long: "debug", help: "Debug output")
-    debug: bool,
+    pub debug: bool,
     @cli.Command(long: "no-color", help: "Disable color output")
-    no_color: bool,
+    pub no_color: bool,
     @cli.Command(long: "gpu-shaders", help: "Include GPU shader caches (tier B)")
-    gpu_shaders: bool,
+    pub gpu_shaders: bool,
     @cli.Command(long: "system", help: "Include opt-in system commands (journal, package managers, reports)")
-    system: bool,
+    pub system: bool,
     @cli.Command(long: "docker", help: "Include Docker disk usage report and prune (tier B)")
-    docker: bool,
+    pub docker: bool,
     @cli.Command(long: "only", value_name: "CAT", help: "Only these categories (repeatable)")
-    only: Vec<str>,
+    pub only: Vec<str>,
     @cli.Command(long: "skip", value_name: "CAT", help: "Skip these categories (repeatable)")
-    skip: Vec<str>,
+    pub skip: Vec<str>,
     @cli.Command(positional: true, help: "Categories to clean")
-    categories: Vec<str>,
+    pub categories: Vec<str>,
+    @cli.Command(long: "mole-whitelist", help: "Also honour ~/.config/mole/whitelist (read-only)")
+    pub mole_whitelist: bool,
+    @cli.Command(long: "rules-path", value_name: "FILE", help: "Load a rule corpus (mcdu/FreeMyDisk TOML, winapp2 INI; repeatable)")
+    pub rules_path: Vec<str>,
 }
 
 @derive(cli.Command)
 pub struct AnalyzeCmd {
     @cli.Command(long: "json", help: "Machine-readable JSON output")
-    json: bool,
+    pub json: bool,
     @cli.Command(long: "depth", default: "4", help: "Depth for largest-file scan")
     depth: u64,
     @cli.Command(long: "top", default: "15", help: "Top-level entries to show")
@@ -48,7 +52,7 @@ pub struct AnalyzeCmd {
 @derive(cli.Command)
 pub struct StatusCmd {
     @cli.Command(long: "json", help: "Machine-readable JSON output")
-    json: bool,
+    pub json: bool,
     @cli.Command(long: "watch", help: "Refresh continuously")
     watch: bool,
     @cli.Command(long: "interval", default: "2s", help: "Watch interval (e.g. 2s)")
@@ -58,13 +62,23 @@ pub struct StatusCmd {
 @derive(cli.Command)
 pub struct HistoryCmd {
     @cli.Command(long: "json", help: "Machine-readable JSON output")
-    json: bool,
+    pub json: bool,
+    @cli.Command(long: "limit", default: "0", help: "Show at most N most recent entries (0 = all)")
+    pub limit: u64,
 }
 
 @derive(cli.Command)
 pub struct ConfigCmd {
     @cli.Command(long: "json", help: "Machine-readable JSON output")
-    json: bool,
+    pub json: bool,
+}
+
+@derive(cli.Command)
+pub struct RulesCmd {
+    @cli.Command(long: "rules-path", value_name: "FILE", help: "Rule corpus file (mcdu/FreeMyDisk TOML, winapp2 INI; repeatable)")
+    pub paths: Vec<str>,
+    @cli.Command(long: "json", help: "Machine-readable JSON output")
+    pub json: bool,
 }
 
 @cli.Command(name: "dialysis", version: "0.0.1", about: "Safe, fast, open-source disk cleaner")
@@ -75,6 +89,7 @@ pub enum Cmd {
     Status(StatusCmd),
     History(HistoryCmd),
     Config(ConfigCmd),
+    Rules(RulesCmd),
 }
 
 fn out_text(s: str) needs { std.sys.Stdio } {
@@ -113,7 +128,7 @@ fn prompt_yes(question: str) -> bool needs { std.sys.Stdio } {
     t == "y" || t == "Y" || t == "yes"
 }
 
-fn to_clean_opts(c: CleanCmd, dry_run: bool, log: bool, yes: bool) -> app.cleaner.CleanOpts {
+fn to_clean_opts(c: CleanCmd, dry_run: bool, log: bool, yes: bool, rules: Vec<app.rules.Rule>) -> app.cleaner.CleanOpts {
     app.cleaner.CleanOpts {
         dry_run
         log
@@ -128,10 +143,12 @@ fn to_clean_opts(c: CleanCmd, dry_run: bool, log: bool, yes: bool) -> app.cleane
         only: c.only.clone()
         skip: c.skip.clone()
         categories: c.categories.clone()
+        mole_whitelist: c.mole_whitelist
+        rules: rules.clone()
     }
 }
 
-fn run_clean_cmd(c: CleanCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
+pub fn run_clean_cmd(c: CleanCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
     let home = app.safety.user_home()
     if home.is_empty() {
         print_error("clean".clone(), "HOME is not set".clone(), c.json)
@@ -143,9 +160,18 @@ fn run_clean_cmd(c: CleanCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys
     }
     let state_dir = app.safety.user_state_dir(home.clone())
     let dry = c.dry_run || env_true("DIALYSIS_DRY_RUN".clone())
+    let rules = Vec.new<app.rules.Rule>()
+    for rp in c.rules_path.clone() {
+        let f = app.rules.load_file(rp.clone())
+        if !f.error.is_empty() {
+            print_error("clean".clone(), f.error.clone(), c.json)
+            return 2u8
+        }
+        for r in f.rules { rules.push(r.clone()) }
+    }
 
     if dry || c.yes {
-        let opts = to_clean_opts(c.clone(), dry, true, c.yes)
+        let opts = to_clean_opts(c.clone(), dry, true, c.yes, rules.clone())
         let outcome = app.cleaner.perform_clean(opts, home, state_dir)
         if !outcome.error.is_empty() {
             print_error("clean".clone(), outcome.error.clone(), c.json)
@@ -160,7 +186,7 @@ fn run_clean_cmd(c: CleanCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys
         return outcome.exit_code
     }
 
-    let plan_opts = to_clean_opts(c.clone(), true, false, false)
+    let plan_opts = to_clean_opts(c.clone(), true, false, false, rules.clone())
     let plan = app.cleaner.perform_clean(plan_opts, home.clone(), state_dir.clone())
     if !plan.error.is_empty() {
         print_error("clean".clone(), plan.error.clone(), c.json)
@@ -175,7 +201,7 @@ fn run_clean_cmd(c: CleanCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys
         out_text("Aborted.\n")
         return 0u8
     }
-    let real_opts = to_clean_opts(c.clone(), false, true, true)
+    let real_opts = to_clean_opts(c.clone(), false, true, true, rules.clone())
     let outcome = app.cleaner.perform_clean(real_opts, home, state_dir)
     if !outcome.error.is_empty() {
         print_error("clean".clone(), outcome.error.clone(), c.json)
@@ -185,7 +211,7 @@ fn run_clean_cmd(c: CleanCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys
     outcome.exit_code
 }
 
-fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let home = app.safety.user_home()
     let path = home.clone()
     for p in c.paths { path = p.clone() }
@@ -225,7 +251,7 @@ fn parse_interval_ns(s: str) -> i64 {
     n * mult
 }
 
-fn run_status_cmd(c: StatusCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+pub fn run_status_cmd(c: StatusCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
     let home = app.safety.user_home()
     if home.is_empty() {
         print_error("status".clone(), "HOME is not set".clone(), c.json)
@@ -257,7 +283,7 @@ fn run_status_cmd(c: StatusCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.s
     }
 }
 
-fn run_history_cmd(c: HistoryCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+pub fn run_history_cmd(c: HistoryCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let home = app.safety.user_home()
     if home.is_empty() {
         print_error("history".clone(), "HOME is not set".clone(), c.json)
@@ -265,6 +291,16 @@ fn run_history_cmd(c: HistoryCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
     }
     let state_dir = app.safety.user_state_dir(home)
     let report = app.commands.history_report(state_dir)
+    if c.limit > 0u64 && c.limit < report.count {
+        let start = report.count - c.limit
+        let kept = Vec.new<app.history.HistoryEntry>()
+        let idx: u64 = 0
+        for e in report.entries {
+            if idx >= start { kept.push(e.clone()) }
+            idx += 1u64
+        }
+        report = app.commands.HistoryReport { command: report.command.clone(), log_path: report.log_path.clone(), count: kept.len(), entries: kept }
+    }
     if c.json {
         out_text(std.json.encode(report))
         out_text("\n")
@@ -274,7 +310,7 @@ fn run_history_cmd(c: HistoryCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
     0u8
 }
 
-fn run_config_cmd(c: ConfigCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+pub fn run_config_cmd(c: ConfigCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let home = app.safety.user_home()
     if home.is_empty() {
         print_error("config".clone(), "HOME is not set".clone(), c.json)
@@ -291,10 +327,76 @@ fn run_config_cmd(c: ConfigCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.s
     0u8
 }
 
+pub fn run_rules_cmd(c: RulesCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let home = app.safety.user_home()
+    let report = app.rules.report(c.paths.clone(), home)
+    if c.json {
+        out_text(std.json.encode(report))
+        out_text("\n")
+    } else {
+        let head = "Dialysis rules · ".clone()
+        head.push(app.platform.name(app.platform.host()))
+        head.push(" · ")
+        std.text.push_u64(mut head, report.accepted)
+        head.push(" accepted, ")
+        std.text.push_u64(mut head, report.refused)
+        head.push(" refused\n")
+        out_text(head)
+        for f in report.files {
+            if !f.error.is_empty() {
+                let l = "  ! ".clone()
+                l.push(f.path.clone())
+                l.push(" — ")
+                l.push(f.error.clone())
+                l.push("\n")
+                out_text(l)
+            } else {
+                let l = "  file ".clone()
+                l.push(f.path.clone())
+                l.push(" (")
+                l.push(f.format.clone())
+                l.push(")\n")
+                out_text(l)
+            }
+        }
+        for r in report.rules {
+            let l = "  ".clone()
+            if r.status == "ok" { l.push("✓ ") } else { l.push("✗ ") }
+            l.push(r.id.clone())
+            l.push("  [")
+            l.push(r.format.clone())
+            l.push(", risk ")
+            l.push(r.risk.clone())
+            l.push("]  ")
+            l.push(r.status.clone())
+            if !r.reason.is_empty() {
+                l.push(": ")
+                l.push(r.reason.clone())
+            }
+            l.push("\n")
+            out_text(l)
+            for t in r.targets {
+                let tl = "      target: ".clone()
+                tl.push(t.clone())
+                tl.push("\n")
+                out_text(tl)
+            }
+        }
+    }
+    let failed = false
+    for f in report.files { if !f.error.is_empty() { failed = true } }
+    if failed { return 2u8 }
+    if report.refused > 0u64 { return 1u8 }
+    0u8
+}
+
 const HELP_TEXT: str = "Dialysis — safe, fast, open-source disk cleaner\n\nUsage: dialysis <COMMAND>\n\nCommands:\n  clean [category ...]   Clean selected categories (default: tier A)\n  analyze [path]         Read-only disk usage breakdown\n  status                 Read-only snapshot\n  history                Show the operations log\n  config                 Show roots, allow-list and whitelist\n\nRun `dialysis` with no arguments for the interactive TUI.\nRun `dialysis <command> --help` for command flags.\n"
 
 fn main_body() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
     let args = std.os.args()
+    let front = app.compat.current_front()
+    if front == .Mole { return app.mole.run(args) }
+    if front == .BleachBit { return app.bleachbit.run(args) }
     if args.len() == 0u64 {
         if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) {
             return app.tui_view.run_tui()
@@ -317,6 +419,7 @@ fn main_body() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, term
             .Status(c) => run_status_cmd(c),
             .History(c) => run_history_cmd(c),
             .Config(c) => run_config_cmd(c),
+            .Rules(c) => run_rules_cmd(c),
         }
     } catch {
         e => cli.report(e),

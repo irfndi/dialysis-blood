@@ -10,7 +10,12 @@
       "hash": "REPLACE_WITH_WINDOWS_X64_SHA256"
     }
   },
-  "bin": "dialysis.exe",
+  "bin": [
+    ["dialysis.exe", "dialysis"],
+    ["dialysis.exe", "mo"],
+    ["dialysis.exe", "mole"],
+    ["dialysis.exe", "bleachbit"]
+  ],
   "checkver": {
     "github": "https://github.com/irfndi/dialysis-blood"
   },

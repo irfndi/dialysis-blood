@@ -278,6 +278,8 @@ pub fn run_tui() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, te
             only: [],
             skip: [],
             categories: ids,
+            mole_whitelist: false,
+            rules: [],
         }
         let outcome = app.cleaner.perform_clean(opts, home, state_dir)
         if !outcome.error.is_empty() {

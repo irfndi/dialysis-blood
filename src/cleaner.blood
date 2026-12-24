@@ -14,6 +14,8 @@ pub struct CleanOpts {
     pub only: Vec<str>,
     pub skip: Vec<str>,
     pub categories: Vec<str>,
+    pub mole_whitelist: bool,
+    pub rules: Vec<app.rules.Rule>,
 }
 
 @derive(std.Json)
@@ -134,6 +136,21 @@ fn log_entry(enabled: bool, state_dir: str, run_id: str, ts: str, cat: str, path
     app.history.append_entry(state_dir, entry)
 }
 
+fn env_u64(name: str) -> u64 needs { std.sys.Env } {
+    if std.sys.Env.var(name.clone()) is .Some(v) {
+        let n = try { std.num.parse_u64(v.trim())? } catch { _ => 0u64 }
+        return n
+    }
+    0u64
+}
+
+fn command_timeout_ns() -> u64 needs { std.sys.Env } {
+    let sec = env_u64("DIALYSIS_COMMAND_TIMEOUT_SEC".clone())
+    if sec == 0u64 { sec = env_u64("MO_COMMAND_TIMEOUT_SEC".clone()) }
+    if sec == 0u64 { return 0u64 }
+    sec * 1000000000u64
+}
+
 fn flatten_output(s: str) -> str {
     let out = "".clone()
     for line in s.lines() {
@@ -154,18 +171,24 @@ fn command_tokens(cmd: str) -> Vec<str> {
     out
 }
 
-fn run_exact_command(cmd_text: str) -> (bool, str, bool) needs { std.sys.Process } {
+fn run_exact_command(cmd_text: str) -> (bool, str, bool, bool) needs { std.sys.Process, std.sys.Env } {
     let toks = command_tokens(cmd_text)
-    if toks.len() == 0u64 { return (false, "".clone(), false) }
+    if toks.len() == 0u64 { return (false, "".clone(), false, false) }
     let cmd = std.sys.command(toks[0].clone())
     let i: u64 = 1u64
     while i < toks.len() {
         std.sys.arg(mut cmd, toks[i].clone())
         i += 1u64
     }
-    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return (false, "".clone(), false) }
+    let tmo = command_timeout_ns()
+    if tmo > 0u64 { cmd.timeout_ns = tmo }
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => {
+        if tmo > 0u64 { return (false, "".clone(), false, true) }
+        return (false, "".clone(), false, false)
+    } }
+    if out.timed_out { return (false, "".clone(), false, true) }
     let ok = match out.status { .Code { code } => code == 0u8, _ => false }
-    (true, out.stdout.clone(), ok)
+    (true, out.stdout.clone(), ok, false)
 }
 
 fn command_opt_in_flag(cat: app.catalog.Category) -> str {
@@ -187,7 +210,12 @@ fn record_command_item(mut report_items: Vec<app.catalog.ItemResult>, cat: app.c
 }
 
 fn run_snap_category(cat: app.catalog.Category, opts: CleanOpts, state_dir: str, run_id: str, ts: str, mut report_items: Vec<app.catalog.ItemResult>) -> (CategoryResult, u8) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    let (ran, stdout, ok) = run_exact_command(cat.command.clone())
+    let (ran, stdout, ok, snap_timeout) = run_exact_command(cat.command.clone())
+    if snap_timeout {
+        let reason = "snap timed out".clone()
+        record_command_item(mut report_items, cat.clone(), opts, state_dir, run_id, ts, "".clone(), "timeout".clone(), reason.clone())
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "timeout".clone(), reason }, 124u8)
+    }
     if !ran || !ok {
         let reason = "snap not available".clone()
         record_command_item(mut report_items, cat.clone(), opts, state_dir, run_id, ts, "".clone(), "skipped".clone(), reason.clone())
@@ -222,8 +250,15 @@ fn run_snap_category(cat: app.catalog.Category, opts: CleanOpts, state_dir: str,
     }
     let removed: u64 = 0
     let failed = false
+    let snap_timed_out = false
     for c in removes {
-        let (ran2, stdout2, ok2) = run_exact_command(c.clone())
+        let (ran2, stdout2, ok2, tmo2) = run_exact_command(c.clone())
+        if tmo2 {
+            failed = true
+            snap_timed_out = true
+            record_command_item(mut report_items, cat.clone(), opts, state_dir.clone(), run_id.clone(), ts.clone(), c, "timeout".clone(), "snap remove timed out".clone())
+            continue
+        }
         if !ran2 || !ok2 {
             failed = true
             record_command_item(mut report_items, cat.clone(), opts, state_dir.clone(), run_id.clone(), ts.clone(), c, "skipped".clone(), "snap remove failed".clone())
@@ -234,7 +269,7 @@ fn run_snap_category(cat: app.catalog.Category, opts: CleanOpts, state_dir: str,
     }
     let status = if failed { "partial".clone() } else if removed > 0u64 { "removed".clone() } else { "empty".clone() }
     let reason = if failed { "some revisions failed (needs elevation)".clone() } else if removed == 0u64 { "no old revisions".clone() } else { "".clone() }
-    let code = if failed { 4u8 } else { 0u8 }
+    let code = if snap_timed_out { 124u8 } else if failed { 4u8 } else { 0u8 }
     (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: removed, status, reason }, code)
 }
 
@@ -256,9 +291,15 @@ fn run_command_category(cat: app.catalog.Category, opts: CleanOpts, home: str, s
         return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 1u64, status: "planned", reason: cat.command.clone() }, 0u8)
     }
     let report_only_cmd = cat.privilege == "report"
-    let (ran, stdout, ok) = run_exact_command(cat.command.clone())
+    let (ran, stdout, ok, timed_out) = run_exact_command(cat.command.clone())
     let tool_name = command_tokens(cat.command.clone())
     let tool_label = if tool_name.len() > 0u64 { tool_name[0].clone() } else { cat.command.clone() }
+    if timed_out {
+        let reason = tool_label.clone()
+        reason.push(" timed out")
+        record_command_item(mut report_items, cat.clone(), opts, state_dir, run_id, ts, cat.command.clone(), "timeout".clone(), reason.clone())
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "timeout".clone(), reason }, 124u8)
+    }
     if !ran {
         let reason = tool_label.clone()
         reason.push(" not available")
@@ -295,13 +336,26 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
             error: sel.error
         }
     }
-    let wl = app.safety.load_whitelist(home)
+    let wl = app.safety.load_whitelist(home.clone())
     if !wl.ok {
         return CleanOutcome {
             report: CleanReport { command: "clean", os: app.platform.name(app.platform.host()), version: "0.0.1", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
             exit_code: 3u8
             error: "whitelist file exists but is unreadable; refusing to run".clone()
         }
+    }
+    let entries = Vec.new<str>()
+    for e in wl.entries { entries.push(e.clone()) }
+    if opts.mole_whitelist {
+        let mwl = app.mole.load_whitelist(home.clone())
+        if !mwl.ok {
+            return CleanOutcome {
+                report: CleanReport { command: "clean", os: app.platform.name(app.platform.host()), version: "0.0.1", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
+                exit_code: 3u8
+                error: "~/.config/mole/whitelist exists but is unreadable; refusing to run".clone()
+            }
+        }
+        for e in mwl.entries { entries.push(e.clone()) }
     }
     let run_id = app.history.new_run_id()
     let ts = app.history.now_rfc3339()
@@ -312,6 +366,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
     let exit_code: u8 = 0
     let safety_refused = false
     let partial = false
+    let timed_out = false
 
     for cat in sel.cats {
         if app.catalog.is_report_only(cat.clone()) {
@@ -328,12 +383,13 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
             continue
         }
         if cat.is_command {
-            let (cr, code) = run_command_category(cat.clone(), CleanOpts { dry_run: opts.dry_run, log: opts.log, yes: opts.yes, json: opts.json, verbose: opts.verbose, debug: opts.debug, no_color: opts.no_color, gpu_shaders: opts.gpu_shaders, system: opts.system, docker: opts.docker, only: [], skip: [], categories: [] }, home, state_dir, run_id.clone(), ts.clone(), mut items)
+            let (cr, code) = run_command_category(cat.clone(), CleanOpts { dry_run: opts.dry_run, log: opts.log, yes: opts.yes, json: opts.json, verbose: opts.verbose, debug: opts.debug, no_color: opts.no_color, gpu_shaders: opts.gpu_shaders, system: opts.system, docker: opts.docker, only: [], skip: [], categories: [], mole_whitelist: false, rules: [] }, home, state_dir, run_id.clone(), ts.clone(), mut items)
             if code == 4u8 { partial = true }
+            if code == 124u8 { timed_out = true }
             results.push(cr)
             continue
         }
-        let scan = app.catalog.scan_category(cat.clone(), home, wl.entries, opts.gpu_shaders)
+        let scan = app.catalog.scan_category(cat.clone(), home, entries.clone(), opts.gpu_shaders)
         if !scan.skipped_reason.is_empty() {
             let reason = scan.skipped_reason.clone()
             results.push(CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason: reason.clone() })
@@ -406,7 +462,103 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
         total += cat_bytes
     }
 
-    if safety_refused {
+    for rule in opts.rules {
+        let rid = app.rules.category_id(rule.clone())
+        let check = app.rules.validate_rule(rule.clone(), home.clone())
+        if check.status != "ok" {
+            let reason = check.reason.clone()
+            results.push(CategoryResult { id: rid.clone(), title: rule.name.clone(), tier: 2u8, bytes: 0u64, items: 0u64, status: "refused".clone(), reason: reason.clone() })
+            let bad = app.catalog.ItemResult { category: rid.clone(), path: "".clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() }
+            not_cleaned.push(bad.clone())
+            items.push(bad)
+            log_entry(opts.log, state_dir.clone(), run_id.clone(), ts.clone(), rid.clone(), "".clone(), 0u64, "refused".clone(), reason)
+            safety_refused = true
+            continue
+        }
+        let risk = std.text.lower(check.risk.clone())
+        if risk != "safe" && risk != "" && risk != "low" {
+            let reason = "rule risk tier '".clone()
+            reason.push(check.risk.clone())
+            reason.push("' requires explicit opt-in; rule skipped".clone())
+            results.push(CategoryResult { id: rid.clone(), title: rule.name.clone(), tier: 2u8, bytes: 0u64, items: 0u64, status: "skipped".clone(), reason: reason.clone() })
+            partial = true
+            continue
+        }
+        let scan = app.rules.scan_rule(rule.clone(), home.clone(), entries.clone())
+        if !scan.skipped_reason.is_empty() {
+            let reason = scan.skipped_reason.clone()
+            results.push(CategoryResult { id: rid.clone(), title: rule.name.clone(), tier: 2u8, bytes: 0u64, items: 0u64, status: "skipped".clone(), reason: reason.clone() })
+            let skip_item = app.catalog.ItemResult { category: rid.clone(), path: "".clone(), bytes: 0u64, status: "skipped".clone(), reason: reason.clone() }
+            not_cleaned.push(skip_item.clone())
+            items.push(skip_item)
+            log_entry(opts.log, state_dir.clone(), run_id.clone(), ts.clone(), rid.clone(), "".clone(), 0u64, "skipped".clone(), reason)
+            partial = true
+            continue
+        }
+        for r in scan.refused {
+            not_cleaned.push(r.clone())
+            items.push(r.clone())
+            log_entry(opts.log, state_dir.clone(), run_id.clone(), ts.clone(), rid.clone(), r.path.clone(), 0u64, "refused".clone(), r.reason.clone())
+            safety_refused = true
+        }
+        for w in scan.whitelisted {
+            not_cleaned.push(w.clone())
+            items.push(w.clone())
+            log_entry(opts.log, state_dir.clone(), run_id.clone(), ts.clone(), rid.clone(), w.path.clone(), 0u64, "skipped".clone(), w.reason.clone())
+        }
+        let cat_bytes: u64 = 0
+        let cat_items: u64 = 0
+        let cat_failed = false
+        for cand in scan.candidates {
+            if opts.dry_run {
+                let reason = "planned (dry-run; clean deletes permanently)".clone()
+                let item = app.catalog.ItemResult { category: rid.clone(), path: cand.path.clone(), bytes: cand.bytes, status: "dry-run".clone(), reason: reason.clone() }
+                items.push(item)
+                cat_bytes += cand.bytes
+                cat_items += 1u64
+                log_entry(opts.log, state_dir.clone(), run_id.clone(), ts.clone(), rid.clone(), cand.path.clone(), cand.bytes, "dry-run".clone(), reason)
+                continue
+            }
+            let (ok, reason) = app.catalog.remove_path(cand.path.clone(), cand.root.clone(), home.clone())
+            if ok {
+                let item = app.catalog.ItemResult { category: rid.clone(), path: cand.path.clone(), bytes: cand.bytes, status: "removed".clone(), reason: "".clone() }
+                items.push(item)
+                cat_bytes += cand.bytes
+                cat_items += 1u64
+                log_entry(opts.log, state_dir.clone(), run_id.clone(), ts.clone(), rid.clone(), cand.path.clone(), cand.bytes, "removed".clone(), "".clone())
+            } else if reason == "remove failed" {
+                let item = app.catalog.ItemResult { category: rid.clone(), path: cand.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() }
+                items.push(item.clone())
+                not_cleaned.push(item)
+                log_entry(opts.log, state_dir.clone(), run_id.clone(), ts.clone(), rid.clone(), cand.path.clone(), 0u64, "skipped".clone(), "locked or permission denied".clone())
+                cat_failed = true
+                partial = true
+            } else {
+                let item = app.catalog.ItemResult { category: rid.clone(), path: cand.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() }
+                items.push(item.clone())
+                not_cleaned.push(item)
+                log_entry(opts.log, state_dir.clone(), run_id.clone(), ts.clone(), rid.clone(), cand.path.clone(), 0u64, "skipped".clone(), reason.clone())
+                cat_failed = true
+                safety_refused = true
+            }
+        }
+        let status = if cat_failed {
+            "partial"
+        } else if cat_items == 0u64 {
+            if scan.refused.len() > 0u64 { "partial" } else { "empty" }
+        } else if opts.dry_run {
+            "planned"
+        } else {
+            "removed"
+        }
+        let reason = if cat_items == 0u64 && status == "empty" { "nothing to clean".clone() } else { "".clone() }
+        results.push(CategoryResult { id: rid.clone(), title: rule.name.clone(), tier: 2u8, bytes: cat_bytes, items: cat_items, status, reason })
+        total += cat_bytes
+    }
+
+    if timed_out {
+        exit_code = 124u8
+    } else if safety_refused {
         exit_code = 3u8
     } else if partial {
         exit_code = 4u8

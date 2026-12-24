@@ -75,7 +75,11 @@ if [ -f "$TMP/dialysis" ]; then BIN="$TMP/dialysis"; elif [ -f "$TMP/$OS-$ARCH/d
 [ -n "$BIN" ] || { echo "install: archive did not contain a dialysis binary" >&2; exit 1; }
 mkdir -p "$PREFIX"
 install -m 0755 "$BIN" "$PREFIX/dialysis"
+for alias in mo mole bleachbit; do
+  ln -sf dialysis "$PREFIX/$alias"
+done
 echo "Installed dialysis to $PREFIX/dialysis"
+echo "Aliases: $PREFIX/mo, $PREFIX/mole, $PREFIX/bleachbit (compatible front-ends)"
 case ":$PATH:" in
   *":$PREFIX:"*) ;;
   *) echo "Add $PREFIX to your PATH, for example:"; echo "  export PATH=\"$PREFIX:\$PATH\"" ;;

@@ -271,4 +271,163 @@ paths = [i["path"] for i in d["items"] if i["status"] == "dry-run"]
 assert "docker system prune" in paths, paths
 PY
 
+# 9. drop-in aliases (mo, mole, bleachbit), rule corpus loader, timeout/signal codes
+HOME2="$TMP/home2"
+STATE2="$TMP/state2"
+ALIAS="$TMP/bin"
+mkdir -p "$ALIAS" "$HOME2/.config/mole" "$HOME2/.config/dialysis"
+ln -s "$BIN" "$ALIAS/mo"
+ln -s "$BIN" "$ALIAS/mole"
+ln -s "$BIN" "$ALIAS/bleachbit"
+export DIALYSIS_TEST_ROOT="$HOME2"
+export DIALYSIS_STATE_DIR="$STATE2"
+
+python3 - "$HOME2" <<'PYFIX'
+import os, sys
+home = sys.argv[1]
+def write(rel, size, fill=b"x"):
+    p = os.path.join(home, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "wb") as f:
+        f.write(fill * size)
+write(".cache/thumbnails/a.png", 4096)
+write(".cache/fontconfig/f.cache", 2048)
+write(".npm/_cacache/blob", 512)
+write(".config/google-chrome/Default/DawnCache/d.bin", 128)
+write(".local/share/Trash/files/old.txt", 100)
+write(".local/share/Trash/info/old.txt.trashinfo", 40)
+write(".cache/rulecache/a.bin", 64)
+write(".cache/rulecache/keep.bin", 32)
+write(".cache/rulecache/keep/Login Data", 16)
+PYFIX
+printf '# mole whitelist\n# mole_whitelist_format=2\n~/.cache/thumbnails\n' > "$HOME2/.config/mole/whitelist"
+
+"$ALIAS/mo" --version | grep -q "mole" || fail "mo --version"
+"$ALIAS/mole" --help | grep -q "Mole-compatible" || fail "mole --help"
+"$ALIAS/mo" clean --dry-run > "$TMP/mo_dry.out" 2> "$TMP/mo_dry.err" || fail "mo clean --dry-run exit"
+grep -Eq 'cache\.user +1 items' "$TMP/mo_dry.out" || fail "mole whitelist was not applied"
+[ -f "$HOME2/.cache/thumbnails/a.png" ] || fail "mo dry-run deleted files"
+"$ALIAS/mo" clean --whitelist > "$TMP/mo_wl.out" || fail "mo clean --whitelist"
+grep -q "thumbnails" "$TMP/mo_wl.out" || fail "mo whitelist not listed"
+set +e
+"$ALIAS/mo" uninstall > /dev/null 2> "$TMP/mo_uninstall.err"; code=$?
+set -e
+[ "$code" = "1" ] || fail "mo uninstall exit $code (want 1)"
+grep -q "not implemented" "$TMP/mo_uninstall.err" || fail "mo uninstall message"
+set +e
+"$ALIAS/mo" clean > /dev/null 2> "$TMP/mo_clean_no_tty.err"; code=$?
+set -e
+[ "$code" = "1" ] || fail "mo clean without tty exit $code (want 1)"
+[ -f "$HOME2/.cache/fontconfig/f.cache" ] || fail "mo clean deleted without confirmation"
+MO_DEBUG=1 "$ALIAS/mo" clean --dry-run > /dev/null 2> "$TMP/mo_debug.err"
+grep -q "mo\[debug\]" "$TMP/mo_debug.err" || fail "MO_DEBUG ignored"
+before=$(wc -l < "$STATE2/history.jsonl" 2>/dev/null || echo 0)
+MO_NO_OPLOG=1 "$ALIAS/mo" clean --dry-run > /dev/null
+after=$(wc -l < "$STATE2/history.jsonl" 2>/dev/null || echo 0)
+[ "$before" = "$after" ] || fail "MO_NO_OPLOG still logged operations"
+"$ALIAS/mo" history --limit 1 --json > "$TMP/mo_hist.json" || fail "mo history --limit 1"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["count"] == 1, d["count"]' "$TMP/mo_hist.json"
+set +e
+"$ALIAS/mo" history --limit 0 >/dev/null 2>&1; code=$?
+set -e
+[ "$code" = "1" ] || fail "mo history --limit 0 exit $code (want 1)"
+"$ALIAS/mo" status --json > "$TMP/mo_status.json" || fail "mo status --json"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["command"]=="status", d' "$TMP/mo_status.json"
+
+"$ALIAS/bleachbit" --list-cleaners > "$TMP/bb_list.out" || fail "bleachbit --list-cleaners"
+grep -qx "firefox.cache" "$TMP/bb_list.out" || fail "bleachbit list missing firefox.cache"
+grep -qx "cache.user" "$TMP/bb_list.out" || fail "bleachbit list missing native category id"
+"$ALIAS/bleachbit" --list-cleaners --json > "$TMP/bb_list.json" || fail "bleachbit --list-cleaners --json"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert any(c["name"]=="system.tmp" for c in d["cleaners"]), d' "$TMP/bb_list.json"
+"$ALIAS/bleachbit" --preview firefox.cache > /dev/null || fail "bleachbit --preview"
+[ -f "$HOME2/.config/google-chrome/Default/DawnCache/d.bin" ] || fail "bleachbit preview deleted files"
+set +e
+"$ALIAS/bleachbit" --clean nosuch.cleaner >/dev/null 2>&1; code=$?
+set -e
+[ "$code" = "1" ] || fail "bleachbit unknown cleaner exit $code (want 1)"
+set +e
+"$ALIAS/bleachbit" --shred firefox.cache >/dev/null 2> "$TMP/bb_shred.err"; code=$?
+set -e
+[ "$code" = "1" ] || fail "bleachbit --shred exit $code (want 1)"
+grep -q "not supported" "$TMP/bb_shred.err" || fail "bleachbit --shred message"
+[ -f "$HOME2/.config/google-chrome/Default/DawnCache/d.bin" ] || fail "bleachbit --shred deleted files"
+"$ALIAS/bleachbit" --clean firefox.cache --no-delete-confirmation > /dev/null || fail "bleachbit --clean"
+[ ! -f "$HOME2/.config/google-chrome/Default/DawnCache/d.bin" ] || fail "bleachbit --clean did not remove"
+"$ALIAS/bleachbit" --preset --preview --json > "$TMP/bb_preset.json" || fail "bleachbit --preset --preview"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["dry_run"] is True and len(d["categories"]) >= 4, d["categories"]' "$TMP/bb_preset.json"
+"$ALIAS/bleachbit" --preview --exclude system.trash --preset --json > "$TMP/bb_except.json" || fail "bleachbit --exclude"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); ids=[c["id"] for c in d["categories"]]; assert "trash" not in ids, ids' "$TMP/bb_except.json"
+set +e
+"$ALIAS/bleachbit" --clean --preview firefox.cache >/dev/null 2>&1; code=$?
+set -e
+[ "$code" = "1" ] || fail "bleachbit conflicting commands exit $code (want 1)"
+"$ALIAS/bleachbit" --sysinfo --json > "$TMP/bb_sysinfo.json" || fail "bleachbit --sysinfo"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["os"]=="linux" and d["home"]==sys.argv[2], d' "$TMP/bb_sysinfo.json" "$HOME2"
+
+cat > "$TMP/rules.toml" <<'RULES'
+[rule]
+id = "rule_cache"
+name = "Rule Cache"
+category = "test"
+risk = "safe"
+platform = "linux"
+
+[applicability]
+conditions = [
+    { type = "path_exists", path = "${HOME}/.cache/rulecache" }
+]
+
+[targets]
+paths = [
+    { path = "${HOME}/.cache/rulecache/*", matcher = "glob" },
+]
+
+[disposal]
+default_action = "permanent"
+protect_subpaths = ["*/keep*"]
+RULES
+cat > "$TMP/evil.toml" <<'RULES'
+[[rules]]
+name = "evil"
+pattern = "*"
+path = "${HOME}/../../etc"
+match_type = "both"
+RULES
+"$BIN" rules --rules-path "$TMP/rules.toml" --json > "$TMP/rules.json" || fail "rules report"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["accepted"]==1 and d["refused"]==0 and d["rules"][0]["status"]=="ok", d' "$TMP/rules.json"
+set +e
+"$BIN" rules --rules-path "$ROOT/corpora/mcdu/defaults.toml" --json > "$TMP/mcdu_rules.json"; code=$?
+set -e
+[ "$code" = "1" ] || fail "mcdu corpus report exit $code (want 1: some rules refused)"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["total"] >= 100, d["total"]' "$TMP/mcdu_rules.json"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["accepted"] >= 60 and d["total"] >= 100, (d["accepted"], d["total"])' "$TMP/mcdu_rules.json"
+set +e
+"$BIN" rules --rules-path "$TMP/evil.toml" --json > "$TMP/evil.json"; code=$?
+set -e
+[ "$code" = "1" ] || fail "malicious rule exit $code (want 1)"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["refused"]==1 and d["rules"][0]["status"]=="refused", d' "$TMP/evil.json"
+"$BIN" clean --rules-path "$TMP/rules.toml" --dry-run --json --only cache.electron > "$TMP/rules_dry.json" || fail "clean --rules-path dry-run"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); items=[i for i in d["items"] if i["category"]=="rule.rule_cache"]; assert any(i["path"].endswith("rulecache/a.bin") for i in items), items' "$TMP/rules_dry.json"
+[ -f "$HOME2/.cache/rulecache/a.bin" ] || fail "rules dry-run deleted files"
+"$BIN" clean --rules-path "$TMP/rules.toml" --yes > "$TMP/rules_real.out" || fail "clean --rules-path --yes"
+[ ! -f "$HOME2/.cache/rulecache/a.bin" ] || fail "rule candidate not removed"
+[ -f "$HOME2/.cache/rulecache/keep.bin" ] || fail "protect_subpaths was ignored"
+[ -f "$HOME2/.cache/rulecache/keep/Login Data" ] || fail "credential file was removed"
+
+mkdir -p "$TMP/fakebin"
+printf '#!/bin/sh\nsleep 5\n' > "$TMP/fakebin/journalctl"
+chmod +x "$TMP/fakebin/journalctl"
+set +e
+PATH="$TMP/fakebin:$PATH" DIALYSIS_COMMAND_TIMEOUT_SEC=1 "$BIN" clean --system --only system.journal --yes > "$TMP/timeout.out" 2>&1; code=$?
+set -e
+[ "$code" = "124" ] || fail "command timeout exit $code (want 124)"
+
+"$BIN" status --watch --json > /dev/null 2>&1 &
+pid=$!
+sleep 0.4
+kill -TERM "$pid"
+set +e
+wait "$pid"; code=$?
+set -e
+[ "$code" = "143" ] || fail "SIGTERM exit $code (want 143)"
 echo "e2e: PASS"
