@@ -86,7 +86,8 @@ import json, os, sys
 d = json.load(open(sys.argv[1]))
 home = sys.argv[2]
 assert d["total_bytes"] == 4096 + 1024 + 1024 + 100 + 256, d["total_bytes"]
-assert all(i["status"] == "removed" for i in d["items"]), d["items"]
+assert all(i["status"] in ("removed", "skipped") for i in d["items"]), d["items"]
+assert any(i["reason"] == "protected app bundle" for i in d["items"]), d["items"]
 gone = [
     "Library/Caches/com.example.app/data.bin",
     "Library/Caches/Homebrew/downloads/bottle.tar",
