@@ -53,6 +53,22 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 
 Headline actionable coverage: overall **44.2%**; mole-macOS **70.0%**; mole-Linux **100.0%**; mole-Windows **68.4%**; BleachBit **17.9%**; BCUninstaller / Revo leftover rules **4.0%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **6.7%**; Stacer **75.0%**; gdu / dust / dua-cli **40.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **0.0%**.
 
+## Rule corpus loader coverage (M6, opt-in)
+
+Third-party rule corpora are user-supplied (not bundled) and run through the
+same fail-closed funnel. Measured 2026-12-24 with `dialysis rules --rules-path`
+for CleanerML and the platform-aware funnel for Windows-host winapp2 rules
+(upstream corpora are not copied into the repo):
+
+| Corpus | Rows | Parsed with safe file targets | Honored (≥1 safe in-scope target) | Refused | Notes |
+|---|---:|---:|---:|---:|---|
+| BleachBit CleanerML (`cleaners/*.xml`) | 109 | 87 | 75 (68.8%) | 34 | 775 safe delete targets honored; 22 command-only cleaners and 12 wholly out-of-scope cleaners refused; regex/vacuum/winreg/cookie actions skipped |
+| MoscaDotTo/Winapp2 (`Winapp2.ini`) | 4,068 | 3,192 | 2,683 (65.9%) | 1,385 | 911 unsafe/private targets dropped; 876 registry-only/privacy-only or path-less sections; 509 sections with no in-scope target after macro expansion |
+
+CleanerML and winapp2 are ingestion paths for user-supplied data and do not
+change the built-in CleanerML/winapp2 rows above. Winapp2 rules are
+Windows-only; the count is the Windows-host funnel result.
+
 ## How to read the status column
 
 - **Covered** — implemented in `src/catalog.blood` (Linux) with dry-run + single validator funnel; or a command/capability present in the CLI (e.g. `analyze`, `history`).
@@ -69,7 +85,7 @@ Headline actionable coverage: overall **44.2%**; mole-macOS **70.0%**; mole-Linu
 | M3 (shipped catalog) | Windows catalog (DIAL-7 + cleanmgr/Scoop/Winget/Chocolatey); leftovers/uninstall remain M5 |
 | M4 (shipped catalog) | macOS catalog (mole main + Homebrew/Xcode); Pearcleaner leftovers remain M5 |
 | M5 | `find` analyzer suite (Czkawka), `purge`, `installers`, `uninstall`, `optimize` |
-| M6 | Data-driven rule engine (CleanerML/winapp2-style), selectors |
+| M6 (shipped loaders) | Data-driven rule engine: user-supplied winapp2.ini + CleanerML XML + mcdu/FreeMyDisk TOML fenced by the shared funnel; selectors remain INF-02 |
 
 ## mole-macOS (main)
 
