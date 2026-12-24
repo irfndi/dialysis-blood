@@ -79,7 +79,10 @@ jobs:
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
           set -euo pipefail
-          brew install --formula ./packaging/homebrew/dialysis.rb
+          tap_dir="$(brew --repository)/Library/Taps/irfndi/homebrew-tap"
+          mkdir -p "$tap_dir/Formula"
+          cp packaging/homebrew/dialysis.rb "$tap_dir/Formula/dialysis.rb"
+          brew install --formula irfndi/tap/dialysis
           brew list --versions dialysis
           dialysis --version
           for alias in mo mole bleachbit; do
@@ -105,7 +108,8 @@ jobs:
           $manifest = Get-Content -Raw packaging/scoop/dialysis.json | ConvertFrom-Json
           Write-Host "Manifest version: $($manifest.version)"
           Write-Host "Expected hash: $($manifest.architecture.'64bit'.hash)"
-          scoop install ./packaging/scoop/dialysis.json
+          $manifestPath = (Resolve-Path ".\packaging\scoop\dialysis.json").Path
+          scoop install $manifestPath
           scoop list dialysis
           dialysis --version
           foreach ($alias in @("mo", "mole", "bleachbit")) {
