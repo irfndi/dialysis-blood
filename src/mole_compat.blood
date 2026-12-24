@@ -139,6 +139,9 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitC
     if cmd == "analyze" || cmd == "analyse" { return analyze_cmd(args) }
     if cmd == "status" { return status_cmd(args) }
     if cmd == "history" { return history_cmd(args) }
+    if cmd == "uninstall" || cmd == "optimize" || cmd == "purge" || cmd == "installer" || cmd == "installers" {
+        if app.platform.host() == .MacOs { return app.compat.compat_exit(app.macos.dispatch(args)) }
+    }
     if cmd == "uninstall" { return refuse("uninstall".clone(), "DD-06 / MAC-04 / MAC-06") }
     if cmd == "optimize" { return refuse("optimize".clone(), "DD-06 / MAC-07 / AN-06") }
     if cmd == "purge" { return refuse("purge".clone(), "DD-06 / AN-05") }

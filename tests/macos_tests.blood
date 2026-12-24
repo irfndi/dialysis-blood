@@ -1,0 +1,190 @@
+namespace app.macos_tests
+
+test "installer kinds and header validation" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-mac-inst")?
+        defer t.close()?
+        let root = t.path()
+        assert app.macos.installer_kind("App.dmg".clone()) == "dmg"
+        assert app.macos.installer_kind("pkg.PKG".clone()) == "pkg"
+        assert app.macos.installer_kind("tool.mpkg".clone()) == "pkg"
+        assert app.macos.installer_kind("disk.iso".clone()) == "iso"
+        assert app.macos.installer_kind("Xcode.xip".clone()) == "xip"
+        assert app.macos.installer_kind("notes.txt".clone()).is_empty()
+        assert app.macos.installer_kind("archive.zip".clone()).is_empty()
+
+        let dmg = app.catalog.join2(root.clone(), "real.dmg".clone())
+        let padding = "koly".clone()
+        let i: u64 = 0
+        while i < 508u64 { padding.push("x"); i += 1u64 }
+        std.sys.write_text(dmg.clone(), padding.clone())?
+        assert app.macos.installer_header_ok(dmg.clone(), "dmg".clone(), 512u64)
+        let bad = app.catalog.join2(root.clone(), "bad.dmg".clone())
+        std.sys.write_text(bad.clone(), "not-a-dmg")?
+        assert !app.macos.installer_header_ok(bad.clone(), "dmg".clone(), 9u64)
+
+        let pkg = app.catalog.join2(root.clone(), "real.pkg".clone())
+        std.sys.write_text(pkg.clone(), "xar!rest")?
+        assert app.macos.installer_header_ok(pkg.clone(), "pkg".clone(), 8u64)
+        let fake = app.catalog.join2(root.clone(), "fake.pkg".clone())
+        std.sys.write_text(fake.clone(), "plain text")?
+        assert !app.macos.installer_header_ok(fake.clone(), "pkg".clone(), 10u64)
+    }
+}
+
+test "purge artifact names and deploy key guards" {
+    assert app.macos.is_artifact_name("node_modules".clone())
+    assert app.macos.is_artifact_name("target".clone())
+    assert app.macos.is_artifact_name("DerivedData".clone())
+    assert app.macos.is_artifact_name("xcuserdata".clone())
+    assert app.macos.is_artifact_name(".build".clone())
+    assert !app.macos.is_artifact_name("src".clone())
+    assert !app.macos.is_artifact_name("Documents".clone())
+    assert app.macos.has_deploy_key_name("id_ed25519".clone())
+    assert app.macos.has_deploy_key_name("deploy_key".clone())
+    assert app.macos.has_deploy_key_name("server.pem".clone())
+    assert !app.macos.has_deploy_key_name("readme.md".clone())
+    assert app.macos.path_has_sensitive_component("/Users/me/proj/.ssh/key".clone())
+    assert app.macos.path_has_sensitive_component("/Users/me/proj/.gnupg/pubring".clone())
+    assert !app.macos.path_has_sensitive_component("/Users/me/proj/node_modules/a".clone())
+}
+
+test "Pearcleaner leftover map and sensitive skip list" {
+    let home = "/Users/me".clone()
+    let paths = app.macos.leftover_paths(home.clone(), "com.example.app".clone(), "Example".clone())
+    let joined = std.text.join(std.slice.to_vec(paths.clone()), "\n".clone())
+    for want in [
+        "Library/Application Support/com.example.app",
+        "Library/Application Support/Example",
+        "Library/Caches/com.example.app",
+        "Library/Containers/com.example.app",
+        "Library/Preferences/com.example.app.plist",
+        "Library/Saved Application State/com.example.app.savedState",
+        "Library/WebKit/com.example.app",
+        "Library/HTTPStorages/com.example.app",
+        "Library/Logs/Example",
+        "Library/LaunchAgents/com.example.app.plist",
+    ] {
+        assert joined.contains(want.clone())
+    }
+    let apple = app.macos.leftover_paths(home.clone(), "com.apple.Safari".clone(), "Safari".clone())
+    assert apple.len() == 0u64
+    assert app.macos.is_sensitive_leftover("/Users/me/Library/Keychains/login.keychain-db".clone(), home.clone())
+    assert app.macos.is_sensitive_leftover("/Users/me/Library/Cookies/com.example.binarycookies".clone(), home.clone())
+    assert app.macos.is_sensitive_leftover("/Users/me/Library/Application Support/AddressBook/x".clone(), home.clone())
+    assert app.macos.is_sensitive_leftover("/Users/me/.ssh/id_rsa".clone(), home.clone())
+    assert !app.macos.is_sensitive_leftover("/Users/me/Library/Caches/com.example.app/blob".clone(), home.clone())
+    assert !app.macos.is_sensitive_leftover("/Users/me/Library/Application Support/Example/data".clone(), home.clone())
+}
+
+test "bundle info parses XML Info.plist and plist values" {
+    let text = "<plist><dict><key>CFBundleIdentifier</key><string>com.example.app</string><key>CFBundleExecutable</key><string>Example</string></dict></plist>".clone()
+    assert app.macos.plist_value(text.clone(), "CFBundleIdentifier".clone()) == "com.example.app"
+    assert app.macos.plist_value(text.clone(), "CFBundleExecutable".clone()) == "Example"
+    assert app.macos.plist_value(text.clone(), "Missing".clone()).is_empty()
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-mac-bundle")?
+        defer t.close()?
+        let root = t.path()
+        let contents = app.catalog.join2(root.clone(), "Demo.app/Contents".clone())
+        std.sys.Fs.make_dir_all(contents.clone())?
+        std.sys.write_text(app.catalog.join2(contents.clone(), "Info.plist".clone()), text.clone())?
+        let (bid, exec) = app.macos.bundle_info(app.catalog.join2(root.clone(), "Demo.app".clone()), root.clone())
+        assert bid == "com.example.app"
+        assert exec == "Example"
+    }
+}
+
+test "optimize actions cover QuickLook, DNS, SQLite and opt-in library caches" {
+    provide { std.sys.Host } {
+    let actions = app.macos.optimize_actions("/Users/me".clone(), false)
+    let ids = Vec.new<str>()
+    for a in actions {
+        ids.push(a.id.clone())
+    }
+    let joined = std.text.join(std.slice.to_vec(ids.clone()), ",".clone())
+    assert joined.contains("quicklook-cache".clone())
+    assert joined.contains("dns-cache".clone())
+    assert joined.contains("sqlite-vacuum".clone())
+    assert joined.contains("library-caches".clone())
+    let with_sys = app.macos.optimize_actions("/Users/me".clone(), true)
+    assert with_sys.len() == actions.len() + 1u64
+    }
+}
+
+test "sqlite vacuum refuses symlinks, outside paths and non-databases" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-mac-sqlite")?
+        defer t.close()?
+        let home = t.path()
+        let db = app.catalog.join2(home.clone(), "notes.db".clone())
+        std.sys.write_text(db.clone(), "SQLite format 3\u{0}rest")?
+        let ok = app.macos.validate_sqlite_path(db.clone(), home.clone())
+        assert ok.0
+        let wrong_ext = app.catalog.join2(home.clone(), "notes.txt".clone())
+        std.sys.write_text(wrong_ext.clone(), "SQLite format 3\u{0}rest")?
+        assert !app.macos.validate_sqlite_path(wrong_ext.clone(), home.clone()).0
+        let not_db = app.catalog.join2(home.clone(), "fake.db".clone())
+        std.sys.write_text(not_db.clone(), "plain text content")?
+        assert !app.macos.validate_sqlite_path(not_db.clone(), home.clone()).0
+        assert !app.macos.validate_sqlite_path("/etc/passwd".clone(), home.clone()).0
+        assert !app.macos.validate_sqlite_path(app.catalog.join2(home.clone(), "../x.db".clone()), home.clone()).0
+    }
+}
+
+test "Gargantua YAML parser and macOS catalog classification" {
+    provide { std.sys.Host } {
+    let yaml = "rules:\n  - id: sample_cache\n    name: Sample Cache\n    paths:\n      - \"~/Library/Caches/com.example.app\"\n      - \"~/Library/Application Support/com.example.app/Cache\"\n    safety: safe\n    source:\n      name: Sample\n      bundle_id: com.example.app\n    category: app_cache\n  - id: cookies_rule\n    name: Cookies\n    paths:\n      - \"~/Library/Cookies/com.example.binarycookies\"\n    safety: protected\n    category: browser_data\n".clone()
+    let rules = app.macos.parse_gargantua_text(yaml)
+    assert rules.len() == 2u64
+    assert rules[0].id == "sample_cache"
+    assert rules[0].category == "app_cache"
+    assert rules[0].paths.len() == 2u64
+    assert rules[0].paths[0] == "~/Library/Caches/com.example.app"
+    assert rules[1].id == "cookies_rule"
+    assert rules[1].safety == "protected"
+    let home = "/Users/me".clone()
+    assert app.macos.classify_gargantua_path("~/Library/Caches/com.example.app".clone(), home.clone()) == "covered"
+    assert app.macos.classify_gargantua_path("**/node_modules".clone(), home.clone()) == "covered"
+    assert app.macos.classify_gargantua_path("/Library/Caches/foo.cache".clone(), home.clone()) == "covered"
+    assert app.macos.classify_gargantua_path("/System/Library/Caches/foo".clone(), home.clone()) == "excluded"
+    assert app.macos.classify_gargantua_path("~/Library/Cookies/com.example.binarycookies".clone(), home.clone()) == "excluded"
+    assert app.macos.classify_gargantua_path("~/Library/WebKit/com.unknown.app".clone(), home.clone()) == "missing"
+    }
+}
+
+test "macOS catalog expands Application Support and container caches safely" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-mac-cat")?
+        defer t.close()?
+        let home = t.path()
+        let dirs = [
+            "Library/Application Support/Slack/Cache",
+            "Library/Application Support/Cursor/GPUCache",
+            "Library/Application Support/com.1password.1password/Cache",
+            "Library/Application Support/com.apple.sharedfilelist/Cache",
+            "Library/Containers/com.example.app/Data/Library/Caches",
+            "Library/Containers/com.1password.1password/Data/Library/Caches",
+            "Library/Group Containers/TEAM.com.example.app/Library/Caches",
+        ]
+        for d in dirs {
+            std.sys.Fs.make_dir_all(app.catalog.join2(home.clone(), d.clone()))?
+        }
+        let cats = app.catalog.categories_for(.MacOs)
+        let app_support = app.catalog.find_category(cats.clone(), "cache.app_support".clone()).unwrap_or(app.catalog.Category { id: "".clone(), title: "".clone(), tier: 1u8, default_on: false, privilege: "".clone(), description: "".clone(), roots: [], procs: [], is_command: false, command: "".clone() })
+        let roots = app.catalog.expand_roots_in(app_support, home.clone(), .MacOs)
+        let joined = std.text.join(std.slice.to_vec(roots.clone()), "\n".clone())
+        assert joined.contains("Slack/Cache".clone())
+        assert joined.contains("Cursor/GPUCache".clone())
+        assert !joined.contains("1password".clone())
+        assert !joined.contains("com.apple.sharedfilelist".clone())
+        let containers = app.catalog.find_category(cats.clone(), "cache.containers".clone()).unwrap_or(app.catalog.Category { id: "".clone(), title: "".clone(), tier: 1u8, default_on: false, privilege: "".clone(), description: "".clone(), roots: [], procs: [], is_command: false, command: "".clone() })
+        let croots = app.catalog.expand_roots_in(containers, home.clone(), .MacOs)
+        let cjoined = std.text.join(std.slice.to_vec(croots.clone()), "\n".clone())
+        assert cjoined.contains("com.example.app/Data/Library/Caches".clone())
+        assert cjoined.contains("TEAM.com.example.app/Library/Caches".clone())
+        assert !cjoined.contains("1password".clone())
+        let sys = app.catalog.find_category(cats, "system.caches".clone())
+        assert sys.is_some()
+    }
+}

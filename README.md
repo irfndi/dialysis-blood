@@ -24,8 +24,8 @@ from the exact same scan that performs real deletion.
 > shared fail-closed safety funnel: allow-listed user caches, dev-tool caches,
 > browser/Electron caches, user temp files older than 7 days, and OS trash
 > (freedesktop Trash, macOS `~/.Trash`, Windows Recycle Bin). Commands stay the
-> same on every OS. `purge`, `installers`, `uninstall`, and `optimize` arrive
-> in later milestones.
+> same on every OS. macOS also ships `installers`, `purge`, `uninstall` and
+> `optimize` on the same fail-closed funnel.
 
 ---
 
@@ -166,6 +166,8 @@ dialysis find <tool> -d DIR    # read-only Czkawka-compatible finders (dup, big,
 dialysis status                # read-only snapshot (disk, top consumers, last cleanup)
 dialysis history               # show the operations log
 dialysis config                # show roots, allow-list and whitelist
+dialysis installers|purge|uninstall|optimize   # macOS operations (see --help)
+dialysis audit gargantua --rules-dir DIR       # Gargantua macOS cross-check
 ```
 
 ### Commands
@@ -179,6 +181,11 @@ dialysis config                # show roots, allow-list and whitelist
 | `history` | Operations log from `history.jsonl` (real removals only) | `--json`, `--limit N` | No |
 | `config` | Declared roots, allow-list categories, whitelist status | `--json` | No |
 | `rules --rules-path FILE` | Parse and validate a rule corpus (mcdu TOML, FreeMyDisk TOML, winapp2 INI) | `--rules-path` (repeatable), `--json` | No |
+| `installers` | macOS installer files (`.dmg/.pkg/.mpkg/.iso/.xip`) with header validation | `--dry-run/-n`, `--yes/-y`, `--permanent`, `--path DIR`, `--json` | Yes, to Trash by default |
+| `purge [DIR ...]` | Project build artifacts with age, nested-repo, empty and deploy-key guards | `--paths`, `--dry-run/-n`, `--yes/-y`, `--include-empty`, `--permanent`, `--min-age-days N`, `--json` | Yes, to Trash by default |
+| `uninstall <APP>` | User `.app` bundle plus Pearcleaner-style leftovers (sensitive paths skipped) | `--list`, `--dry-run/-n`, `--with-data`, `--keep-data`, `--permanent`, `--yes/-y`, `--json` | Yes, to Trash by default |
+| `optimize` | QuickLook refresh, DNS/SQLite/package reports, opt-in `/Library/Caches` | `--dry-run/-n`, `--system`, `--vacuum PATH`, `--whitelist`, `--json` | Only QuickLook refresh and explicit `--vacuum` |
+| `audit gargantua` | Read-only macOS catalog cross-check against user-supplied Gargantua YAML | `--rules-dir DIR`, `--json` | No |
 
 The catalog is selected from Blood's compile-time OS detection (`std.os`), so
 the same binary source produces the Linux, Windows, or macOS tier-A set. The
@@ -217,10 +224,11 @@ named `mo`, `mole` and `bleachbit` next to `dialysis`. The same binary inspects
 patterns with `*`/`?` globs, `~`/`$HOME` prefixes, `#` comments, format header)
 is read read-only and merged into Dialysis' protected paths; `mo clean
 --whitelist` lists it. `MO_DEBUG=1` enables debug output and `MO_NO_OPLOG=1`
-disables the operations log. Unsupported commands (`uninstall`, `optimize`,
-`purge`, `installer`, `slim`, `touchid`, `completion`, `update`, `remove`,
-`clean --external`) exit 1 with a one-line "not implemented" message and change
-nothing.
+disables the operations log. On macOS, `mo uninstall`, `mo optimize`,
+`mo purge` and `mo installer` route to the Dialysis implementations above.
+Unsupported commands (`slim`, `touchid`, `completion`, `update`, `remove`,
+`clean --external`, and those commands on non-macOS hosts) exit 1 with a
+one-line "not implemented" message and change nothing.
 
 **BleachBit (`bleachbit`)**: `--clean/-c`, `--preview/-p`, `--list-cleaners/-l`,
 `--preset`, `--all-but-warning`, `--except`/`--exclude NAME`, `--sysinfo`,

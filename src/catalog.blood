@@ -34,6 +34,9 @@ fn env_firefox_cache2_root(env: str, rel: str) -> RootSpec { spec(12u8, env, rel
 fn darwin_cache_root() -> RootSpec { spec(13u8, "".clone(), "".clone()) }
 fn prefix_cache_root(prefix: str, rel: str) -> RootSpec { spec(6u8, prefix, rel) }
 fn deep_cache_root(rel: str) -> RootSpec { spec(8u8, "".clone(), rel) }
+fn app_support_cache_root(rel: str) -> RootSpec { spec(14u8, "".clone(), rel) }
+fn container_cache_root(rel: str) -> RootSpec { spec(15u8, "".clone(), rel) }
+fn group_container_cache_root(rel: str) -> RootSpec { spec(16u8, "".clone(), rel) }
 
 /// Selects the OS catalog using Blood's compile-time target detection.
 pub fn categories() -> Vec<Category> {
@@ -965,6 +968,32 @@ fn macos_categories() -> Vec<Category> {
     })
 
     cats.push(Category {
+        id: "cache.app_support"
+        title: "Cache · Application Support"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Per-app Cache / Code Cache / GPUCache leaves under ~/Library/Application Support (protected apps skipped; running apps guarded)"
+        roots: [app_support_cache_root("Library/Application Support")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.containers"
+        title: "Cache · sandbox containers"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "Sandbox container caches under ~/Library/Containers/*/Data/Library/Caches and ~/Library/Group Containers/*/Library/Caches"
+        roots: [container_cache_root("Library/Containers"), group_container_cache_root("Library/Group Containers")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
         id: "cache.browsers"
         title: "Cache · browsers"
         tier: 1u8
@@ -1203,6 +1232,19 @@ fn macos_categories() -> Vec<Category> {
     })
 
     cats.push(Category {
+        id: "system.caches"
+        title: "System · /Library/Caches"
+        tier: 2u8
+        default_on: false
+        privilege: "system"
+        description: "Opt-in /Library/Caches entries (needs admin to delete; enable with --system or --only system.caches)"
+        roots: [abs_root("/Library/Caches")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
         id: "report.snapshots"
         title: "Report · APFS local snapshots"
         tier: 2u8
@@ -1322,6 +1364,77 @@ fn expand_deep_cache(mut out: Vec<str>, base: str) needs { std.sys.Fs } {
     }
 }
 
+fn is_protected_app_dir(name: str) -> bool {
+    if is_protected_bundle(name.clone()) { return true }
+    let low = std.text.lower(name)
+    if low.starts_with("com.apple.") { return true }
+    let extra = ["safari", "keychain", "addressbook", "messages", "mail", "accounts", "calendars", "contacts", "photos", "findmy", "sharing", "identityservices"]
+    for n in extra {
+        if low == n || low.starts_with(n.clone()) { return true }
+    }
+    false
+}
+
+fn expand_app_support_caches(mut out: Vec<str>, base: str) needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(base.clone())? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.kind != .Dir { continue }
+        if is_protected_app_dir(e.name.clone()) { continue }
+        let child = app.platform.join(app.platform.host(), base.clone(), e.name.clone())
+        let suffixes = ["Cache", "Code Cache", "GPUCache"]
+        for suf in suffixes {
+            push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), suf))
+        }
+    }
+}
+
+fn expand_container_caches(mut out: Vec<str>, base: str) needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(base.clone())? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.kind != .Dir { continue }
+        if is_protected_app_dir(e.name.clone()) { continue }
+        let child = app.platform.join(app.platform.host(), base.clone(), e.name.clone())
+        push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), "Data/Library/Caches"))
+    }
+}
+
+fn expand_group_container_caches(mut out: Vec<str>, base: str) needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(base.clone())? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.kind != .Dir { continue }
+        if is_protected_app_dir(e.name.clone()) { continue }
+        let child = app.platform.join(app.platform.host(), base.clone(), e.name.clone())
+        push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), "Library/Caches"))
+    }
+}
+
+pub fn guard_proc_for_root(root: str) -> str {
+    let low = std.text.lower(root.clone())
+    let pairs = [
+        ["com.apple.safari", "Safari"],
+        ["com.tinyspeck.slackmacgap", "Slack"],
+        ["/application support/slack", "Slack"],
+        ["com.tdesktop.telegram", "Telegram"],
+        ["net.whatsapp", "WhatsApp"],
+        ["com.hnc.discord", "Discord"],
+        ["/application support/discord", "Discord"],
+        ["com.spotify.client", "Spotify"],
+        ["com.microsoft.vscode", "Code"],
+        ["/application support/code", "Code"],
+        ["md.obsidian", "Obsidian"],
+        ["/application support/obsidian", "Obsidian"],
+        ["com.google.chrome", "Google Chrome"],
+        ["org.mozilla.firefox", "firefox"],
+        ["com.brave.browser", "Brave Browser"],
+        ["/bravesoftware/", "Brave Browser"],
+        ["com.microsoft.edgemac", "Microsoft Edge"],
+    ]
+    for pair in pairs {
+        if low.contains(pair[0]) { return pair[1].clone() }
+    }
+    ""
+}
+
 pub fn expand_roots_in(cat: Category, home: str, p: app.platform.Platform) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let out = Vec.new<str>()
     for s in cat.roots {
@@ -1380,6 +1493,18 @@ pub fn expand_roots_in(cat: Category, home: str, p: app.platform.Platform) -> Ve
             8u8 => {
                 let base = app.platform.join(p, home.clone(), s.rel.clone())
                 expand_deep_cache(mut out, base)
+            },
+            14u8 => {
+                let base = app.platform.join(p, home.clone(), s.rel.clone())
+                expand_app_support_caches(mut out, base)
+            },
+            15u8 => {
+                let base = app.platform.join(p, home.clone(), s.rel.clone())
+                expand_container_caches(mut out, base)
+            },
+            16u8 => {
+                let base = app.platform.join(p, home.clone(), s.rel.clone())
+                expand_group_container_caches(mut out, base)
             },
             _ => {}
         }
@@ -1915,6 +2040,16 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
             continue
         }
         if !path_exists(root.clone()) { continue }
+        if p == .MacOs && (cat.id == "cache.containers" || cat.id == "cache.app_support") {
+            let gp = guard_proc_for_root(root.clone())
+            if !gp.is_empty() && process_running(gp.clone()) {
+                let reason = gp.clone()
+                reason.push(" is running")
+                if blocked_seen.is_empty() { blocked_seen = reason.clone() }
+                whitelisted.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "skipped".clone(), reason })
+                continue
+            }
+        }
         let entries = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => continue }
         for e in entries {
             if p == .MacOs && cat.id == "cache.user" {

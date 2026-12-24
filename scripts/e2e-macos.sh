@@ -54,6 +54,26 @@ open(os.path.join(home, ".rustup/settings.toml"), "w").write('default_toolchain 
 os.utime(os.path.join(home, ".rustup/toolchains/old"), (1000, 1000))
 os.utime(os.path.join(home, ".rustup/toolchains/active"), (2000, 2000))
 os.utime(os.path.join(home, ".rustup/toolchains/newest"), (3000, 3000))
+
+# MAC-01 / MAC-04 / MAC-06 / MAC-07 fixtures
+write("Library/Application Support/ExampleApp/Cache/s.bin", 100)
+write("Library/Application Support/ExampleApp/Code Cache/sc.bin", 100)
+write("Library/Application Support/com.1password.1password/Cache/p.bin", 50)
+write("Library/Containers/com.example.sandbox/Data/Library/Caches/c.bin", 120)
+write("Library/Group Containers/TEAM.com.example.sandbox/Library/Caches/g.bin", 80)
+write("Library/Containers/com.1password.1password/Data/Library/Caches/secret.bin", 60)
+with open(os.path.join(home, "Downloads/Install.dmg"), "wb") as f:
+    f.write(b"koly" + b"x" * 508)
+write("Downloads/not-an-installer.dmg", 64)
+write("Projects/demo/node_modules/pkg/index.js", 140)
+write("Projects/demo/src/main.js", 20)
+with open(os.path.join(home, "Applications/Test.app/Contents/Info.plist"), "w") as f:
+    f.write("<plist><dict><key>CFBundleIdentifier</key><string>com.example.test</string><key>CFBundleExecutable</key><string>Test</string></dict></plist>")
+write("Library/Application Support/com.example.test/data.bin", 40)
+write("Library/Keychains/login.keychain-db", 30)
+write("Library/LaunchAgents/com.example.test.plist", 10)
+old = 1000000000
+os.utime(os.path.join(home, "Projects/demo/node_modules"), (old, old))
 PY
 
 fail() { echo "e2e-macos FAIL: $*" >&2; exit 1; }
@@ -184,6 +204,67 @@ s = json.load(open(sys.argv[1]))
 assert s["command"] == "status" and s["os"] == "macos", s
 assert s["history_entries"] >= 5
 assert s["last_cleanup_items"] >= 1 and s["last_cleanup_bytes"] > 0
+PY
+
+# MAC-01: Application Support and container caches skip protected bundles.
+"$BIN" clean --dry-run --json --only cache.app_support cache.containers > "$TMP/mac-caches.json"
+python3 - "$TMP/mac-caches.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["total_bytes"] == 100 + 100 + 120 + 80, d["total_bytes"]
+paths = [i["path"] for i in d["items"] if i["status"] == "dry-run"]
+assert any("ExampleApp/Cache" in p for p in paths), paths
+assert any("com.example.sandbox" in p for p in paths), paths
+assert not any("1password" in p for p in paths), paths
+PY
+
+# MAC-04: installers validate headers; purge applies guards.
+"$BIN" installers --dry-run --json --path "$HOME_DIR/Downloads" > "$TMP/installers.json"
+"$BIN" purge --dry-run --json "$HOME_DIR/Projects" > "$TMP/purge.json"
+python3 - "$TMP/installers.json" "$TMP/purge.json" <<'PY'
+import json, sys
+inst = json.load(open(sys.argv[1]))
+assert inst["total_bytes"] == 512, inst
+assert any(i["status"] == "planned" and i["path"].endswith("Install.dmg") for i in inst["items"]), inst["items"]
+assert any(i["reason"] == "invalid installer header" for i in inst["items"]), inst["items"]
+pur = json.load(open(sys.argv[2]))
+assert pur["total_bytes"] == 140, pur
+assert any(i["status"] == "planned" and i["path"].endswith("node_modules") for i in pur["items"]), pur["items"]
+PY
+
+# MAC-06: Pearcleaner leftover map with sensitive skips.
+"$BIN" uninstall --list --json > "$TMP/apps.json"
+"$BIN" uninstall Test --dry-run --with-data --json > "$TMP/uninstall.json"
+python3 - "$TMP/apps.json" "$TMP/uninstall.json" <<'PY'
+import json, sys
+apps = json.load(open(sys.argv[1]))
+assert any(a["id"] == "Test" for a in apps), apps
+d = json.load(open(sys.argv[2]))
+planned = [i["path"] for i in d["items"] if i["status"] == "planned"]
+assert any(p.endswith("Applications/Test.app") for p in planned), planned
+assert any(p.endswith("Library/Application Support/com.example.test") for p in planned), planned
+assert any(p.endswith("Library/LaunchAgents/com.example.test.plist") for p in planned), planned
+assert not any("Keychains" in p for p in planned), planned
+PY
+
+# MAC-07: optimize reports and /Library/Caches is opt-in only.
+"$BIN" optimize --dry-run --json > "$TMP/optimize.json"
+"$BIN" clean --dry-run --json --only system.caches > "$TMP/system-caches.json"
+python3 - "$TMP/optimize.json" "$TMP/system-caches.json" <<'PY'
+import json, sys
+opt = json.load(open(sys.argv[1]))
+ids = [i["path"] for i in opt["items"]]
+for want in ["quicklook-cache", "dns-cache", "sqlite-vacuum", "library-caches"]:
+    assert want in ids, ids
+sc = json.load(open(sys.argv[2]))
+assert [c["id"] for c in sc["categories"]] == ["system.caches"], sc["categories"]
+PY
+"$BIN" clean --dry-run --json > "$TMP/default2.json"
+python3 - "$TMP/default2.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+ids = [c["id"] for c in d["categories"]]
+assert "system.caches" not in ids, ids
 PY
 
 echo "e2e-macos: PASS"
