@@ -336,7 +336,7 @@ fn scan_autostart_dir(dir: str, kind: str, mut out: Vec<SystemEntry>) needs { st
     for e in listing {
         if e.kind != .File { continue }
         if kind == "startup" && !e.name.ends_with(".desktop") { continue }
-        if kind == "service" && !e.name.ends_with(".service") { continue }
+        if kind == "service" && !e.name.ends_with(".service") && !e.name.ends_with(".plist") { continue }
         out.push(SystemEntry { name: e.name.clone(), path: app.catalog.join2(dir.clone(), e.name.clone()), kind: kind.clone() })
     }
 }
