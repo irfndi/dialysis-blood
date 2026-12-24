@@ -75,6 +75,39 @@ pub fn last_clean(state_dir: str) -> Option<HistoryEntry> needs { std.sys.Fs } {
     found
 }
 
+pub struct CleanRunSummary {
+    pub ts: str,
+    pub run_id: str,
+    pub bytes: u64,
+    pub items: u64,
+}
+
+/// Totals of the most recent clean run (all `removed` entries sharing the last
+/// removal's run id) rather than its final single file.
+pub fn last_clean_run(state_dir: str) -> Option<CleanRunSummary> needs { std.sys.Fs } {
+    let entries = read_entries(state_dir)
+    let run = "".clone()
+    let found = false
+    for e in entries.clone() {
+        if e.command == "clean" && e.result == "removed" && !e.run_id.is_empty() {
+            run = e.run_id.clone()
+            found = true
+        }
+    }
+    if !found { return .None }
+    let bytes: u64 = 0
+    let items: u64 = 0
+    let ts = "".clone()
+    for e in entries {
+        if e.command == "clean" && e.result == "removed" && e.run_id == run {
+            bytes += e.bytes
+            items += 1u64
+            ts = e.ts.clone()
+        }
+    }
+    .Some(CleanRunSummary { ts, run_id: run, bytes, items })
+}
+
 pub fn count_clean(state_dir: str) -> u64 needs { std.sys.Fs } {
     let entries = read_entries(state_dir)
     let n: u64 = 0

@@ -45,6 +45,10 @@ write(".config/app/settings.json", 128, b"{")
 write(".local/share/Trash/files/old.txt", 100)
 write(".local/share/Trash/files/unmatched.txt", 64)
 write(".local/share/Trash/info/old.txt.trashinfo", 40)
+for name in ("aa1b2c3d4e5f-le64.cache-12", "bb6c7d8e9f00-le64.cache-12"):
+    link = os.path.join(home, ".cache/fontconfig", name)
+    if not os.path.islink(link):
+        os.symlink("/var/cache/fontconfig/" + name, link)
 PY
 
 fail() { echo "e2e FAIL: $*" >&2; exit 1; }
@@ -58,10 +62,13 @@ out, home = sys.argv[1], sys.argv[2]
 d = json.load(open(out))
 assert d["command"] == "clean" and d["dry_run"] is True, d
 assert d["total_bytes"] == 4096 + 1024 + 2048 + 512 + 100 + 40, d["total_bytes"]
-paths = [i["path"] for i in d["items"]]
+planned = [i for i in d["items"] if i["status"] == "dry-run"]
+paths = [i["path"] for i in planned]
 assert len(paths) == 6, paths
 assert all(p.startswith(home) for p in paths), paths
-assert all(i["status"] == "dry-run" for i in d["items"]), d["items"]
+skipped = [i for i in d["items"] if i["status"] == "skipped"]
+assert len(skipped) == 2 and all(i["reason"] == "symlink (not followed)" for i in skipped), skipped
+assert not [i for i in d["items"] if i["status"] == "refused"], d["items"]
 for rel in [".cache/thumbnails/a.png", ".cache/fontconfig/f.cache", ".npm/_cacache/blob", ".local/share/Trash/files/old.txt"]:
     assert os.path.exists(os.path.join(home, rel)), rel
 PY
@@ -83,7 +90,10 @@ d = json.load(open(sys.argv[1]))
 home = sys.argv[2]
 assert d["dry_run"] is False
 assert d["total_bytes"] == 4096 + 1024 + 2048 + 512 + 100 + 40, d["total_bytes"]
-assert all(i["status"] == "removed" for i in d["items"]), d["items"]
+removed = [i for i in d["items"] if i["status"] == "removed"]
+assert len(removed) == 6, d["items"]
+assert not [i for i in d["items"] if i["status"] == "refused"], d["items"]
+assert os.path.islink(os.path.join(home, ".cache/fontconfig/aa1b2c3d4e5f-le64.cache-12"))
 for rel in [".cache/thumbnails/a.png", ".cache/thumbnails/nested/b.png", ".cache/fontconfig/f.cache", ".npm/_cacache/blob", ".local/share/Trash/files/old.txt", ".local/share/Trash/info/old.txt.trashinfo"]:
     assert not os.path.exists(os.path.join(home, rel)), "not removed: " + rel
 for rel in [".cache/unknown/keep.bin", ".config/app/settings.json", ".local/share/Trash/files/unmatched.txt"]:
@@ -111,11 +121,9 @@ python3 - "$HIST" "$STATE_DIR" <<'PY'
 import json, os, sys
 h = json.load(open(sys.argv[1]))
 assert h["command"] == "history"
-assert h["count"] == len(h["entries"]) and h["count"] >= 16, h["count"]
+assert h["count"] == len(h["entries"]) and h["count"] == 10, h["count"]
 results = {e["result"] for e in h["entries"]}
-assert "removed" in results and "dry-run" in results, results
-removed = [e for e in h["entries"] if e["result"] == "removed"]
-assert len(removed) == 10, len(removed)
+assert results == {"removed"}, results
 assert all(e["command"] == "clean" and e["ts"] and e["run_id"] for e in h["entries"])
 raw = open(os.path.join(sys.argv[2], "history.jsonl")).read().strip().splitlines()
 assert len(raw) == h["count"]
@@ -159,8 +167,10 @@ assert s["command"] == "status" and s["os"] == "linux"
 assert s["home"] == sys.argv[2]
 assert s["disk_total_bytes"] > 0 and s["disk_free_bytes"] >= 0
 assert isinstance(s["top_consumers"], list)
-assert s["history_entries"] >= 16
+assert s["history_entries"] == 10
 assert s["last_cleanup_at"]
+assert s["last_cleanup_items"] == 4, s["last_cleanup_items"]
+assert s["last_cleanup_bytes"] == 128 + 64 + 64 + 64, s["last_cleanup_bytes"]
 PY
 CONFIG="$TMP/config.json"
 "$BIN" config --json > "$CONFIG"
@@ -338,10 +348,22 @@ set -e
 [ -f "$HOME2/.cache/fontconfig/f.cache" ] || fail "mo clean deleted without confirmation"
 MO_DEBUG=1 "$ALIAS/mo" clean --dry-run > /dev/null 2> "$TMP/mo_debug.err"
 grep -q "mo\[debug\]" "$TMP/mo_debug.err" || fail "MO_DEBUG ignored"
-before=$(wc -l < "$STATE2/history.jsonl" 2>/dev/null || echo 0)
+# dry-run previews and refused/skipped items never reach the operations log
+python3 - "$HOME2" <<'PY'
+import os, sys
+home = sys.argv[1]
+for rel, data in ((".local/share/Trash/files/seed.txt", b"seed"), (".local/share/Trash/info/seed.txt.trashinfo", b"[Trash Info]")):
+    p = os.path.join(home, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, "wb").write(data)
+PY
+[ ! -f "$STATE2/history.jsonl" ] || fail "dry-run previews wrote history.jsonl"
+"$BIN" clean --yes --only trash > /dev/null || fail "seed history with a real clean"
+before=$(wc -l < "$STATE2/history.jsonl")
 MO_NO_OPLOG=1 "$ALIAS/mo" clean --dry-run > /dev/null
-after=$(wc -l < "$STATE2/history.jsonl" 2>/dev/null || echo 0)
-[ "$before" = "$after" ] || fail "MO_NO_OPLOG still logged operations"
+after=$(wc -l < "$STATE2/history.jsonl")
+[ "$before" = "$after" ] || fail "MO_NO_OPLOG / dry-run still logged operations"
+python3 -c 'import json,sys; lines=[json.loads(l) for l in open(sys.argv[1])]; assert lines and all(e["result"]=="removed" for e in lines), lines' "$STATE2/history.jsonl"
 "$ALIAS/mo" history --limit 1 --json > "$TMP/mo_hist.json" || fail "mo history --limit 1"
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["count"] == 1, d["count"]' "$TMP/mo_hist.json"
 set +e
@@ -368,8 +390,35 @@ set -e
 [ "$code" = "1" ] || fail "bleachbit --shred exit $code (want 1)"
 grep -q "not supported" "$TMP/bb_shred.err" || fail "bleachbit --shred message"
 [ -f "$HOME2/.config/google-chrome/Default/DawnCache/d.bin" ] || fail "bleachbit --shred deleted files"
-"$ALIAS/bleachbit" --clean firefox.cache --no-delete-confirmation > /dev/null || fail "bleachbit --clean"
+# cleaner aliases stay scoped to their own cache roots
+"$ALIAS/bleachbit" --preview npm.cache --json > "$TMP/bb_scope.json" || fail "bleachbit --preview npm.cache"
+python3 - "$TMP/bb_scope.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+planned = [i for i in d["items"] if i["status"] == "dry-run"]
+assert planned and all("_cacache" in i["path"] for i in planned), planned
+ids = [c["id"] for c in d["categories"]]
+assert ids == ["cache.devtools"], ids
+PY
+[ -f "$HOME2/.config/google-chrome/Default/DawnCache/d.bin" ] || fail "npm.cache preview touched chrome"
+"$ALIAS/bleachbit" --preview firefox.cache > /dev/null || fail "bleachbit --preview firefox.cache"
+# a running Brave must not block other browsers' cleaner aliases
+cp "$(command -v sleep)" "$TMP/brave"
+"$TMP/brave" 30 &
+BRAVE_PID=$!
+sleep 0.2
+"$ALIAS/bleachbit" --preview google_chrome.cache --json > "$TMP/bb_chrome.json" || fail "bleachbit --preview google_chrome.cache while brave runs"
+kill "$BRAVE_PID" 2>/dev/null || true
+python3 - "$TMP/bb_chrome.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+planned = [i for i in d["items"] if i["status"] == "dry-run"]
+assert any("google-chrome" in i["path"] for i in planned), planned
+assert all("chrome" in i["path"] for i in planned), planned
+PY
+"$ALIAS/bleachbit" --clean google_chrome.cache --no-delete-confirmation > /dev/null || fail "bleachbit --clean"
 [ ! -f "$HOME2/.config/google-chrome/Default/DawnCache/d.bin" ] || fail "bleachbit --clean did not remove"
+[ -f "$HOME2/.npm/_cacache/blob" ] || fail "google_chrome.cache removed unrelated caches"
 "$ALIAS/bleachbit" --preset --preview --json > "$TMP/bb_preset.json" || fail "bleachbit --preset --preview"
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["dry_run"] is True and len(d["categories"]) >= 4, d["categories"]' "$TMP/bb_preset.json"
 "$ALIAS/bleachbit" --preview --exclude system.trash --preset --json > "$TMP/bb_except.json" || fail "bleachbit --exclude"
