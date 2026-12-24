@@ -1,28 +1,57 @@
 # Dialysis coverage matrix
 
-Snapshot: 2026-12-24 (refreshed after milestone 2 + coverage TODO pass). Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note). Coverage % = (Covered + 0.5 × Partial) ÷ (rows − Excluded).
+Snapshot: 2026-12-24, measured against `main` after PRs #17 and #23 (`d831abb`). Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note).
 
-Companion checklist: [`TODO.md`](TODO.md). This matrix is measured against `main` after the Windows/macOS catalogs and the remaining Linux command/report gaps landed.
+Coverage metrics (computed by `python3 scripts/measure-coverage.py`):
+
+- **Actionable coverage %** (primary goal metric) = `Covered ÷ (Covered + Missing)`. `Partial` rows are counted separately and excluded from both sides.
+- **Weighted coverage %** (legacy continuity) = `(Covered + 0.5 × Partial) ÷ (Rows − Excluded)`.
+
+Companion checklist: [`TODO.md`](TODO.md).
+
+## Matrix row format
+
+Every corpus section has a four-column Markdown table. One row per upstream item; keep the section heading text identical to its row in **Summary coverage** (the measurement script maps them by exact heading name).
+
+```markdown
+| Upstream item | Our status | Our category / path | Milestone / note |
+|---|---|---|---|
+| Short description of the upstream cleaner/path | Covered | cache.devtools | note, issue code, or milestone |
+```
+
+- **Upstream item** — short, stable name of the category/path/command from the upstream corpus.
+- **Our status** — exactly one of `Covered`, `Partial`, `Missing`, `Excluded` (case-sensitive; unknown values fail the parser).
+- **Our category / path** — implemented category id(s) or command/path, or `—` when nothing exists.
+- **Milestone / note** — milestone (M3/M4/M5/M6), reason for `Excluded`, or context for `Partial`.
+
+To change coverage: edit the row status/note in its corpus table, then run:
+
+```bash
+python3 scripts/measure-coverage.py --update   # refresh summary table + headline
+python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/malformed matrix
+```
+
+`--json` prints the full per-corpus breakdown for tooling. Never hand-edit counts in the summary table; the script owns them.
 
 ## Summary coverage
 
-| Upstream corpus | Rows | Covered | Partial | Missing | Excluded | Coverage % |
-|---|---:|---:|---:|---:|---:|---:|
-| mole-macOS (main) | 21 | 12 | 2 | 6 | 1 | 65.0% |
-| mole-Linux | 39 | 37 | 2 | 0 | 0 | 97.4% |
-| mole-Windows | 22 | 13 | 3 | 6 | 0 | 65.9% |
-| BleachBit (109 cleaners) | 109 | 15 | 23 | 69 | 2 | 24.8% |
-| BCUninstaller / Revo leftover rules | 31 | 1 | 1 | 24 | 5 | 5.8% |
-| cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 75.0% |
-| CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 66.7% |
-| Czkawka / Krokiet | 16 | 1 | 1 | 14 | 0 | 9.4% |
-| Stacer | 6 | 3 | 2 | 1 | 0 | 66.7% |
-| gdu / dust / dua-cli | 8 | 2 | 3 | 3 | 0 | 43.8% |
-| Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 95.5% |
-| Pearcleaner / AppCleaner | 6 | 0 | 0 | 6 | 0 | 0.0% |
-| **Overall** | **285** | **100** | **45** | **129** | **11** | **44.7%** |
+| Upstream corpus | Rows | Covered | Partial | Missing | Excluded | Actionable % | Weighted % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| mole-macOS (main) | 23 | 14 | 2 | 6 | 1 | 70.0% | 68.2% |
+| mole-Linux | 39 | 37 | 2 | 0 | 0 | 100.0% | 97.4% |
+| mole-Windows | 22 | 13 | 3 | 6 | 0 | 68.4% | 65.9% |
+| BleachBit (109 cleaners) | 109 | 15 | 23 | 69 | 2 | 17.9% | 24.8% |
+| BCUninstaller / Revo leftover rules | 31 | 1 | 1 | 24 | 5 | 4.0% | 5.8% |
+| cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 100.0% | 75.0% |
+| CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 100.0% | 66.7% |
+| Czkawka / Krokiet | 16 | 1 | 1 | 14 | 0 | 6.7% | 9.4% |
+| Stacer | 6 | 3 | 2 | 1 | 0 | 75.0% | 66.7% |
+| gdu / dust / dua-cli | 8 | 2 | 3 | 3 | 0 | 40.0% | 43.8% |
+| Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
+| Pearcleaner / AppCleaner | 6 | 0 | 0 | 6 | 0 | 0.0% | 0.0% |
+| **Overall** | **287** | **102** | **45** | **129** | **11** | **44.2%** | **45.1%** |
 
-Headline coverage: **44.7%** overall; mole Linux **97.4%**; mole Windows **65.9%**; mole macOS **65.0%**; BleachBit **24.8%**; BCUninstaller/Revo **5.8%**.
+Headline actionable coverage: overall **44.2%**; mole-macOS **70.0%**; mole-Linux **100.0%**; mole-Windows **68.4%**; BleachBit **17.9%**; BCUninstaller / Revo leftover rules **4.0%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **6.7%**; Stacer **75.0%**; gdu / dust / dua-cli **40.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **0.0%**.
 
 ## How to read the status column
 
