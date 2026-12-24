@@ -4,7 +4,7 @@ namespace app.find
 // reports what it found and never deletes anything; delete flags are refused.
 // `dialysis find <tool> -d DIR [flags]` mirrors `czkawka_cli <tool> -d DIR`.
 
-const HELP_TEXT: str = "Dialysis find — read-only, Czkawka-compatible finders\n\nUsage: dialysis find <tool> -d DIR [DIR ...] [options]\n\nTools:\n  dup             Duplicate files (size + BLAKE3 content hash)\n  empty-folders   Directories with no entries\n  big             Files at or above --minimal-file-size\n  disk-usage      Recursive directory sizes\n  empty-files     Zero-byte files\n  temp            Temporary/backup/swap files\n  symlinks        All symbolic links\n  broken          Dangling or cyclic symbolic links\n  ext             Files grouped by extension\n  bad-names       Names with unsafe or problematic characters\n  similar         Files with similar (digit-insensitive) names\n  recent          Files modified within --days (default 7)\n\nCommon options (Czkawka flag names):\n  -d, --directories DIR ...          Directories to scan (required, repeatable)\n  -e, --excluded-directories DIR ... Excluded directory subtrees\n  -E, --excluded-items GLOB ...      Excluded globs (DEFAULT, $$TRASH macros)\n  -x, --allowed-extensions EXT ...   Only these file extensions\n  -P, --excluded-extensions EXT ...  Skip these file extensions\n  -T, --thread-number N              Accepted for compatibility (scan is sequential)\n  -R, --not-recursive                Do not descend into subdirectories\n  -f, --file-to-save FILE            Write the JSON report to FILE\n      --json                         Print the JSON report to stdout\n  -m, --minimal-file-size BYTES      Minimum size (K/M/G suffix accepted)\n  -n, --number-of-files N            Limit results (0 = all)\n  -A, --allow-hardlinks              Count hardlinks as duplicates\n      --days N                       Recent-file window in days (default 7)\n      --depth N                      Disk-usage directory depth (default 2)\n  -h, --help                         This help\n\nRead-only guarantee: -D/--delete-files is refused (exit 1) and nothing is\nremoved. Exit codes: 0 ok, 1 refused/runtime error, 2 usage error.\n"
+const HELP_TEXT: str = "Dialysis find — read-only, Czkawka-compatible finders\n\nUsage: dialysis find <tool> -d DIR [DIR ...] [options]\n\nTools:\n  dup             Duplicate files (size, partial hash, BLAKE3 content hash)\n  empty-folders   Directories with no entries\n  big             Files at or above --minimal-file-size\n  disk-usage      Recursive directory sizes\n  empty-files     Zero-byte files\n  temp            Temporary/backup/swap files\n  symlinks        All symbolic links\n  broken          Dangling or cyclic symbolic links\n  ext             Files grouped by extension\n  bad-names       Names with unsafe or problematic characters\n  similar         Files with similar (digit-insensitive) names\n  recent          Files modified within --days (default 7)\n\nCommon options (Czkawka flag names):\n  -d, --directories DIR ...          Directories to scan (required, repeatable)\n  -e, --excluded-directories DIR ... Excluded directory subtrees\n  -E, --excluded-items GLOB ...      Excluded globs (DEFAULT, $$TRASH macros)\n  -x, --allowed-extensions EXT ...   Only these file extensions\n  -P, --excluded-extensions EXT ...  Skip these file extensions\n  -T, --thread-number N              Accepted for compatibility (scan is sequential)\n  -R, --not-recursive                Do not descend into subdirectories\n  -f, --file-to-save FILE            Write the JSON report to FILE\n      --json                         Print the JSON report to stdout\n  -m, --minimal-file-size BYTES      Minimum size (K/M/G suffix accepted)\n  -n, --number-of-files N            Limit results (0 = all)\n  -A, --allow-hardlinks              Count hardlinks as duplicates\n      --days N                       Recent-file window in days (default 7)\n      --depth N                      Disk-usage directory depth (default 2)\n  -h, --help                         This help\n\nRead-only guarantee: -D/--delete-files is refused (exit 1) and nothing is\nremoved. Exit codes: 0 ok, 1 refused/runtime error, 2 usage error.\n"
 
 const TOOL_HELP: str = "Supported tools: dup, empty-folders, big, disk-usage, empty-files, temp, symlinks, broken, ext, bad-names, similar, recent\n"
 
@@ -26,6 +26,12 @@ pub struct Opts {
     pub depth: u64,
     pub allow_hardlinks: bool,
     pub search_method: str,
+    pub max_size: u64,
+    pub same_basename: bool,
+    pub partial_bytes: u64,
+    pub cache_file: str,
+    pub use_cache: bool,
+    pub refresh_cache: bool,
 }
 
 pub struct ParseResult {
@@ -56,6 +62,12 @@ fn empty_opts() -> Opts {
         depth: 2u64
         allow_hardlinks: false
         search_method: "".clone()
+        max_size: 0u64
+        same_basename: false
+        partial_bytes: 4096u64
+        cache_file: "".clone()
+        use_cache: false
+        refresh_cache: false
     }
 }
 
@@ -267,6 +279,28 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
             i += 1u64
             continue
         }
+        if key == "--same-basename" || key == "--same-name" {
+            o.same_basename = true
+            i += 1u64
+            continue
+        }
+        if key == "--use-cache" {
+            o.use_cache = true
+            i += 1u64
+            continue
+        }
+        if key == "--refresh-cache" {
+            o.use_cache = true
+            o.refresh_cache = true
+            i += 1u64
+            continue
+        }
+        if key == "--no-cache" {
+            o.use_cache = false
+            o.refresh_cache = false
+            i += 1u64
+            continue
+        }
         if key == "-D" || key == "--delete-files" {
             r.refused = true
             r.code = 1u8
@@ -332,7 +366,7 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
             }
             continue
         }
-        if key == "-T" || key == "--thread-number" || key == "-f" || key == "--file-to-save" || key == "-m" || key == "--minimal-file-size" || key == "-n" || key == "--number-of-files" || key == "-s" || key == "--search-method" || key == "--days" || key == "--depth" {
+        if key == "-T" || key == "--thread-number" || key == "-f" || key == "--file-to-save" || key == "-m" || key == "--minimal-file-size" || key == "-n" || key == "--number-of-files" || key == "-s" || key == "--search-method" || key == "--days" || key == "--depth" || key == "--max-file-size" || key == "--max-size" || key == "--partial-bytes" || key == "--cache-file" || key == "--cache" {
             i += 1u64
             let v = inline.clone()
             if v.is_empty() {
@@ -344,6 +378,12 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
                 }
                 v = args[i].clone()
                 i += 1u64
+            }
+            if starts_dash(v.clone()) && !(key == "--excluded-items" || key == "--excluded-directories") {
+                r.error = "missing value for ".clone()
+                r.error.push(key.clone())
+                r.error.push("\n".clone())
+                return r
             }
             if key == "-T" || key == "--thread-number" {
                 let n = try { std.num.parse_u64(v.trim())? } catch { _ => 0u64 }
@@ -369,11 +409,28 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
                 }
                 o.number_of_files = n
             } else if key == "-s" || key == "--search-method" {
-                if v != "size" && v != "hash" {
-                    r.error = "unsupported --search-method (want size or hash)\n".clone()
+                if v != "size" && v != "hash" && v != "partial" && v != "full" {
+                    r.error = "unsupported --search-method (want size, partial or hash)\n".clone()
                     return r
                 }
-                o.search_method = v.clone()
+                o.search_method = if v == "full" { "hash".clone() } else { v.clone() }
+            } else if key == "--max-file-size" || key == "--max-size" {
+                let n = parse_size(v.clone())
+                if n == std.u64.MAX {
+                    r.error = "invalid --max-file-size\n".clone()
+                    return r
+                }
+                o.max_size = n
+            } else if key == "--partial-bytes" {
+                let n = try { std.num.parse_u64(v.trim())? } catch { _ => 0u64 }
+                if n == 0u64 {
+                    r.error = "invalid --partial-bytes (want a positive integer)\n".clone()
+                    return r
+                }
+                o.partial_bytes = n
+            } else if key == "--cache-file" || key == "--cache" {
+                o.cache_file = expand_root(v.clone(), home.clone())
+                o.use_cache = true
             } else if key == "--days" {
                 let n = try { std.num.parse_u64(v.trim())? } catch { _ => 0u64 }
                 if n == 0u64 {
@@ -404,7 +461,11 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
         r.error.push(": -d/--directories is required\n".clone())
         return r
     }
-    let expanded = expand_items(mut o.clone(), home)
+    let expanded = expand_items(mut o.clone(), home.clone())
+    if expanded.use_cache && expanded.cache_file.is_empty() {
+        let state = app.safety.user_state_dir(home.clone())
+        expanded.cache_file = app.catalog.join2(state, "find-cache.json".clone())
+    }
     r.opts = expanded
     r.ok = true
     r.code = 0u8
@@ -413,6 +474,9 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
 
 // ---- scanning ----
 
+const CACHE_VERSION: u64 = 1u64
+
+@derive(std.Json)
 pub struct RawFile {
     pub path: str,
     pub name: str,
@@ -430,6 +494,7 @@ pub struct RawDir {
     pub empty: bool,
 }
 
+@derive(std.Json)
 pub struct RawLink {
     pub path: str,
     pub name: str,
@@ -442,6 +507,23 @@ pub struct Sweep {
     pub dirs: Vec<RawDir>,
     pub links: Vec<RawLink>,
     pub status: str,
+    pub cache_hits: u64,
+}
+
+@derive(std.Json)
+pub struct CacheEntry {
+    pub path: str,
+    pub mtime_ns: i64,
+    pub files: Vec<RawFile>,
+    pub links: Vec<RawLink>,
+    pub subdirs: Vec<str>,
+    pub empty: bool,
+}
+
+@derive(std.Json)
+pub struct ScanCache {
+    pub version: u64,
+    pub entries: Vec<CacheEntry>,
 }
 
 struct Pending {
@@ -536,10 +618,23 @@ pub fn sweep(opts: Opts) -> Sweep needs { std.sys.Fs } {
     let dirs = Vec.new<RawDir>()
     let links = Vec.new<RawLink>()
     let status = "complete".clone()
+    let cache_hits: u64 = 0
+    let cache_enabled = opts.use_cache && !opts.cache_file.is_empty()
+    let cache_map = std.Map.new<str, CacheEntry>()
+    if cache_enabled && !opts.refresh_cache {
+        let text = try { std.sys.Fs.read_text(opts.cache_file.clone())? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        if !text.is_empty() {
+            let parsed = try { std.json.decode<ScanCache>(text.clone())? } catch { std.json.Bad { .. } => ScanCache { version: 0u64, entries: [] } }
+            if parsed.version == CACHE_VERSION {
+                for ce in parsed.entries.clone() {
+                    cache_map.insert(ce.path.clone(), ce.clone())
+                }
+            }
+        }
+    }
     let stack = Vec.new<Pending>()
     let ri: u64 = 0
     while ri < opts.directories.len() {
-        // Push in reverse so the first directory is visited first.
         let idx = opts.directories.len() - 1u64 - ri
         stack.push(Pending { path: opts.directories[idx].clone(), depth: 0u64, is_root: true })
         ri += 1u64
@@ -574,6 +669,38 @@ pub fn sweep(opts: Opts) -> Sweep needs { std.sys.Fs } {
             continue
         }
         if st.kind != .Dir { continue }
+        if cache_enabled && !opts.refresh_cache {
+            if cache_map.lookup(path.clone()) is .Some(ce) {
+                if ce.mtime_ns == st.modified.ns {
+                    cache_hits += 1u64
+                    if !item.is_root || !opts.not_recursive {
+                        dirs.push(RawDir { path: path.clone(), name: name.clone(), empty: ce.empty })
+                    }
+                    if opts.not_recursive && item.depth >= 1u64 { continue }
+                    for f in ce.files.clone() {
+                        if matches_excluded(f.name.clone(), f.path.clone(), opts.clone()) { continue }
+                        if !ext_allowed(f.ext.clone(), opts.clone()) { continue }
+                        files.push(f.clone())
+                    }
+                    for l in ce.links.clone() {
+                        if matches_excluded(l.name.clone(), l.path.clone(), opts.clone()) { continue }
+                        links.push(l.clone())
+                    }
+                    let k = ce.subdirs.len()
+                    let si: u64 = 0
+                    while si < k {
+                        let sp = ce.subdirs[k - 1u64 - si].clone()
+                        if matches_excluded(base_name(sp.clone()), sp.clone(), opts.clone()) {
+                            si += 1u64
+                            continue
+                        }
+                        stack.push(Pending { path: sp, depth: item.depth + 1u64, is_root: false })
+                        si += 1u64
+                    }
+                    continue
+                }
+            }
+        }
         let entries = try { std.sys.Fs.list(path.clone())? } catch { std.sys.IoError { .. } => {
             status = "partial".clone()
             continue
@@ -583,20 +710,68 @@ pub fn sweep(opts: Opts) -> Sweep needs { std.sys.Fs } {
             dirs.push(RawDir { path: path.clone(), name: name.clone(), empty })
         }
         if opts.not_recursive && item.depth >= 1u64 { continue }
+        let ce = CacheEntry {
+            path: path.clone()
+            mtime_ns: st.modified.ns
+            files: []
+            links: []
+            subdirs: []
+            empty
+        }
         let k = entries.len()
         let ei: u64 = 0
         while ei < k {
-            let e = entries[k - 1u64 - ei].clone()
+            let e = entries[ei].clone()
             let child = app.catalog.join2(path.clone(), e.name.clone())
-            if matches_excluded(e.name.clone(), child.clone(), opts.clone()) {
+            let cst = try { std.sys.Fs.lstat(child.clone())? } catch { std.sys.IoError { .. } => {
+                status = "partial".clone()
                 ei += 1u64
                 continue
+            } }
+            let is_excluded = matches_excluded(e.name.clone(), child.clone(), opts.clone())
+            if cst.kind == .Symlink {
+                let ok = link_resolvable(child.clone())
+                let reason = if ok { "".clone() } else { "dangling or cyclic symlink".clone() }
+                let lk = RawLink { path: child.clone(), name: e.name.clone(), broken: !ok, reason }
+                ce.links.push(lk.clone())
+                if !is_excluded { links.push(lk) }
+            } else if cst.kind == .File {
+                let ext = ext_of(e.name.clone())
+                let rf = RawFile {
+                    path: child.clone()
+                    name: e.name.clone()
+                    ext: ext.clone()
+                    size: cst.len
+                    modified_ns: cst.modified.ns
+                    dev: cst.dev
+                    inode: cst.inode
+                    inode_hi: cst.inode_hi
+                }
+                ce.files.push(rf.clone())
+                if !is_excluded && ext_allowed(ext, opts.clone()) { files.push(rf) }
+            } else if cst.kind == .Dir {
+                ce.subdirs.push(child.clone())
+                if !is_excluded {
+                    stack.push(Pending { path: child.clone(), depth: item.depth + 1u64, is_root: false })
+                }
             }
-            stack.push(Pending { path: child, depth: item.depth + 1u64, is_root: false })
             ei += 1u64
         }
+        if cache_enabled {
+            cache_map.insert(path.clone(), ce)
+        }
     }
-    Sweep { files, dirs, links, status }
+    if cache_enabled {
+        let ents = Vec.new<CacheEntry>()
+        for pair in cache_map.entries() { ents.push(pair.1.clone()) }
+        let text = std.json.encode(ScanCache { version: CACHE_VERSION, entries: ents })
+        let parent = parent_of(opts.cache_file.clone())
+        if !parent.is_empty() {
+            let _ = try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => () }
+        }
+        let _ = try { std.sys.Fs.write(opts.cache_file.clone(), std.bytes.of_str(text))? } catch { std.sys.IoError { .. } => () }
+    }
+    Sweep { files, dirs, links, status, cache_hits }
 }
 
 // ---- results ----
@@ -631,6 +806,7 @@ pub struct FindReport {
     pub total_bytes: u64,
     pub items: Vec<FindItem>,
     pub groups: Vec<FindGroup>,
+    pub cache_hits: u64,
 }
 
 fn item_for(f: RawFile, reason: str) -> FindItem {
@@ -684,6 +860,20 @@ fn hash_file(path: str) -> str needs { std.sys.Fs } {
     let data = try { std.sys.Fs.read(path.clone())? } catch { std.sys.IoError { .. } => return "".clone() }
     let h = std.hash.Blake3.new()
     h.update(data.clone())
+    hex32(std.hash.Blake3.finish(h))
+}
+
+fn partial_hash_file(path: str, limit: u64) -> str needs { std.sys.Fs } {
+    let data = try { std.sys.Fs.read(path.clone())? } catch { std.sys.IoError { .. } => return "".clone() }
+    let end = if data.len() < limit { data.len() } else { limit }
+    let part = Vec.new<u8>()
+    let i: u64 = 0
+    while i < end {
+        part.push(data[i])
+        i += 1u64
+    }
+    let h = std.hash.Blake3.new()
+    h.update(part)
     hex32(std.hash.Blake3.finish(h))
 }
 
@@ -750,76 +940,131 @@ pub fn similar_stem(name: str) -> str {
     out
 }
 
+fn emit_dup_buckets(hashed: Vec<RawFile>, hashes: Vec<str>, size: u64, label: str, opts: Opts, mut groups: Vec<FindGroup>) {
+    if hashed.len() < 2u64 { return }
+    let order = Vec.new<u64>()
+    let oi: u64 = 0
+    while oi < hashed.len() { order.push(oi); oi += 1u64 }
+    order.sort_by { (a, b) -> std.Ordering => {
+        let ka = if opts.same_basename { "${hashes[a]}\u{1f}${hashed[a].name}" } else { hashes[a].clone() }
+        let kb = if opts.same_basename { "${hashes[b]}\u{1f}${hashed[b].name}" } else { hashes[b].clone() }
+        let c = std.text.cmp(ka, kb)
+        if c == .Equal { return std.text.cmp(hashed[a].path.clone(), hashed[b].path.clone()) }
+        c
+    } }
+    let p: u64 = 0
+    while p < order.len() {
+        let hi = order[p]
+        let h = hashes[hi].clone()
+        let bucket_name = if opts.same_basename { hashed[hi].name.clone() } else { "".clone() }
+        let start = p
+        while p < order.len() && hashes[order[p]] == h && (!opts.same_basename || hashed[order[p]].name == bucket_name) { p += 1u64 }
+        if p - start >= 2u64 {
+            let files_in = Vec.new<FindItem>()
+            let kept = Vec.new<RawFile>()
+            let q = start
+            while q < p {
+                let f = hashed[order[q]].clone()
+                let is_hardlink = false
+                if !opts.allow_hardlinks && f.inode != 0u64 {
+                    for kf in kept.clone() {
+                        if kf.dev == f.dev && kf.inode == f.inode && kf.inode_hi == f.inode_hi {
+                            is_hardlink = true
+                        }
+                    }
+                }
+                if !is_hardlink {
+                    kept.push(f.clone())
+                    files_in.push(item_for(f, if opts.same_basename { "same basename".clone() } else { "".clone() }))
+                }
+                q += 1u64
+            }
+            if files_in.len() >= 2u64 {
+                let key = if opts.same_basename { "${label}+basename" } else { label.clone() }
+                groups.push(FindGroup { key, hash: h.clone(), size, total_bytes: size * files_in.len(), files: files_in })
+            }
+        }
+    }
+}
+
 fn dup_groups(files: Vec<RawFile>, opts: Opts) -> (Vec<FindGroup>, str) needs { std.sys.Fs } {
     let groups = Vec.new<FindGroup>()
     let mut_status = "complete".clone()
     let candidates = Vec.new<RawFile>()
     for f in files {
-        if f.size >= opts.minimal_size && f.size > 0u64 { candidates.push(f.clone()) }
+        if f.size < opts.minimal_size || f.size == 0u64 { continue }
+        if opts.max_size > 0u64 && f.size > opts.max_size { continue }
+        candidates.push(f.clone())
     }
     candidates.sort_by { (a, b) -> std.Ordering => {
         let c = a.size.cmp(b.size)
         if c == .Equal { return std.text.cmp(a.path.clone(), b.path.clone()) }
         c
     } }
+    let method = if opts.search_method == "size" || opts.search_method == "partial" || opts.search_method == "hash" { opts.search_method.clone() } else { "hash".clone() }
     let i: u64 = 0
     while i < candidates.len() {
         let size = candidates[i].size
         let mut_end = i + 1u64
         while mut_end < candidates.len() && candidates[mut_end].size == size { mut_end += 1u64 }
         if mut_end - i >= 2u64 {
-            let hashed = Vec.new<RawFile>()
-            let hashes = Vec.new<str>()
+            let bucket = Vec.new<RawFile>()
             let k = i
-            while k < mut_end {
-                let h = hash_file(candidates[k].path.clone())
-                if h.is_empty() {
-                    mut_status = "partial".clone()
-                } else {
-                    hashed.push(candidates[k].clone())
-                    hashes.push(h)
+            while k < mut_end { bucket.push(candidates[k].clone()); k += 1u64 }
+            if method == "size" {
+                let hashes = Vec.new<str>()
+                for f in bucket.clone() { hashes.push("".clone()) }
+                emit_dup_buckets(bucket, hashes, size, "size".clone(), opts.clone(), mut groups)
+            } else if method == "partial" {
+                let partials = Vec.new<str>()
+                let usable = Vec.new<RawFile>()
+                for f in bucket.clone() {
+                    let h = partial_hash_file(f.path.clone(), opts.partial_bytes)
+                    if h.is_empty() { mut_status = "partial".clone() } else {
+                        usable.push(f.clone())
+                        partials.push(h)
+                    }
                 }
-                k += 1u64
-            }
-            // Sort hashed entries by hash then path.
-            let order = Vec.new<u64>()
-            let oi: u64 = 0
-            while oi < hashed.len() { order.push(oi); oi += 1u64 }
-            order.sort_by { (a, b) -> std.Ordering => {
-                let c = std.text.cmp(hashes[a].clone(), hashes[b].clone())
-                if c == .Equal { return std.text.cmp(hashed[a].path.clone(), hashed[b].path.clone()) }
-                c
-            } }
-            let p: u64 = 0
-            while p < order.len() {
-                let hi = order[p]
-                let h = hashes[hi].clone()
-                let start = p
-                while p < order.len() && hashes[order[p]] == h { p += 1u64 }
-                if p - start >= 2u64 {
-                    let files_in = Vec.new<FindItem>()
-                    let kept = Vec.new<RawFile>()
-                    let q = start
-                    while q < p {
-                        let f = hashed[order[q]].clone()
-                        let is_hardlink = false
-                        if !opts.allow_hardlinks && f.inode != 0u64 {
-                            for kf in kept.clone() {
-                                if kf.dev == f.dev && kf.inode == f.inode && kf.inode_hi == f.inode_hi {
-                                    is_hardlink = true
-                                }
+                let order = Vec.new<u64>()
+                let oi: u64 = 0
+                while oi < usable.len() { order.push(oi); oi += 1u64 }
+                order.sort_by { (a, b) -> std.Ordering => {
+                    let c = std.text.cmp(partials[a].clone(), partials[b].clone())
+                    if c == .Equal { return std.text.cmp(usable[a].path.clone(), usable[b].path.clone()) }
+                    c
+                } }
+                let p: u64 = 0
+                while p < order.len() {
+                    let ph = partials[order[p]].clone()
+                    let start = p
+                    while p < order.len() && partials[order[p]] == ph { p += 1u64 }
+                    if p - start >= 2u64 {
+                        let sub_files = Vec.new<RawFile>()
+                        let sub_hashes = Vec.new<str>()
+                        let q = start
+                        while q < p {
+                            let f = usable[order[q]].clone()
+                            let h = hash_file(f.path.clone())
+                            if h.is_empty() { mut_status = "partial".clone() } else {
+                                sub_files.push(f.clone())
+                                sub_hashes.push(h)
                             }
+                            q += 1u64
                         }
-                        if !is_hardlink {
-                            kept.push(f.clone())
-                            files_in.push(item_for(f, "".clone()))
-                        }
-                        q += 1u64
-                    }
-                    if files_in.len() >= 2u64 {
-                        groups.push(FindGroup { key: "size+hash".clone(), hash: h.clone(), size, total_bytes: size * files_in.len(), files: files_in })
+                        emit_dup_buckets(sub_files, sub_hashes, size, "size+partial+hash".clone(), opts.clone(), mut groups)
                     }
                 }
+            } else {
+                let hashes = Vec.new<str>()
+                let usable = Vec.new<RawFile>()
+                for f in bucket.clone() {
+                    let h = hash_file(f.path.clone())
+                    if h.is_empty() { mut_status = "partial".clone() } else {
+                        usable.push(f.clone())
+                        hashes.push(h)
+                    }
+                }
+                emit_dup_buckets(usable, hashes, size, "size+hash".clone(), opts.clone(), mut groups)
             }
         }
         i = mut_end
@@ -831,7 +1076,6 @@ fn dup_groups(files: Vec<RawFile>, opts: Opts) -> (Vec<FindGroup>, str) needs { 
     } }
     (groups, mut_status)
 }
-
 
 fn dir_depth_from_roots(path: str, roots: Vec<str>) -> u64 {
     let best: u64 = std.u64.MAX
@@ -1067,6 +1311,7 @@ pub fn run_report(opts: Opts) -> FindReport needs { std.sys.Fs, std.sys.Clock } 
         total_bytes
         items
         groups
+        cache_hits: data.cache_hits
     }
 }
 

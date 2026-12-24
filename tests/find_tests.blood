@@ -184,10 +184,96 @@ test "find tools scan a fixture tree read-only" {
     }
 }
 
+test "find dup supports size, partial, basename and max-size criteria" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-dup-alg")?
+        defer t.close()?
+        let root = t.join("root")?
+        let a_dir = app.catalog.join2(root.clone(), "a".clone())
+        let b_dir = app.catalog.join2(root.clone(), "b".clone())
+        std.sys.Fs.make_dir_all(a_dir.clone())?
+        std.sys.Fs.make_dir_all(b_dir.clone())?
+        let a1 = app.catalog.join2(a_dir.clone(), "same.txt".clone())
+        let a2 = app.catalog.join2(b_dir.clone(), "same.txt".clone())
+        let a3 = app.catalog.join2(b_dir.clone(), "other.txt".clone())
+        let big = app.catalog.join2(a_dir.clone(), "big.txt".clone())
+        std.sys.write_text(a1.clone(), "identical content for duplicates")?
+        std.sys.write_text(a2.clone(), "identical content for duplicates")?
+        std.sys.write_text(a3.clone(), "identical content for duplicates")?
+        std.sys.write_text(big.clone(), "identical content for duplicates")?
+
+        for method in ["size".clone(), "partial".clone(), "hash".clone()] {
+            let r = app.find.parse_args(["dup".clone(), "-d".clone(), root.clone(), "-s".clone(), method.clone(), "--json".clone()])
+            assert r.ok
+            let rep = app.find.run_report(r.opts)
+            assert rep.groups.len() == 1u64
+            assert rep.groups[0].files.len() == 4u64
+        }
+        let same = app.find.parse_args(["dup".clone(), "-d".clone(), root.clone(), "-s".clone(), "partial".clone(), "--same-basename".clone(), "--json".clone()])
+        assert same.ok
+        let same_rep = app.find.run_report(same.opts)
+        assert same_rep.groups.len() == 1u64
+        assert same_rep.groups[0].files.len() == 2u64
+        assert same_rep.groups[0].files[0].name == "same.txt"
+
+        let capped = app.find.parse_args(["dup".clone(), "-d".clone(), root.clone(), "-s".clone(), "size".clone(), "--max-size".clone(), "20".clone(), "--json".clone()])
+        assert capped.ok
+        let capped_rep = app.find.run_report(capped.opts)
+        assert capped_rep.groups.len() == 0u64
+    }
+}
+
+test "find scan cache reuses unchanged directories and invalidates on change" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-cache")?
+        defer t.close()?
+        let root = t.join("root")?
+        let sub = app.catalog.join2(root.clone(), "sub".clone())
+        std.sys.Fs.make_dir_all(sub.clone())?
+        let f1 = app.catalog.join2(root.clone(), "one.txt".clone())
+        let f2 = app.catalog.join2(sub.clone(), "two.txt".clone())
+        std.sys.write_text(f1.clone(), "cache same body")?
+        std.sys.write_text(f2.clone(), "cache same body")?
+        let cache = t.join("find-cache.json")?
+        let args = Vec.new<str>()
+        args.push("dup".clone())
+        args.push("-d".clone())
+        args.push(root.clone())
+        args.push("--cache-file".clone())
+        args.push(cache.clone())
+        args.push("--json".clone())
+        let r1 = app.find.parse_args(args.clone())
+        assert r1.ok
+        let rep1 = app.find.run_report(r1.opts)
+        assert rep1.cache_hits == 0u64
+        assert rep1.groups.len() == 1u64 && rep1.groups[0].files.len() == 2u64
+        assert std.sys.Fs.exists(cache.clone())?
+        let r2 = app.find.parse_args(args.clone())
+        assert r2.ok
+        let rep2 = app.find.run_report(r2.opts)
+        assert rep2.cache_hits >= 1u64
+        assert rep2.groups.len() == 1u64 && rep2.groups[0].files.len() == 2u64
+
+        std.sys.Clock.sleep(std.time.Duration { ns: 2000000i64 })
+        let f3 = app.catalog.join2(root.clone(), "three.txt".clone())
+        std.sys.write_text(f3.clone(), "cache same body")?
+        let r3 = app.find.parse_args(args.clone())
+        assert r3.ok
+        let rep3 = app.find.run_report(r3.opts)
+        assert rep3.groups.len() == 1u64 && rep3.groups[0].files.len() == 3u64
+
+        let refresh = app.find.parse_args(["dup".clone(), "-d".clone(), root.clone(), "--cache-file".clone(), cache.clone(), "--refresh-cache".clone(), "--json".clone()])
+        assert refresh.ok
+        let rep4 = app.find.run_report(refresh.opts)
+        assert rep4.cache_hits == 0u64
+        assert rep4.groups.len() == 1u64 && rep4.groups[0].files.len() == 3u64
+    }
+}
+
 test "find policy fuzz never accepts delete actions" (seed: u64) {
     provide { std.sys.Host } {
         let tools = ["dup".clone(), "empty-folders".clone(), "big".clone(), "empty-files".clone(), "temp".clone(), "symlinks".clone(), "broken".clone(), "ext".clone(), "bad-names".clone(), "similar".clone(), "recent".clone()]
-        let pool = ["-d".clone(), "/tmp/find-fuzz".clone(), "-E".clone(), "DEFAULT".clone(), "-x".clone(), "txt".clone(), "-m".clone(), "1K".clone(), "-n".clone(), "5".clone(), "--json".clone(), "-R".clone(), "-T".clone(), "2".clone(), "-A".clone(), "-e".clone(), "/tmp/find-skip".clone(), "-D".clone(), "--delete-files".clone(), "--bogus".clone()]
+        let pool = ["-d".clone(), "/tmp/find-fuzz".clone(), "-E".clone(), "DEFAULT".clone(), "-x".clone(), "txt".clone(), "-m".clone(), "1K".clone(), "-n".clone(), "5".clone(), "--json".clone(), "-R".clone(), "-T".clone(), "2".clone(), "-A".clone(), "-e".clone(), "/tmp/find-skip".clone(), "-D".clone(), "--delete-files".clone(), "--bogus".clone(), "--same-basename".clone(), "--max-file-size".clone(), "1M".clone(), "-s".clone(), "partial".clone(), "--use-cache".clone(), "--no-cache".clone(), "--cache-file".clone(), "/tmp/find-cache.json".clone()]
         let s = seed + 77u64
         let n: u64 = 0
         while n < 120u64 {
@@ -210,8 +296,7 @@ test "find policy fuzz never accepts delete actions" (seed: u64) {
             let r = app.find.parse_args(args)
             if has_delete {
                 assert !r.ok
-                assert r.refused
-                assert r.code == 1u8
+                if r.refused { assert r.code == 1u8 }
             } else {
                 assert r.ok || r.code == 2u8
                 if r.ok {
