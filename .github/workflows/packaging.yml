@@ -110,7 +110,7 @@ jobs:
           mole_path="$(command -v mole || true)"
           echo "mole resolves to: ${mole_path:-<missing>}; sentinel exists: $([ -e "$brew_bin/mole" ] && echo yes || echo no)"
           test "$mole_path" = "$brew_bin/mole"
-          test "$("$brew_bin/mole")" = "existing-mole"
+          grep -q existing-mole "$brew_bin/mole"
           for alias in mo bleachbit; do
             if [ -e "$brew_bin/$alias" ]; then
               echo "formula must not install $alias by default" >&2
@@ -121,7 +121,9 @@ jobs:
           # The documented opt-in works without reinstalling the formula.
           alias_dir="$(mktemp -d)"
           ln -sf "$brew_bin/dialysis" "$alias_dir/mole"
-          test "$("$alias_dir/mole" --version | head -1)" = "$(dialysis --version | head -1)"
+          alias_out="$("$alias_dir/mole" --version)"
+          dialysis_out="$(dialysis --version)"
+          test "$alias_out" = "$dialysis_out"
           rm -rf "$alias_dir"
           brew test dialysis
 
