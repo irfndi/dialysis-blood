@@ -70,6 +70,12 @@ jobs:
           set -o pipefail
           DIALYSIS_BIN="$PWD/dialysis" ./scripts/e2e.sh 2>&1 | tee ci-logs/e2e.log
 
+      - name: Drop-in install and CLI parity e2e
+        shell: bash
+        run: |
+          set -o pipefail
+          DIALYSIS_BIN="$PWD/dialysis" ./scripts/dropin-e2e.sh 2>&1 | tee ci-logs/dropin-e2e.log
+
       - name: TLA+ safety model check (everystate)
         shell: bash
         run: |
@@ -183,3 +189,7 @@ jobs:
       - name: Windows end-to-end smoke test under Wine
         shell: bash
         run: DIALYSIS_BIN="$PWD/dialysis.exe" ./scripts/e2e-windows.sh
+
+      - name: Drop-in alias and CLI parity under Wine
+        shell: bash
+        run: DIALYSIS_BIN="$PWD/dialysis.exe" ./scripts/dropin-e2e.sh --wine

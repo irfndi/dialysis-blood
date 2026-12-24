@@ -214,7 +214,7 @@ engine. Checkbox items are independent unless marked "depends on".
       user-supplied through `--rules-path` (no automatic download or bundled
       CC-BY-SA/GPL data).
 
-## P5 — drop-in compatibility (DD-01..DD-15)
+## P5 — drop-in compatibility (DD-01..DD-19)
 
 Phase 1 (this PR): binary aliases, mole CLI/whitelist parity, BleachBit flag
 parity, an ingestible rule-corpus loader (mcdu TOML, FreeMyDisk TOML,
@@ -224,10 +224,11 @@ under `corpora/mcdu/`.
 - [x] **DD-01 (P0)** Binary aliases: `install.sh`, Homebrew, AUR and Scoop now
       ship `mo`, `mole` and `bleachbit` pointing at the same binary; dispatch on
       `argv[0]` (`DIALYSIS_FRONTEND` test hook).
-- [ ] **DD-02 (P0)** Read-only reader for `~/.config/mole/whitelist` and — `mo clean --whitelist`
-      viewer — are done (`--mole-whitelist` on native `clean` too), and
-      `mo purge --paths` reads `~/.config/mole/purge_paths`. Remaining:
-      interactive editors.
+- [ ] **DD-02 (P0)** The read-only reader for `~/.config/mole/whitelist` and the
+      `mo clean --whitelist` viewer are done (`--mole-whitelist` on native
+      `clean` too), and `mo purge --paths` reads `~/.config/mole/purge_paths` on
+      Linux, macOS and Windows. Remaining: interactive whitelist editors and a
+      `~/.config/mole/whitelist_optimize` reader.
 - [x] **DD-03 (P0)** `MO_DEBUG` and `MO_NO_OPLOG` honoured; `history --limit N`
       with mole's 1..200 validation.
 - [x] **DD-04 (P1)** BleachBit flag parity: `--preset`, `--all-but-warning`,
@@ -270,6 +271,18 @@ under `corpora/mcdu/`.
 - [ ] **DD-15 (P3)** `uninstall` inventory is implemented (desktop entries,
       macOS app bundles, Windows uninstall registry); Win11Debloat/WinUtil
       reference lists are not bundled.
+- [x] **DD-16 (P2)** Czkawka media finders: `similar-images`, `similar-videos`,
+      `same-music`, `bad-extensions`, `video-optimizer`, `exif-remover`; the
+      Czkawka subcommand names `image`, `music` and `video` are accepted as
+      aliases. Verified by `scripts/dropin-e2e.sh`.
+- [ ] **DD-17 (P3)** Czkawka `find dup` sort/limit modes not matched: `-J`
+      (smallest/biggest first). Results stay size-ordered and limited by `-n`.
+- [ ] **DD-18 (P3)** Windows release zip ships only `dialysis.exe`; Scoop shims
+      provide `mo`/`mole`/`bleachbit`, but there are no `mo.exe`/`mole.exe`
+      copies in `dialysis-windows-x64.zip` for a manual unzip install.
+- [ ] **DD-19 (P3)** A `~/.config/mole/whitelist_optimize` reader and an
+      `optimize --whitelist` editor (DD-02 remainder; `optimize` currently uses
+      the merged whitelist).
 
 ## Explicit non-goals (do not add)
 

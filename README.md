@@ -160,6 +160,60 @@ repository change — revert `package.lock` unless you intend to update the pin.
 
 ---
 
+## Drop-in replacement
+
+Dialysis replaces three popular cleaner CLIs with one signed-flag safety funnel
+and one binary. `install.sh` (Linux/macOS) and the Scoop manifest (Windows)
+install `mo`, `mole` and `bleachbit` next to `dialysis`; the binary checks
+`argv[0]` and switches front-end, so existing scripts keep working unchanged.
+
+| Replaces | Invoke as | Installed by | Notes |
+|---|---|---|---|
+| mole (`mo` / `mole`) | `mo clean --dry-run`, `mole status` | `install.sh` symlinks; Scoop shims | reads `~/.config/mole/whitelist` and `purge_paths` read-only; honours `MO_DEBUG` and `MO_NO_OPLOG` |
+| BleachBit CLI (`bleachbit`) | `bleachbit --preview firefox.cache` | `install.sh` symlink; Scoop shim | accepts BleachBit cleaner names (`firefox.cache`, `system.tmp`, ...) and native category ids |
+| Czkawka CLI (`czkawka_cli`) | `dialysis find dup -d ~/Downloads` | `dialysis find` subcommand | Czkawka flag names (`-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `-s`); `find image`/`music`/`video` map to the media finders |
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/irfndi/dialysis-blood/main/install.sh | sh   # dialysis + mo, mole, bleachbit
+scoop install dialysis                                                                    # Windows: dialysis, mo, mole, bleachbit shims
+ln -sf "$(command -v dialysis)" ~/.local/bin/mo                                          # existing binary? alias it yourself
+```
+
+**mole command surface**: `clean [--dry-run|-n] [--whitelist] [--debug]`,
+`uninstall --list|<app> [--dry-run] [--with-data|--keep-data] [--permanent]`,
+`optimize [--dry-run] [--whitelist]`, `purge [DIR ...] [--paths] [--dry-run]
+[--include-empty] [--permanent]`, `installer [--dry-run]`, report-only `slim`,
+`analyze`/`analyse [PATH] [--json]`, `status [--json]`, `history [--json]
+[--limit 1..200]`, `completion bash|zsh|fish`.
+
+**BleachBit flag surface**: `--clean`/`-c`, `--preview`/`-p`, `--list-cleaners`/`-l`
+(+ `--json`), `--preset`, `--all-but-warning`, `--except`/`--exclude NAME`,
+`--sysinfo`, `--debug`, `--debug-log FILE`, `--no-delete-confirmation`,
+`--version`/`-v`, plus harmless no-ops (`--no-uac`, `--no-first-start`, ...).
+
+**Czkawka-compatible finders**: `find dup`, `empty-folders`, `big`,
+`disk-usage`, `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`,
+`similar`, `recent`, `similar-images`, `similar-videos`, `same-music`,
+`bad-extensions`, `video-optimizer`, `exif-remover` — all read-only.
+
+**Honest refusals** exit `1` with a one-line reason and change nothing, instead
+of silently succeeding: mole `touchid`, `update`, `remove` and `clean --external
+PATH`; BleachBit `--shred`, `--overwrite`, `--wipe-empty-space`/`--wipe-free-space`,
+`--gui`, `--update-winapp2`, `--comms-check`, `--context-menu`; Czkawka
+`find -D`/`--delete-files` (the finders never delete). Alias exit codes follow
+each tool's contract: `0` ok, `1` usage/validation/refusal, `124` child timeout,
+`130`/`143` on SIGINT/SIGTERM.
+
+**Coverage**: the corpus matrix in [`docs/coverage.md`](docs/coverage.md) is
+**100% actionable** — 228 covered, 42 partial, 33 excluded — across mole
+(macOS/Linux/Windows), BleachBit, BCUninstaller, cleanmgr, CCleaner, Czkawka,
+Stacer, gdu/dust/dua, package managers and Pearcleaner. With the
+CLI-compatibility rows included the overall matrix is **98.5% actionable**
+(345 rows: 257 covered, 43 partial, 4 missing, 41 excluded); the four missing
+rows are tracked in [`docs/TODO.md`](docs/TODO.md) (DD-02, DD-10, DD-17, DD-19).
+
+---
+
 ## Usage
 
 ```sh
@@ -490,10 +544,11 @@ The weight is on deep and adversarial checks rather than shallow unit coverage.
 | End-to-end (Linux) | `./scripts/e2e.sh` | Builds the real binary and drives it against a temp fixture HOME: dry-run deletes nothing, real clean removes only allow-listed paths, history/analyze/status/config JSON, exit codes, unreadable whitelist, a TUI smoke under a real PTY, symlinked `mo`/`mole`/`bleachbit` alias dispatch with mole whitelist protection and honest refusals, BleachBit cleaner scoping and per-browser guarding, Arch-style fontconfig symlink skips, history/last-cleanup totals, malicious-rule rejection, and the 124/143 exit codes |
 | End-to-end (macOS) | `./scripts/e2e-macos.sh` | Runs on the macOS CI runner against a fixture HOME: `~/Library/Caches` allow-list with protected bundle skipping, `~/Library/Logs`, Xcode DerivedData, Homebrew cache, `~/.Trash`, saved state, history/status/config |
 | End-to-end (Windows) | `./scripts/e2e-windows.sh` | Cross-builds `dialysis.exe` on Ubuntu and smoke-runs it under Wine against a `C:\fixture` tree: `%TEMP%`, INetCache, dev-tool/Scoop caches, browser/Electron caches, Recycle Bin dry-run, history/status/config |
+| Drop-in e2e | `./scripts/dropin-e2e.sh` (and `--wine` for `dialysis.exe`) | Installs the built binary through `install.sh` into a temp prefix (local release tarball, no network), asserts the `mo`/`mole`/`bleachbit` aliases and `argv[0]` dispatch, and exercises the mole command surface (`clean --dry-run`, `analyze`/`analyse`, `status`, `history`, `uninstall --list`, `optimize`, `purge`, `installer`, `slim`, `completion`, refusals and exit codes), the BleachBit flags (`--clean`, `--preview`, `--list-cleaners`, `--preset`, `--except`, `--sysinfo`, `--debug-log`, refusals) and the Czkawka-compatible `find` tools and flags against a fixture home |
 | TLA+ model | `./scripts/check-tla.sh` | `specs/cleaner.tla` state machine (`SCAN → PLAN → CONFIRM → DELETE`, plus dry-run/cancel) checked with [everystate](https://github.com/mattzcarey/everystate); invariants: only allow-listed paths deleted, roots never deleted, dry-run and unconfirmed plans never delete. `cleaner_broken.tla` proves the check can fail |
 | Lean 4 proofs | `./scripts/check-lean.sh` | `formal/Cleaner.lean` models root containment and normalization: accepted paths are strictly under a declared root, accepted paths stay under that root after normalization, parent escapes are rejected, and the root itself is never accepted |
 
-CI (`.github/workflows/ci.yml`) runs the Linux layers on `ubuntu-latest`, the macOS test + e2e fixture on `macos-latest`, and the Windows cross-build + Wine e2e smoke test on `ubuntu-latest` for each PR.
+CI (`.github/workflows/ci.yml`) runs the Linux layers plus the drop-in install and CLI parity e2e on `ubuntu-latest`, the macOS test + e2e fixture on `macos-latest`, and the Windows cross-build + Wine e2e smoke test and drop-in alias parity (`dropin-e2e.sh --wine`) on `ubuntu-latest` for each PR.
 
 ### Failure reports and issues
 

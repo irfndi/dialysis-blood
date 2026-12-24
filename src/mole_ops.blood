@@ -67,6 +67,10 @@ fn home_path(home: str, rel: str) -> str {
     join(home.clone(), rel.clone())
 }
 
+fn is_abs_root(p: str) -> bool {
+    app.safety.is_absolute_on(app.platform.host(), p)
+}
+
 fn parent_of(path: str) -> str {
     try { std.path.parent_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "".clone() }
 }
@@ -741,8 +745,8 @@ fn load_purge_paths(home: str) -> (bool, Vec<str>) needs { std.sys.Fs } {
         let t = line.trim()
         if t.is_empty() || t.starts_with("#") { continue }
         let p = expand_home(t.clone(), home.clone())
-        if p.is_empty() || app.safety.has_control(p.clone()) || p.contains("..") || !app.safety.is_absolute(p.clone()) { continue }
-        out_roots.push(std.path.normalize(p))
+        if p.is_empty() || app.safety.has_control(p.clone()) || p.contains("..") || !is_abs_root(p.clone()) { continue }
+        out_roots.push(app.safety.normalize_on(app.platform.host(), p))
     }
     (true, out_roots)
 }
@@ -804,14 +808,14 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
             return 1u8
         } else {
             let p = expand_home(a.clone(), app.safety.user_home())
-            if p.is_empty() || app.safety.has_control(p.clone()) || p.contains("..") || !app.safety.is_absolute(p.clone()) {
+            if p.is_empty() || app.safety.has_control(p.clone()) || p.contains("..") || !is_abs_root(p.clone()) {
                 let m = "mo purge: invalid scan root: ".clone()
                 m.push(a.clone())
                 m.push("\n")
                 eprint(m)
                 return 1u8
             }
-            roots.push(std.path.normalize(p))
+            roots.push(app.safety.normalize_on(app.platform.host(), p))
         }
         i += 1u64
     }

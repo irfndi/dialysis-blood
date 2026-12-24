@@ -381,7 +381,7 @@ pub fn installers_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
     }
     let items = Vec.new<MacItem>()
     for r in roots {
-        if r.is_empty() || app.safety.has_control(r.clone()) || r.contains("..") || !app.safety.is_absolute(r.clone()) {
+        if r.is_empty() || app.safety.has_control(r.clone()) || r.contains("..") || !app.safety.is_absolute_on(app.platform.host(), r.clone()) {
             items.push(MacItem { category: "installer".clone(), path: r.clone(), bytes: 0u64, status: "refused".clone(), reason: "invalid scan root".clone() })
             continue
         }
@@ -571,7 +571,7 @@ fn load_purge_paths(home: str) -> (bool, Vec<str>) needs { std.sys.Fs } {
         let t = line.trim()
         if t.is_empty() || t.starts_with("#") { continue }
         let p = expand_home(t.clone(), home.clone())
-        if p.is_empty() || app.safety.has_control(p.clone()) || p.contains("..") || !app.safety.is_absolute(p.clone()) { continue }
+        if p.is_empty() || app.safety.has_control(p.clone()) || p.contains("..") || !app.safety.is_absolute_on(app.platform.host(), p.clone()) { continue }
         out_roots.push(p)
     }
     (true, out_roots)
@@ -671,7 +671,7 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
     let min_age_ns = min_age_days.to_i64() * 24i64 * 3600i64 * 1000000000i64
     for r in scan_roots {
         let clean_root = r.clone()
-        if clean_root.is_empty() || app.safety.has_control(clean_root.clone()) || clean_root.contains("..") || !app.safety.is_absolute(clean_root.clone()) {
+        if clean_root.is_empty() || app.safety.has_control(clean_root.clone()) || clean_root.contains("..") || !app.safety.is_absolute_on(app.platform.host(), clean_root.clone()) {
             items.push(MacItem { category: "purge".clone(), path: clean_root.clone(), bytes: 0u64, status: "refused".clone(), reason: "invalid scan root".clone() })
             continue
         }
