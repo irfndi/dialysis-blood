@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/irfndi/dialysis-blood/actions/workflows/ci.yml"><img src="https://github.com/irfndi/dialysis-blood/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/version-v0.0.1-38bdf8" alt="Version v0.0.1">
+  <img src="https://img.shields.io/badge/version-v0.0.2-38bdf8" alt="Version v0.0.2">
   <img src="https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-green" alt="License PolyForm Noncommercial 1.0.0">
   <img src="https://img.shields.io/badge/written%20in-Blood-7dd3fc" alt="Written in Blood">
 </p>
@@ -81,7 +81,7 @@ $ dialysis analyze ~ --json | jq '.scan_status, .total_bytes'
 
 Binaries are the primary channel: Blood compiles to a single native executable.
 
-Supported release assets for **v0.0.1**: `linux-x64`, `linux-arm64`,
+Supported release assets for **v0.0.2**: `linux-x64`, `linux-arm64`,
 `windows-x64`, and `macos-arm64` (Apple Silicon). Linux assets are built on
 Ubuntu 22.04 runners and require at most glibc 2.35 (Ubuntu 22.04 LTS and
 newer). Intel macOS (`macos-x64`) is not built: `macos-13` runners are retired,
@@ -123,7 +123,7 @@ brew install --formula irfndi/tap/dialysis
 
 Both install only the `dialysis` binary so `brew install` and linking never
 collide with an existing `mole` or BleachBit installation. Intel macOS is not
-supported by v0.0.1.
+supported by v0.0.2.
 
 To opt into the `mo`, `mole`, and `bleachbit` drop-in aliases (the formula
 prints this in its caveats), symlink them to the installed binary:
@@ -765,7 +765,7 @@ how to reproduce from an issue.
 - Cross-compiling notes: Linux builds natively (arm64 on an arm64 runner);
   `windows-x64` is cross-linked on Ubuntu with `lld`, MSVC/UCRT import libs
   from `xwin`, and a link-only `BLOOD_CC` wrapper; macOS arm64 builds natively
-  on `macos-latest` (Apple Silicon). `macos-x64` is not shipped for v0.0.1 —
+  on `macos-latest` (Apple Silicon). `macos-x64` is not shipped for v0.0.2 —
   `macos-13` is retired and Blood cannot link it from Linux.
 
 ---

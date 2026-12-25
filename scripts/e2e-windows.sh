@@ -87,8 +87,9 @@ run_win() {
     wine "$BIN" "$@" </dev/null
 }
 
+EXPECTED_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$ROOT/package.json")"
 run_win --version > "$TMP/version.out" 2> "$TMP/version.err"
-grep -q "0.0.1" "$TMP/version.out" || fail "version output: $(cat "$TMP/version.out")"
+grep -q "$EXPECTED_VERSION" "$TMP/version.out" || fail "version output (want $EXPECTED_VERSION): $(cat "$TMP/version.out")"
 
 run_win config --json > "$TMP/config.json"
 python3 - "$TMP/config.json" <<'PY'
