@@ -616,6 +616,7 @@ test "macos catalog covers dogfooding caches with opt-in tiers" {
 }
 
 test "macos overlapping roots are owned by the most specific category" {
+    provide { std.sys.Host } {
     let home = "/Users/me".clone()
     let roots = app.catalog.owner_roots_for(app.platform.Platform.MacOs, home.clone())
     let user_idx = app.catalog.category_index_for(app.platform.Platform.MacOs, "cache.user".clone())
@@ -630,9 +631,11 @@ test "macos overlapping roots are owned by the most specific category" {
     assert app.catalog.owner_of(roots.clone(), "/Users/me/Library/Application Support/t3code-v2/Cache".clone(), user_idx) == electron_idx
     assert app.catalog.owner_of(roots.clone(), "/Users/me/Library/Caches/com.example.app".clone(), user_idx) == user_idx
     assert app.catalog.owner_of(roots, "/Users/me/Library/Logs/MyApp".clone(), user_idx) == user_idx
+    }
 }
 
 test "macos running-app guards cover specific category roots only" {
+    provide { std.sys.Host } {
     let home = "/Users/me".clone()
     let brave = Vec.new<str>()
     brave.push("Brave Browser".clone())
@@ -644,6 +647,7 @@ test "macos running-app guards cover specific category roots only" {
     slack.push("Slack".clone())
     assert app.catalog.guard_reason_for(app.platform.Platform.MacOs, home.clone(), "/Users/me/Library/Application Support/Slack/Cache".clone(), slack.clone()) == "Slack is running"
     assert app.catalog.guard_reason_for(app.platform.Platform.MacOs, home.clone(), "/Users/me/Library/Application Support/Code/Cache".clone(), slack).is_empty()
+    }
 }
 
 test "TUI default selection matches CLI tier-1 defaults" {

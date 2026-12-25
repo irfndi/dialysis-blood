@@ -2521,9 +2521,12 @@ fn root_matches_scope(root: str, scope: Vec<str>) -> bool {
 pub fn browser_guard_procs(root: str, all: Vec<str>) -> Vec<str> {
     let low = std.text.lower(root.clone())
     let wanted = Vec.new<str>()
+    let exact = guard_proc_for_root(root.clone())
+    if !exact.is_empty() {
+        wanted.push(std.text.lower(exact))
+    }
     if low.contains("mozilla") || low.contains("firefox") {
         wanted.push("firefox".clone())
-        wanted.push("firefox-esr".clone())
     } else if low.contains("brave") {
         wanted.push("brave".clone())
     } else if low.contains("chromium") {
@@ -2531,17 +2534,25 @@ pub fn browser_guard_procs(root: str, all: Vec<str>) -> Vec<str> {
     } else if low.contains("chrome") {
         wanted.push("chrome".clone())
     } else if low.contains("edge") {
-        wanted.push("msedge".clone())
+        wanted.push("edge".clone())
     } else if low.contains("vivaldi") {
-        wanted.push("vivaldi-bin".clone())
+        wanted.push("vivaldi".clone())
+    } else if low.contains("safari") {
+        wanted.push("safari".clone())
     } else if low.contains("/zen") || low.contains("\\zen") {
         wanted.push("zen".clone())
-        wanted.push("zen-bin".clone())
     }
     let out = Vec.new<str>()
     for p in all.clone() {
+        let pl = std.text.lower(p.clone())
+        let hit = false
         for w in wanted.clone() {
-            if p == w { out.push(p.clone()) }
+            if pl.contains(w.clone()) { hit = true }
+        }
+        if hit {
+            let seen = false
+            for e in out.clone() { if e == p { seen = true } }
+            if !seen { out.push(p.clone()) }
         }
     }
     if out.len() == 0u64 { return all.clone() }
