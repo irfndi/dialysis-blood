@@ -38,15 +38,12 @@ pub fn logging_enabled() -> bool needs { std.sys.Env } {
 pub fn append_entry(state_dir: str, entry: HistoryEntry) needs { std.sys.Fs } {
     let path = app.safety.history_path(state_dir)
     try { std.sys.Fs.make_dir_all(state_dir)? } catch { std.sys.IoError { .. } => return }
-    let existed = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
-    let content = ""
-    if existed {
-        content = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
-    }
-    content.push(std.json.encode(entry))
-    content.push("\n")
-    let res = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(content))? } catch { std.sys.IoError { .. } => return }
-    let _ = res
+    let line = "".clone()
+    line.push(std.json.encode(entry))
+    line.push("\n")
+    let fd = try { std.sys.Fs.open(path, std.sys.OpenHow.Append)? } catch { std.sys.IoError { .. } => return }
+    let _ = try { std.sys.Fs.write_all(fd, std.bytes.of_str(line))? } catch { std.sys.IoError { .. } => () }
+    std.sys.Fs.close_quiet(move fd)
 }
 
 pub fn read_entries(state_dir: str) -> Vec<HistoryEntry> needs { std.sys.Fs } {
