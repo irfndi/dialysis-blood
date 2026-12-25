@@ -280,7 +280,7 @@ fn out_json_text(s: str) needs { std.sys.Stdio } {
     app.compat.out_text("\n".clone())
 }
 
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Host } {
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     let p = parse_args(args)
     if !p.err.is_empty() { return usage_fail(p.err.clone()) }
     if !p.refuse.is_empty() {
@@ -371,7 +371,7 @@ fn write_debug_log(path: str, p: Parsed, exit_code: u8) needs { std.sys.Fs, std.
     let _ = try { std.sys.write_text(path, body)? } catch { std.sys.IoError { .. } => () }
 }
 
-fn clean_cmd(p: Parsed, home: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
+fn clean_cmd(p: Parsed, home: str) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
     let cats = app.catalog.categories()
     let only = Vec.new<str>()
     let skip = Vec.new<str>()
