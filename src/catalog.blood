@@ -1993,57 +1993,15 @@ fn exit_ok(status: std.sys.Exit) -> bool {
     }
 }
 
-fn proc_scan_linux(name: str) -> bool needs { std.sys.Fs } {
-    let entries = try { std.sys.Fs.list("/proc")? } catch { std.sys.IoError { .. } => return false }
-    for e in entries {
-        if e.kind != .Dir { continue }
-        let n = e.name
-        if n.is_empty() { continue }
-        if n.byte(0) < 48u8 || n.byte(0) > 57u8 { continue }
-        let comm = "/proc/".clone()
-        comm.push(n)
-        comm.push("/comm")
-        let text = try { std.sys.Fs.read_text(comm)? } catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
-        let comm_name = text.trim()
-        if comm_name == name { return true }
-        if comm_name.len() == 15u64 && name.starts_with(comm_name.clone()) { return true }
-    }
-    false
-}
-
-fn proc_running_windows(name: str) -> bool needs { std.sys.Process } {
-    let cmd = std.sys.command("tasklist")
-    std.sys.arg(mut cmd, "/FO")
-    std.sys.arg(mut cmd, "CSV")
-    std.sys.arg(mut cmd, "/NH")
-    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return false }
-    if !exit_ok(out.status) { return false }
-    let low = std.text.lower(out.stdout.clone())
-    let needle = "\"".clone()
-    needle.push(std.text.lower(name.clone()))
-    needle.push(".exe\"")
-    low.contains(needle)
-}
-
-fn proc_running_macos(name: str) -> bool needs { std.sys.Process } {
-    let cmd = std.sys.command("pgrep")
-    std.sys.arg(mut cmd, "-x")
-    std.sys.arg(mut cmd, name)
-    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return false }
-    exit_ok(out.status)
-}
-
 pub fn process_running(name: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     if name.is_empty() { return false }
-    let p = app.platform.host()
-    if p == .Windows { return proc_running_windows(name) }
-    if p == .MacOs { return proc_running_macos(name) }
-    proc_scan_linux(name)
+    app.process_registry.state_of(name) == .Running
 }
 
 pub fn running_process(cat: Category) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let snap = app.process_registry.snapshot()
     for p in cat.procs {
-        if process_running(p) { return .Some(p.clone()) }
+        if app.process_registry.running_in(snap.clone(), p.clone()) { return .Some(p.clone()) }
     }
     .None
 }
@@ -2248,80 +2206,6 @@ pub fn report_scan(cat: Category, home: str) -> Vec<ItemResult> needs { std.sys.
     out
 }
 
-fn ai_version_candidate_ok(root: str, home: str, name: str) -> bool needs { std.sys.Fs } {
-    let entries = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => return false }
-    let newest = "".clone()
-    let newest_ns: i64 = -9223372036854775807i64
-    for e in entries {
-        if e.kind != .Dir { continue }
-        let p = app.platform.join(app.platform.host(), root.clone(), e.name.clone())
-        let st = try { std.sys.Fs.lstat(p)? } catch { std.sys.IoError { .. } => continue }
-        if st.modified.ns > newest_ns {
-            newest_ns = st.modified.ns
-            newest = e.name.clone()
-        }
-    }
-    if name == newest { return false }
-    let bin_name = if root.contains("cursor-agent") { "cursor-agent" } else { "claude" }
-    let link = app.platform.join(app.platform.host(), home, ".local/bin/".clone())
-    let link = app.platform.join(app.platform.host(), link, bin_name)
-    let link_exists = try { std.sys.Fs.exists(link.clone())? } catch { std.sys.IoError { .. } => return false }
-    if !link_exists { return true }
-    let lst = try { std.sys.Fs.lstat(link.clone())? } catch { std.sys.IoError { .. } => return false }
-    if lst.kind != .Symlink { return false }
-    let target = try { std.sys.Fs.resolve(link)? } catch { std.sys.IoError { .. } => return false }
-    let rroot = try { std.sys.Fs.resolve(root.clone())? } catch { std.sys.IoError { .. } => return false }
-    if !target.starts_with(rroot.clone()) { return false }
-    if target.len() <= rroot.len() + 1u64 { return false }
-    let rest = target[rroot.len()..target.len()].clone()
-    let start: u64 = 0
-    while start < rest.len() && rest.byte(start) == 47u8 { start += 1u64 }
-    let end: u64 = rest.len()
-    let i = start
-    let saved = false
-    while i < rest.len() && !saved {
-        if rest.byte(i) == 47u8 {
-            end = i
-            saved = true
-        }
-        i += 1u64
-    }
-    let active = rest[start..end].clone()
-    active != name
-}
-
-fn rustup_candidate_ok(home: str, name: str) -> bool needs { std.sys.Fs } {
-    let root = join2(join2(home.clone(), ".rustup".clone()), "toolchains".clone())
-    let entries = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => return false }
-    let newest = "".clone()
-    let newest_ns: i64 = -9223372036854775807i64
-    for e in entries {
-        if e.kind != .Dir { continue }
-        let p = join2(root.clone(), e.name.clone())
-        let st = try { std.sys.Fs.lstat(p)? } catch { std.sys.IoError { .. } => continue }
-        if st.modified.ns > newest_ns {
-            newest_ns = st.modified.ns
-            newest = e.name.clone()
-        }
-    }
-    if name == newest { return false }
-    let settings = join2(join2(home.clone(), ".rustup".clone()), "settings.toml".clone())
-    let text = try { std.sys.Fs.read_text(settings)? } catch { std.sys.IoError { .. } => return true, std.Malformed { .. } => return true }
-    let active = "".clone()
-    for line in text.lines() {
-        let t = line.trim()
-        if t.starts_with("default_toolchain") {
-            let parts = t.split("\"")
-            let idx: u64 = 0
-            for part in parts {
-                if idx == 1u64 { active = part.clone() }
-                idx += 1u64
-            }
-        }
-    }
-    active != name
-}
-
 pub struct OwnerRoot {
     cat_idx: u64,
     cat_id: str,
@@ -2380,13 +2264,19 @@ fn owner_of(roots: Vec<OwnerRoot>, path: str, self_idx: u64) -> u64 {
     best_idx
 }
 
-fn build_blocked_roots(home: str) -> Vec<BlockedRoot> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+fn build_blocked_roots(home: str, snap: app.process_registry.ProcessSnapshot) -> Vec<BlockedRoot> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let out = Vec.new<BlockedRoot>()
     for c in categories() {
         if c.is_command || c.procs.len() == 0u64 { continue }
+        if !snap.known {
+            for r in expand_roots(c.clone(), home.clone()) {
+                out.push(BlockedRoot { root: r.clone(), reason: "process state unknown (skipping)".clone() })
+            }
+            continue
+        }
         let running = Vec.new<str>()
         for p in c.procs.clone() {
-            if process_running(p) {
+            if app.process_registry.running_in(snap.clone(), p.clone()) {
                 let same = false
                 for r in running.clone() { if r == p { same = true } }
                 if !same { running.push(p.clone()) }
@@ -2460,12 +2350,14 @@ pub fn browser_guard_procs(root: str, all: Vec<str>) -> Vec<str> {
 pub struct ScanCtx {
     pub owner_roots: Vec<OwnerRoot>,
     pub blocked_roots: Vec<BlockedRoot>,
+    pub proc_snapshot: app.process_registry.ProcessSnapshot,
 }
 
 /// Builds the root-ownership and running-app tables once per batch so a
 /// multi-category scan does not rebuild them for every category.
 pub fn scan_ctx(home: str) -> ScanCtx needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
-    ScanCtx { owner_roots: build_owner_roots(home.clone()), blocked_roots: build_blocked_roots(home.clone()) }
+    let snap = app.process_registry.snapshot()
+    ScanCtx { owner_roots: build_owner_roots(home.clone()), blocked_roots: build_blocked_roots(home.clone(), snap.clone()), proc_snapshot: snap }
 }
 
 /// Enumerates and validates deletion candidates for one category.
@@ -2584,12 +2476,18 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
         }
         if p == .MacOs && (cat.id == "cache.containers" || cat.id == "cache.app_support") {
             let gp = guard_proc_for_root(root.clone())
-            if !gp.is_empty() && process_running(gp.clone()) {
-                let reason = gp.clone()
-                reason.push(" is running")
-                if blocked_seen.is_empty() { blocked_seen = reason.clone() }
-                whitelisted.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "skipped".clone(), reason })
-                continue
+            if !gp.is_empty() {
+                let state = app.process_registry.lookup(ctx.proc_snapshot.clone(), gp.clone())
+                if state == .Running || state == .Unknown {
+                    let reason = if state == .Unknown { "process state unknown (skipping)".clone() } else {
+                        let r = gp.clone()
+                        r.push(" is running")
+                        r
+                    }
+                    if blocked_seen.is_empty() { blocked_seen = reason.clone() }
+                    whitelisted.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "skipped".clone(), reason })
+                    continue
+                }
             }
         }
         let entries = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => continue }
@@ -2611,16 +2509,28 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
             }
             if cat.id == "cache.wine" {
                 let msi_only = root.ends_with("/windows/installer") || root.ends_with("/.cache/wine") || root.ends_with("/.cache/winetricks")
-                if msi_only && !e.name.ends_with(".msi") { continue }
+                let sels = Vec.new<app.selectors.Selector>()
+                if msi_only { sels.push(app.selectors.make_selector("suffix".clone(), ".msi".clone())) }
+                if sels.len() > 0u64 && !app.selectors.candidate_allowed(sels, e.name.clone(), root.clone(), home.clone()) { continue }
             }
             if cat.id == "cache.editor_obsolete" {
-                if !e.name.ends_with(".obsolete") { continue }
+                let sels = Vec.new<app.selectors.Selector>()
+                sels.push(app.selectors.make_selector("obsolete".clone(), "".clone()))
+                if !app.selectors.candidate_allowed(sels, e.name.clone(), root.clone(), home.clone()) { continue }
             }
             if cat.id == "cache.ai_versions" {
-                if !ai_version_candidate_ok(root.clone(), home.clone(), e.name.clone()) { continue }
+                let bin_name = if root.contains("cursor-agent") { "cursor-agent".clone() } else { "claude".clone() }
+                let link = app.platform.join(p, home.clone(), ".local/bin/".clone())
+                let link = app.platform.join(p, link, bin_name)
+                let sels = Vec.new<app.selectors.Selector>()
+                sels.push(app.selectors.make_selector("versions".clone(), link))
+                if !app.selectors.candidate_allowed(sels, e.name.clone(), root.clone(), home.clone()) { continue }
             }
             if cat.id == "rustup_toolchains" {
-                if !rustup_candidate_ok(home.clone(), e.name.clone()) { continue }
+                let settings = app.platform.join(p, home.clone(), ".rustup/settings.toml".clone())
+                let sels = Vec.new<app.selectors.Selector>()
+                sels.push(app.selectors.make_selector("versions".clone(), settings))
+                if !app.selectors.candidate_allowed(sels, e.name.clone(), root.clone(), home.clone()) { continue }
             }
             if cat.id == "tmp.user" {
                 if !tmp_candidate_ok(path.clone(), now_ns) { continue }

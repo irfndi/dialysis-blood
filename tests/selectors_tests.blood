@@ -1,0 +1,197 @@
+namespace app.selectors_tests
+
+fn write_file(path: str, body: str) needs { std.sys.Fs } {
+    let parent = try { std.path.parent(path.clone())? } catch { std.NotFound { .. } => "".clone() }
+    if !parent.is_empty() {
+        let _ = try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => () }
+    }
+    let _ = try { std.sys.write_text(path, body)? } catch { std.sys.IoError { .. } => () }
+}
+
+fn set_mtime(path: str, ns: i64) needs { std.sys.Fs } {
+    let _ = try { std.sys.Fs.set_times(path.clone(), std.sys.FileTime.Omit, std.sys.FileTime.At { value: std.time.Timestamp { ns } })? } catch { std.sys.IoError { .. } => () }
+}
+
+fn one(raw: str) -> Vec<app.selectors.Selector> {
+    let v = Vec.new<app.selectors.Selector>()
+    v.push(app.selectors.parse_selector(raw))
+    v
+}
+
+fn two(a: str, b: str) -> Vec<app.selectors.Selector> {
+    let v = Vec.new<app.selectors.Selector>()
+    v.push(app.selectors.parse_selector(a))
+    v.push(app.selectors.parse_selector(b))
+    v
+}
+
+test "selector forms parse and validate on the shared engine" {
+    let suffix = app.selectors.parse_selector("suffix:.msi".clone())
+    assert suffix.kind == "suffix" && suffix.arg == ".msi"
+    assert app.selectors.selector_valid(suffix)
+    let obsolete = app.selectors.parse_selector("obsolete".clone())
+    assert obsolete.kind == "obsolete" && obsolete.arg.is_empty()
+    assert app.selectors.selector_valid(obsolete)
+    let excepted = app.selectors.parse_selector("except:keep.bin".clone())
+    assert excepted.kind == "except" && excepted.arg == "keep.bin"
+    assert app.selectors.selector_valid(excepted)
+    let versions = app.selectors.parse_selector("versions:~/.local/bin/claude".clone())
+    assert versions.kind == "versions"
+    assert app.selectors.selector_valid(versions)
+    let tool = app.selectors.parse_selector("tool:uv".clone())
+    assert tool.kind == "tool" && tool.arg == "uv"
+    assert app.selectors.selector_valid(tool)
+    assert !app.selectors.selector_valid(app.selectors.parse_selector("bogus".clone()))
+    assert !app.selectors.selector_valid(app.selectors.parse_selector("suffix:msi".clone()))
+    assert !app.selectors.selector_valid(app.selectors.parse_selector("except:".clone()))
+    assert !app.selectors.selector_valid(app.selectors.parse_selector("tool:".clone()))
+    assert !app.selectors.selector_valid(app.selectors.parse_selector("versions:../escape".clone()))
+    assert !app.selectors.selector_valid(app.selectors.parse_selector("suffix:.b/in".clone()))
+}
+
+test "suffix, except and obsolete selectors filter candidate names" {
+    provide { std.sys.Host } {
+        let home = "/tmp/dialysis-selector-home".clone()
+        let root = "/tmp/dialysis-selector-home/.cache/demo".clone()
+        let suffix = one("suffix:.msi".clone())
+        assert app.selectors.candidate_allowed(suffix.clone(), "setup.msi".clone(), root.clone(), home.clone())
+        assert app.selectors.candidate_allowed(suffix.clone(), "SETUP.MSI".clone(), root.clone(), home.clone())
+        assert !app.selectors.candidate_allowed(suffix.clone(), "keep.txt".clone(), root.clone(), home.clone())
+        let filtered = two("suffix:.bin".clone(), "except:keep.bin".clone())
+        assert app.selectors.candidate_allowed(filtered.clone(), "a.bin".clone(), root.clone(), home.clone())
+        assert !app.selectors.candidate_allowed(filtered.clone(), "keep.bin".clone(), root.clone(), home.clone())
+        assert !app.selectors.candidate_allowed(filtered.clone(), "a.txt".clone(), root.clone(), home.clone())
+        let glob_except = two("suffix:.bin".clone(), "except:keep*".clone())
+        assert !app.selectors.candidate_allowed(glob_except, "keep-me.bin".clone(), root.clone(), home.clone())
+        let obsolete = one("obsolete".clone())
+        assert app.selectors.candidate_allowed(obsolete.clone(), ".obsolete".clone(), root.clone(), home.clone())
+        assert app.selectors.candidate_allowed(obsolete.clone(), "ext.obsolete".clone(), root.clone(), home.clone())
+        assert !app.selectors.candidate_allowed(obsolete.clone(), "ext".clone(), root.clone(), home.clone())
+        let bogus = one("bogus".clone())
+        assert !app.selectors.candidate_allowed(bogus, "a.bin".clone(), root, home)
+    }
+}
+
+test "versions selector keeps the active symlink target and newest version" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-versions")?
+        defer t.close()?
+        let home = t.path()
+        let root = app.catalog.join2(home.clone(), ".local/share/claude/versions".clone())
+        for name in ["1.0".clone(), "2.0".clone(), "3.0".clone()] {
+            let dir = app.catalog.join2(root.clone(), name.clone())
+            std.sys.Fs.make_dir_all(dir.clone())?
+            write_file(app.catalog.join2(dir, "payload.bin".clone()), "x".clone())
+        }
+        set_mtime(app.catalog.join2(root.clone(), "1.0".clone()), 1000000000i64)
+        set_mtime(app.catalog.join2(root.clone(), "2.0".clone()), 2000000000i64)
+        set_mtime(app.catalog.join2(root.clone(), "3.0".clone()), 3000000000i64)
+        let bin = app.catalog.join2(home.clone(), ".local/bin/claude".clone())
+        let _ = try { std.sys.Fs.make_dir_all(app.catalog.join2(home.clone(), ".local/bin".clone()))? } catch { std.sys.IoError { .. } => () }
+        std.sys.Fs.symlink(app.catalog.join2(root.clone(), "2.0".clone()), bin.clone())?
+        let sels = one("versions:~/.local/bin/claude".clone())
+        assert app.selectors.candidate_allowed(sels.clone(), "1.0".clone(), root.clone(), home.clone())
+        assert !app.selectors.candidate_allowed(sels.clone(), "2.0".clone(), root.clone(), home.clone())
+        assert !app.selectors.candidate_allowed(sels.clone(), "3.0".clone(), root.clone(), home.clone())
+        std.sys.Fs.remove(bin.clone())?
+        let missing = one("versions:${home}/.local/bin/claude".clone())
+        assert app.selectors.candidate_allowed(missing.clone(), "1.0".clone(), root.clone(), home.clone())
+        assert app.selectors.candidate_allowed(missing.clone(), "2.0".clone(), root.clone(), home.clone())
+        assert !app.selectors.candidate_allowed(missing, "3.0".clone(), root.clone(), home.clone())
+        write_file(bin.clone(), "not a symlink".clone())
+        assert !app.selectors.candidate_allowed(sels, "1.0".clone(), root, home)
+    }
+}
+
+test "versions selector supports rustup default_toolchain settings" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-rustup-sel")?
+        defer t.close()?
+        let home = t.path()
+        let root = app.catalog.join2(home.clone(), ".rustup/toolchains".clone())
+        for name in ["stable".clone(), "beta".clone(), "nightly".clone()] {
+            let dir = app.catalog.join2(root.clone(), name.clone())
+            std.sys.Fs.make_dir_all(dir.clone())?
+            write_file(app.catalog.join2(dir, "lib.bin".clone()), "x".clone())
+        }
+        set_mtime(app.catalog.join2(root.clone(), "stable".clone()), 1000000000i64)
+        set_mtime(app.catalog.join2(root.clone(), "beta".clone()), 2000000000i64)
+        set_mtime(app.catalog.join2(root.clone(), "nightly".clone()), 3000000000i64)
+        let settings = app.catalog.join2(home.clone(), ".rustup/settings.toml".clone())
+        write_file(settings, "default_toolchain = \"beta\"\n".clone())
+        let sels = one("versions:~/.rustup/settings.toml".clone())
+        assert app.selectors.candidate_allowed(sels.clone(), "stable".clone(), root.clone(), home.clone())
+        assert !app.selectors.candidate_allowed(sels.clone(), "beta".clone(), root.clone(), home.clone())
+        assert !app.selectors.candidate_allowed(sels, "nightly".clone(), root, home)
+    }
+}
+
+test "tool selector detects installed tools and skips when absent" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-tool-sel")?
+        defer t.close()?
+        let home = t.path()
+        assert app.selectors.tool_available("sh".clone(), home.clone())
+        assert !app.selectors.tool_available("dialysis-missing-tool-xyz".clone(), home.clone())
+        let root = app.catalog.join2(home.clone(), ".cache/toolcache".clone())
+        std.sys.Fs.make_dir_all(root.clone())?
+        write_file(app.catalog.join2(root.clone(), "a.bin".clone()), "x".clone())
+        let r = app.rules.make_rule("toolgate".clone(), app.catalog.join2(home.clone(), ".cache/toolcache".clone()), "*".clone(), "glob".clone(), "".clone(), "safe".clone())
+        r.selectors.push(app.selectors.parse_selector("tool:dialysis-missing-tool-xyz".clone()))
+        let check = app.rules.validate_rule(r.clone(), home.clone())
+        assert check.status == "ok"
+        let scan = app.rules.scan_rule(r, home, [])
+        assert scan.skipped_reason.contains("required tool not installed")
+        assert scan.candidates.len() == 0u64
+    }
+}
+
+test "rule TOML selectors parse and scan through the funnel" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-rule-sel")?
+        defer t.close()?
+        let home = t.path()
+        let root = app.catalog.join2(home.clone(), ".cache/rulecache".clone())
+        std.sys.Fs.make_dir_all(root.clone())?
+        write_file(app.catalog.join2(root.clone(), "a.bin".clone()), "aaaa".clone())
+        write_file(app.catalog.join2(root.clone(), "b.txt".clone()), "bbbb".clone())
+        write_file(app.catalog.join2(root.clone(), "keep.bin".clone()), "kkkk".clone())
+        let lines = [
+            "[[rules]]".clone(),
+            "name = \"selector-rule\"".clone(),
+            "path = \"${home}/.cache/rulecache\"".clone(),
+            "pattern = \"*\"".clone(),
+            "match_type = \"glob\"".clone(),
+            "selectors = [\"suffix:.bin\", \"except:keep.bin\"]".clone(),
+        ]
+        let p = app.catalog.join2(home.clone(), "selectors.toml".clone())
+        write_file(p.clone(), std.text.join(std.slice.to_vec(lines), "\n".clone()))
+        let f = app.rules.load_file(p)
+        assert f.error.is_empty()
+        assert f.rules.len() == 1u64
+        assert f.rules[0].selectors.len() == 2u64
+        let r = f.rules[0].clone()
+        let check = app.rules.validate_rule(r.clone(), home.clone())
+        assert check.status == "ok"
+        assert check.selectors.len() == 2u64
+        let scan = app.rules.scan_rule(r.clone(), home.clone(), [])
+        assert scan.skipped_reason.is_empty()
+        assert scan.candidates.len() == 1u64
+        assert scan.candidates[0].path.ends_with("a.bin".clone())
+        let bad = app.rules.make_rule("badsel".clone(), app.catalog.join2(home.clone(), ".cache/rulecache".clone()), "*".clone(), "glob".clone(), "".clone(), "safe".clone())
+        bad.selectors.push(app.selectors.parse_selector("bogus".clone()))
+        assert app.rules.validate_rule(bad, home.clone()).status != "ok"
+        let p2 = app.catalog.join2(home.clone(), "toolrule.toml".clone())
+        let lines2 = [
+            "[[rules]]".clone(),
+            "name = \"tool-rule\"".clone(),
+            "path = \"${home}/.cache/rulecache\"".clone(),
+            "pattern = \"*\"".clone(),
+            "selectors = [\"tool:dialysis-missing-tool-xyz\"]".clone(),
+        ]
+        write_file(p2.clone(), std.text.join(std.slice.to_vec(lines2), "\n".clone()))
+        let f2 = app.rules.load_file(p2)
+        let scan2 = app.rules.scan_rule(f2.rules[0].clone(), home, [])
+        assert scan2.skipped_reason.contains("required tool not installed")
+    }
+}

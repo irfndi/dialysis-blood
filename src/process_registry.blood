@@ -1,0 +1,198 @@
+namespace app.process_registry
+
+// Per-OS process/ownership registry (INF-03). One snapshot answers every
+// locking-process guard: Linux reads /proc (comm + exe basenames), macOS uses
+// `ps -axo comm=`, Windows uses `tasklist /FO CSV /NH`. When the OS source is
+// unreadable the snapshot is marked unknown and callers must SKIP, never
+// delete.
+
+@derive(Copy, std.Eq)
+pub enum ProcState {
+    Running,
+    NotRunning,
+    Unknown,
+}
+
+pub struct ProcessSnapshot {
+    pub known: bool,
+    pub source: str,
+    pub reason: str,
+    pub names: Vec<str>,
+}
+
+fn add_name(mut out: Vec<str>, raw: str) {
+    let t = raw.trim()
+    if t.is_empty() { return }
+    let low = std.text.lower(t.clone())
+    let base = std.text.lower(app.compat.base_name(t.clone()))
+    push_unique(mut out, low)
+    if !base.is_empty() { push_unique(mut out, base) }
+}
+
+fn push_unique(mut out: Vec<str>, name: str) {
+    if name.is_empty() { return }
+    for e in out.clone() {
+        if e == name { return }
+    }
+    out.push(name.clone())
+}
+
+fn unknown_snapshot(source: str, reason: str) -> ProcessSnapshot {
+    ProcessSnapshot { known: false, source: source.clone(), reason: reason.clone(), names: [] }
+}
+
+fn exit_ok(status: std.sys.Exit) -> bool {
+    match status {
+        .Code { code } => code == 0u8,
+        _ => false,
+    }
+}
+
+fn all_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b < 48u8 || b > 57u8 { return false }
+        i += 1u64
+    }
+    true
+}
+
+pub fn parse_ps_output(text: str) -> ProcessSnapshot {
+    let names = Vec.new<str>()
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        add_name(mut names, t.clone())
+    }
+    ProcessSnapshot { known: true, source: "ps".clone(), reason: "".clone(), names }
+}
+
+fn first_csv_field(line: str) -> str {
+    let t = line.trim()
+    if t.is_empty() { return "".clone() }
+    if t.byte(0) == 34u8 {
+        let end = t.len()
+        let i: u64 = 1
+        let found = false
+        while i < t.len() && !found {
+            if t.byte(i) == 34u8 {
+                end = i
+                found = true
+            }
+            i += 1u64
+        }
+        return t[1u64..end].clone()
+    }
+    let end: u64 = t.len()
+    let i: u64 = 0
+    let saved = false
+    while i < t.len() && !saved {
+        if t.byte(i) == 44u8 {
+            end = i
+            saved = true
+        }
+        i += 1u64
+    }
+    t[0u64..end].trim().clone()
+}
+
+pub fn parse_tasklist_csv(text: str) -> ProcessSnapshot {
+    let names = Vec.new<str>()
+    for line in text.lines() {
+        let field = first_csv_field(line.clone())
+        if field.is_empty() { continue }
+        add_name(mut names, field.clone())
+    }
+    ProcessSnapshot { known: true, source: "tasklist".clone(), reason: "".clone(), names }
+}
+
+pub fn snapshot_from_proc_root(root: str) -> ProcessSnapshot needs { std.sys.Fs } {
+    let names = Vec.new<str>()
+    let listing = try { std.sys.Fs.list(root.clone())? } catch {
+        std.sys.IoError { .. } => return unknown_snapshot("proc", "cannot read proc listing".clone())
+    }
+    let p = app.platform.host()
+    for e in listing {
+        if e.kind != .Dir || !all_digits(e.name.clone()) { continue }
+        let base = app.platform.join(p, root.clone(), e.name.clone())
+        let comm_path = app.platform.join(p, base.clone(), "comm".clone())
+        let comm = try { std.sys.Fs.read_text(comm_path)? } catch {
+            std.sys.IoError { .. } => "".clone(),
+            std.Malformed { .. } => "".clone(),
+        }
+        if !comm.is_empty() { add_name(mut names, comm.trim()) }
+        let exe_path = app.platform.join(p, base.clone(), "exe".clone())
+        let target = try { std.sys.Fs.resolve(exe_path)? } catch { std.sys.IoError { .. } => "".clone() }
+        if !target.is_empty() { add_name(mut names, target) }
+    }
+    ProcessSnapshot { known: true, source: "proc".clone(), reason: "".clone(), names }
+}
+
+fn run_capture(program: str, args: Vec<str>) -> (bool, str) needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    for a in args { std.sys.arg(mut cmd, a.clone()) }
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return (false, "".clone()) }
+    if !exit_ok(out.status) { return (false, "".clone()) }
+    (true, out.stdout.clone())
+}
+
+pub fn snapshot() -> ProcessSnapshot needs { std.sys.Fs, std.sys.Process } {
+    let p = app.platform.host()
+    if p == .Windows {
+        let (ok, text) = run_capture("tasklist".clone(), ["/FO".clone(), "CSV".clone(), "/NH".clone()])
+        if !ok { return unknown_snapshot("tasklist", "tasklist unavailable".clone()) }
+        return parse_tasklist_csv(text)
+    }
+    if p == .MacOs {
+        let (ok, text) = run_capture("ps".clone(), ["-axo".clone(), "comm=".clone()])
+        if !ok { return unknown_snapshot("ps", "ps unavailable".clone()) }
+        return parse_ps_output(text)
+    }
+    snapshot_from_proc_root("/proc".clone())
+}
+
+fn name_matches(snap_names: Vec<str>, wanted: str) -> bool {
+    let w = std.text.lower(wanted.trim().clone())
+    if w.is_empty() { return false }
+    let wbase = std.text.lower(app.compat.base_name(w.clone()))
+    for n in snap_names {
+        if n == w || n == wbase { return true }
+        let nb = std.text.lower(app.compat.base_name(n.clone()))
+        if nb == w || nb == wbase { return true }
+        if n.len() == 15u64 && (w.starts_with(n.clone()) || wbase.starts_with(n.clone())) { return true }
+    }
+    false
+}
+
+pub fn lookup(snap: ProcessSnapshot, name: str) -> ProcState {
+    if !snap.known { return .Unknown }
+    if name_matches(snap.names.clone(), name) { return .Running }
+    .NotRunning
+}
+
+pub fn running_in(snap: ProcessSnapshot, name: str) -> bool {
+    lookup(snap, name) == .Running
+}
+
+pub fn state_of(name: str) -> ProcState needs { std.sys.Fs, std.sys.Process } {
+    if name.is_empty() { return .NotRunning }
+    lookup(snapshot(), name)
+}
+
+/// Guard decision for a rule's locking_processes list. A running process or
+/// an unknown/unreadable process table yields a skip reason; an absent
+/// process returns "" so the rule may proceed.
+pub fn locking_skip_reason(snap: ProcessSnapshot, names: Vec<str>) -> str {
+    if names.len() == 0u64 { return "".clone() }
+    if !snap.known { return "process state unknown (skipping)".clone() }
+    for name in names {
+        if running_in(snap.clone(), name.clone()) {
+            let r = name.clone()
+            r.push(" is running".clone())
+            return r
+        }
+    }
+    "".clone()
+}

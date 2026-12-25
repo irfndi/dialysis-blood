@@ -205,10 +205,23 @@ engine. Checkbox items are independent unless marked "depends on".
       selector, owner, age guard). Implemented for mcdu/FreeMyDisk/winapp2/
       CleanerML; detect/exclude metadata is skipped, include targets are
       funnel-validated, locking processes and age guards are honored.
-- [ ] **INF-02** Rule selectors: `versions:<symlink>`, `obsolete`,
-      `suffix:.ext`, `except:<name>`, `tool:<uv|go>`.
-- [ ] **INF-03** Process/ownership registry per OS; unknown process state ⇒
-      skip.
+- [x] **INF-02** Rule selectors: `versions:<symlink>`, `obsolete`,
+      `suffix:.ext`, `except:<name>`, `tool:<uv|go>`. Implemented as a shared
+      selector engine (`src/selectors.blood`) used by mcdu/FreeMyDisk TOML
+      rules and the built-in catalog: `cache.ai_versions`/`rustup_toolchains`
+      route through `versions:<symlink>` (symlink or `settings.toml`
+      default_toolchain), `cache.editor_obsolete` through `obsolete` and
+      `cache.wine` installer roots through `suffix:.msi`. Malformed selector
+      forms are refused by `validate_rule`, `tool:` absence skips the rule,
+      and all candidates still pass the single fail-closed funnel. Unit tests
+      in `tests/selectors_tests.blood`; e2e in `scripts/e2e.sh`.
+- [x] **INF-03** Process/ownership registry per OS; unknown process state ⇒
+      skip. Implemented `src/process_registry.blood` (`/proc` comm+exe on
+      Linux, `ps -axo comm=` on macOS, `tasklist /FO CSV /NH` on Windows)
+      with one snapshot shared by rule locking-process guards and the
+      per-category running-app guards; unreadable process state marks the
+      snapshot unknown and yields a skip (never delete). Unit tests in
+      `tests/process_registry_tests.blood` and a locking-process e2e check.
 - [x] **INF-04** Attribution + opt-in downloads for third-party rule corpora.
       Attribution and license notes live in `corpora/README.md`; corpora are
       user-supplied through `--rules-path` (no automatic download or bundled
