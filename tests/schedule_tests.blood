@@ -149,11 +149,20 @@ test "schedule run is dry-run by default and applies budget and age guards" {
         let t = std.r#test.TempDir.with_prefix("dialysis-sched-run")?
         defer t.close()?
         let home = t.path().clone()
-        let cache_rel = if app.platform.host() == .MacOs { "Library/Caches/dialysis-sched-test".clone() } else { ".cache/thumbnails".clone() }
-        let cache = app.platform.join(app.platform.host(), home.clone(), cache_rel.clone())
-        std.sys.Fs.make_dir_all(cache.clone())?
-        let fa = app.platform.join(app.platform.host(), cache.clone(), "a.png".clone())
-        let fb = app.platform.join(app.platform.host(), cache.clone(), "b.png".clone())
+        let dir_a = "".clone()
+        let dir_b = "".clone()
+        if app.platform.host() == .MacOs {
+            let caches = app.platform.join(app.platform.host(), home.clone(), "Library/Caches".clone())
+            dir_a = app.platform.join(app.platform.host(), caches.clone(), "com.example.sched-a".clone())
+            dir_b = app.platform.join(app.platform.host(), caches.clone(), "com.example.sched-b".clone())
+        } else {
+            dir_a = app.platform.join(app.platform.host(), home.clone(), ".cache/thumbnails".clone())
+            dir_b = dir_a.clone()
+        }
+        std.sys.Fs.make_dir_all(dir_a.clone())?
+        std.sys.Fs.make_dir_all(dir_b.clone())?
+        let fa = app.platform.join(app.platform.host(), dir_a.clone(), "a.png".clone())
+        let fb = app.platform.join(app.platform.host(), dir_b.clone(), "b.png".clone())
         std.sys.Fs.write(fa.clone(), std.bytes.of_str("aaaaaaaa".clone()))?
         std.sys.Fs.write(fb.clone(), std.bytes.of_str("bbbbbbbb".clone()))?
         let rule = sample_rule()
