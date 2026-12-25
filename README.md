@@ -756,7 +756,8 @@ how to reproduce from an issue.
 - [Changesets](https://github.com/changesets/changesets) tracks changes in
   `.changeset/`; `.github/workflows/changesets.yml` opens a version PR on
   `main`. Merging it bumps the version and runs `scripts/publish-tag.sh`, which
-  creates `vX.Y.Z` and pushes the tag.
+  creates `vX.Y.Z`, pushes the tag, and dispatches `release.yml` (tag pushes
+  made with `GITHUB_TOKEN` do not trigger `on: push` workflows).
 - Pushing a `v*` tag (or dispatching `release.yml` with a tag) builds
   `linux-x64`, `linux-arm64`, `windows-x64`, and `macos-arm64`, archives them,
   writes `SHA256SUMS.txt`, and attaches everything to the GitHub Release.
