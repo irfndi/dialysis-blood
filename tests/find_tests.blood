@@ -507,12 +507,6 @@ fn png_chunk(kind: str, data: Vec<u8>) -> Vec<u8> {
     out
 }
 
-fn append_bytes(mut out: Vec<u8>, more: Vec<u8>) {
-    for b in more {
-        out.push(b)
-    }
-}
-
 fn make_png_gray(w: u64, h: u64, px: Vec<u8>) -> Vec<u8> {
     let out = Vec.new<u8>()
     let sig = [137u8, 80u8, 78u8, 71u8, 13u8, 10u8, 26u8, 10u8]
@@ -527,7 +521,7 @@ fn make_png_gray(w: u64, h: u64, px: Vec<u8>) -> Vec<u8> {
     ihdr.push(0u8)
     ihdr.push(0u8)
     ihdr.push(0u8)
-    append_bytes(mut out, png_chunk("IHDR".clone(), ihdr))
+    app.support.append_bytes(mut out, png_chunk("IHDR".clone(), ihdr))
     let raw = Vec.new<u8>()
     let y: u64 = 0
     while y < h {
@@ -539,8 +533,8 @@ fn make_png_gray(w: u64, h: u64, px: Vec<u8>) -> Vec<u8> {
         }
         y += 1u64
     }
-    append_bytes(mut out, png_chunk("IDAT".clone(), zlib_stored(raw)))
-    append_bytes(mut out, png_chunk("IEND".clone(), Vec.new<u8>()))
+    app.support.append_bytes(mut out, png_chunk("IDAT".clone(), zlib_stored(raw)))
+    app.support.append_bytes(mut out, png_chunk("IEND".clone(), Vec.new<u8>()))
     out
 }
 

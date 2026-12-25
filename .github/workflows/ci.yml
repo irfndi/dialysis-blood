@@ -23,15 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Blood
-        run: |
-          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
-          sh /tmp/blood-install.sh
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-
-      - name: Fetch Blood dependencies
-        shell: bash
-        run: blood pkg fetch
+      - uses: ./.github/actions/blood-setup
 
       - name: Install Lean 4
         run: |
@@ -116,16 +108,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Blood
-        shell: bash
-        run: |
-          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
-          sh /tmp/blood-install.sh
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-
-      - name: Fetch Blood dependencies
-        shell: bash
-        run: blood pkg fetch
+      - uses: ./.github/actions/blood-setup
 
       - name: Blood unit and property tests (macOS)
         shell: bash
@@ -144,36 +127,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Blood
-        shell: bash
-        run: |
-          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
-          sh /tmp/blood-install.sh
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/blood-setup
 
       - name: Prepare Windows cross-link toolchain and Wine
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y lld wine
-          cargo install xwin --locked
-          printf 'yes\n' | xwin splat --output "$RUNNER_TEMP/xwin"
-          cat > "$RUNNER_TEMP/win-clang" <<'EOF'
-          #!/bin/bash
-          is_compile=0
-          for a in "$@"; do [ "$a" = "-c" ] && is_compile=1; done
-          if [ "$is_compile" = 1 ]; then exec /usr/bin/clang "$@"; fi
-          exec /usr/bin/clang "$@" \
-            -L"$XWIN_DIR/crt/lib/x86_64" \
-            -L"$XWIN_DIR/sdk/lib/um/x86_64" \
-            -L"$XWIN_DIR/sdk/lib/ucrt/x86_64"
-          EOF
-          chmod +x "$RUNNER_TEMP/win-clang"
-
-      - name: Fetch Blood dependencies
-        shell: bash
-        run: blood pkg fetch
+        uses: ./.github/actions/windows-cross
+        with:
+          wine: "true"
 
       - name: Cross-build dialysis.exe (windows-x64)
         shell: bash

@@ -1,13 +1,5 @@
 namespace app.selectors_tests
 
-fn write_file(path: str, body: str) needs { std.sys.Fs } {
-    let parent = try { std.path.parent(path.clone())? } catch { std.NotFound { .. } => "".clone() }
-    if !parent.is_empty() {
-        let _ = try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => () }
-    }
-    let _ = try { std.sys.write_text(path, body)? } catch { std.sys.IoError { .. } => () }
-}
-
 fn set_mtime(path: str, ns: i64) needs { std.sys.Fs } {
     let _ = try { std.sys.Fs.set_times(path.clone(), std.sys.FileTime.Omit, std.sys.FileTime.At { value: std.time.Timestamp { ns } })? } catch { std.sys.IoError { .. } => () }
 }
@@ -81,7 +73,7 @@ test "versions selector keeps the active symlink target and newest version" {
         for name in ["1.0".clone(), "2.0".clone(), "3.0".clone()] {
             let dir = app.catalog.join2(root.clone(), name.clone())
             std.sys.Fs.make_dir_all(dir.clone())?
-            write_file(app.catalog.join2(dir, "payload.bin".clone()), "x".clone())
+            app.support.write_text_file(app.catalog.join2(dir, "payload.bin".clone()), "x".clone())
         }
         set_mtime(app.catalog.join2(root.clone(), "1.0".clone()), 1000000000i64)
         set_mtime(app.catalog.join2(root.clone(), "2.0".clone()), 2000000000i64)
@@ -98,7 +90,7 @@ test "versions selector keeps the active symlink target and newest version" {
         assert app.selectors.candidate_allowed(missing.clone(), "1.0".clone(), root.clone(), home.clone())
         assert app.selectors.candidate_allowed(missing.clone(), "2.0".clone(), root.clone(), home.clone())
         assert !app.selectors.candidate_allowed(missing, "3.0".clone(), root.clone(), home.clone())
-        write_file(bin.clone(), "not a symlink".clone())
+        app.support.write_text_file(bin.clone(), "not a symlink".clone())
         assert !app.selectors.candidate_allowed(sels, "1.0".clone(), root, home)
     }
 }
@@ -112,13 +104,13 @@ test "versions selector supports rustup default_toolchain settings" {
         for name in ["stable".clone(), "beta".clone(), "nightly".clone()] {
             let dir = app.catalog.join2(root.clone(), name.clone())
             std.sys.Fs.make_dir_all(dir.clone())?
-            write_file(app.catalog.join2(dir, "lib.bin".clone()), "x".clone())
+            app.support.write_text_file(app.catalog.join2(dir, "lib.bin".clone()), "x".clone())
         }
         set_mtime(app.catalog.join2(root.clone(), "stable".clone()), 1000000000i64)
         set_mtime(app.catalog.join2(root.clone(), "beta".clone()), 2000000000i64)
         set_mtime(app.catalog.join2(root.clone(), "nightly".clone()), 3000000000i64)
         let settings = app.catalog.join2(home.clone(), ".rustup/settings.toml".clone())
-        write_file(settings, "default_toolchain = \"beta\"\n".clone())
+        app.support.write_text_file(settings, "default_toolchain = \"beta\"\n".clone())
         let sels = one("versions:~/.rustup/settings.toml".clone())
         assert app.selectors.candidate_allowed(sels.clone(), "stable".clone(), root.clone(), home.clone())
         assert !app.selectors.candidate_allowed(sels.clone(), "beta".clone(), root.clone(), home.clone())
@@ -135,7 +127,7 @@ test "tool selector detects installed tools and skips when absent" {
         assert !app.selectors.tool_available("dialysis-missing-tool-xyz".clone(), home.clone())
         let root = app.catalog.join2(home.clone(), ".cache/toolcache".clone())
         std.sys.Fs.make_dir_all(root.clone())?
-        write_file(app.catalog.join2(root.clone(), "a.bin".clone()), "x".clone())
+        app.support.write_text_file(app.catalog.join2(root.clone(), "a.bin".clone()), "x".clone())
         let r = app.rules.make_rule("toolgate".clone(), app.catalog.join2(home.clone(), ".cache/toolcache".clone()), "*".clone(), "glob".clone(), "".clone(), "safe".clone())
         r.selectors.push(app.selectors.parse_selector("tool:dialysis-missing-tool-xyz".clone()))
         let check = app.rules.validate_rule(r.clone(), home.clone())
@@ -153,9 +145,9 @@ test "rule TOML selectors parse and scan through the funnel" {
         let home = t.path()
         let root = app.catalog.join2(home.clone(), ".cache/rulecache".clone())
         std.sys.Fs.make_dir_all(root.clone())?
-        write_file(app.catalog.join2(root.clone(), "a.bin".clone()), "aaaa".clone())
-        write_file(app.catalog.join2(root.clone(), "b.txt".clone()), "bbbb".clone())
-        write_file(app.catalog.join2(root.clone(), "keep.bin".clone()), "kkkk".clone())
+        app.support.write_text_file(app.catalog.join2(root.clone(), "a.bin".clone()), "aaaa".clone())
+        app.support.write_text_file(app.catalog.join2(root.clone(), "b.txt".clone()), "bbbb".clone())
+        app.support.write_text_file(app.catalog.join2(root.clone(), "keep.bin".clone()), "kkkk".clone())
         let lines = [
             "[[rules]]".clone(),
             "name = \"selector-rule\"".clone(),
@@ -165,7 +157,7 @@ test "rule TOML selectors parse and scan through the funnel" {
             "selectors = [\"suffix:.bin\", \"except:keep.bin\"]".clone(),
         ]
         let p = app.catalog.join2(home.clone(), "selectors.toml".clone())
-        write_file(p.clone(), std.text.join(std.slice.to_vec(lines), "\n".clone()))
+        app.support.write_text_file(p.clone(), std.text.join(std.slice.to_vec(lines), "\n".clone()))
         let f = app.rules.load_file(p)
         assert f.error.is_empty()
         assert f.rules.len() == 1u64
@@ -189,7 +181,7 @@ test "rule TOML selectors parse and scan through the funnel" {
             "pattern = \"*\"".clone(),
             "selectors = [\"tool:dialysis-missing-tool-xyz\"]".clone(),
         ]
-        write_file(p2.clone(), std.text.join(std.slice.to_vec(lines2), "\n".clone()))
+        app.support.write_text_file(p2.clone(), std.text.join(std.slice.to_vec(lines2), "\n".clone()))
         let f2 = app.rules.load_file(p2)
         let scan2 = app.rules.scan_rule(f2.rules[0].clone(), home, [])
         assert scan2.skipped_reason.contains("required tool not installed")

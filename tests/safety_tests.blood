@@ -1,10 +1,5 @@
 namespace app.safety_tests
 
-fn seed_next(x: u64) -> u64 {
-    let a = std.u64.wrapping_mul(x, 6364136223846793005u64)
-    std.u64.wrapping_add(a, 1442695040888963407u64)
-}
-
 test "lexical validator rejects adversarial paths" {
     let home = "/home/tester".clone()
     let root = "/home/tester/.cache/thumbnails".clone()
@@ -83,13 +78,13 @@ test "path validator property fuzz" (seed: u64) {
     let s = seed + 1u64
     let n: u64 = 0
     while n < 1000u64 {
-        s = seed_next(s)
+        s = app.support.seed_next(s)
         let p0 = (s % 6u64)
-        s = seed_next(s)
+        s = app.support.seed_next(s)
         let a0 = (s % 14u64)
-        s = seed_next(s)
+        s = app.support.seed_next(s)
         let a1 = (s % 14u64)
-        s = seed_next(s)
+        s = app.support.seed_next(s)
         let a2 = (s % 14u64)
         let candidate = prefixes[p0].clone()
         candidate.push(parts[a0].clone())
