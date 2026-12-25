@@ -150,6 +150,9 @@ test "Gargantua YAML parser and macOS catalog classification" {
     assert app.macos.classify_gargantua_path("/System/Library/Caches/foo".clone(), home.clone()) == "excluded"
     assert app.macos.classify_gargantua_path("~/Library/Cookies/com.example.binarycookies".clone(), home.clone()) == "excluded"
     assert app.macos.classify_gargantua_path("~/Library/WebKit/com.unknown.app".clone(), home.clone()) == "missing"
+    assert app.macos.classify_gargantua_path("~/.cache/*".clone(), home.clone()) == "partial"
+    assert app.macos.classify_gargantua_path("~/.claude/projects/*".clone(), home.clone()) == "partial"
+    assert app.macos.classify_gargantua_path("~/.config/unknown/*".clone(), home.clone()) == "missing"
     }
 }
 

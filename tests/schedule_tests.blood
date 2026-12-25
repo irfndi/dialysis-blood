@@ -224,3 +224,56 @@ test "schedule plan diff reports add, change and remove without writing" {
         assert !std.sys.Fs.exists(app.schedule.config_path(home.clone()))?
     }
 }
+
+test "schedule accepts the --no-color flag emitted into installed jobs" {
+    let o = app.schedule.parse_opts(["schedule".clone(), "run".clone(), "nightly".clone(), "--scheduled".clone(), "--no-color".clone()])
+    assert o.error.is_empty()
+    assert o.scheduled
+    let bad = app.schedule.parse_opts(["schedule".clone(), "history".clone(), "--limit".clone(), "abc".clone()])
+    assert bad.error.contains("invalid --limit")
+}
+
+test "schedule generators honour day-of-month and month fields" {
+    let r = sample_rule()
+    r.when = "0 4 15 6 *".clone()
+    let cals = app.schedule.systemd_calendars(r.when.clone())
+    assert cals.len() == 1u64
+    assert cals[0] == "*-06-15 04:00:00"
+    let multi = app.schedule.systemd_calendars("0 4 1,15 1,7 *".clone())
+    assert multi.len() == 1u64
+    assert multi[0] == "*-01,07-01,15 04:00:00"
+    provide { std.sys.Host } {
+        let plist = app.schedule.launchd_plist(r.clone(), "/usr/bin/dialysis".clone(), "/home/t".clone())
+        assert plist.contains("<key>Month</key>")
+        assert plist.contains("<key>Day</key>")
+        assert plist.contains("<integer>15</integer>")
+    }
+    let args = app.schedule.schtasks_create_args(r, "C:\\dialysis.exe".clone())
+    assert args.contains("MONTHLY".clone())
+    assert args.contains("/D".clone())
+    assert args.contains("15".clone())
+    assert args.contains("/M".clone())
+    assert args.contains("6".clone())
+}
+
+test "schedule edit and enable surface install failures" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let home = "/home/tester".clone()
+        std.sys.Env.Test.set("DIALYSIS_TEST_ROOT", home.clone())
+        std.sys.Env.Test.set("DIALYSIS_SCHEDULE_STATE_DIR", "/home/tester/state".clone())
+        std.sys.Env.Test.set("DIALYSIS_SCHEDULE_OFFLINE", "1".clone())
+        let r = sample_rule()
+        let cfg = app.schedule.Config { rules: [r.clone()] }
+        assert app.schedule.store_config(app.schedule.config_path(home.clone()), cfg)
+        let dir = app.platform.join(app.platform.host(), home.clone(), ".config/systemd".clone())
+        std.sys.Fs.make_dir_all(dir.clone())?
+        let blocker = app.platform.join(app.platform.host(), dir, "user".clone())
+        std.sys.write_text(blocker.clone(), "blocked".clone())?
+        let edit_code = app.schedule.run(["edit".clone(), "nightly".clone(), "--when".clone(), "daily 04:00".clone()])
+        assert edit_code != 0u8
+        r.enabled = false
+        assert app.schedule.store_config(app.schedule.config_path(home.clone()), app.schedule.Config { rules: [r.clone()] })
+        let enable_code = app.schedule.run(["enable".clone(), "nightly".clone()])
+        assert enable_code != 0u8
+    }
+}
