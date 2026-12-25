@@ -123,7 +123,7 @@ jobs:
           ln -sf "$brew_bin/dialysis" "$alias_dir/mole"
           alias_out="$("$alias_dir/mole" --version)"
           dialysis_out="$(dialysis --version)"
-          test "$alias_out" = "$dialysis_out"
+          test "$alias_out" = "mole ${dialysis_out#dialysis } (Dialysis compatibility front-end)"
           rm -rf "$alias_dir"
           brew test dialysis
 
