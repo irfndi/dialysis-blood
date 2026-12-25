@@ -20,6 +20,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Install Changesets CLI
+        run: npm install --no-package-lock --no-audit --no-fund
+
       - name: Create version PR or tag the release
         uses: changesets/action@v1
         with:
