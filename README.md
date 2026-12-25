@@ -306,6 +306,9 @@ ln -sf "$(command -v dialysis)" ~/.local/bin/mo                                 
 `disk-usage`, `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`,
 `similar`, `recent`, `similar-images`, `similar-videos`, `same-music`,
 `bad-extensions`, `video-optimizer`, `exif-remover` — all read-only.
+`similar-images` compares a perceptual difference hash decoded from PNG, BMP
+and PPM pixels (falling back to sampled content otherwise), and `broken`
+validates symlinks plus archive/installer/image/document format headers.
 
 **Honest refusals** exit `1` with a one-line reason and change nothing, instead
 of silently succeeding: mole `touchid`, `update`, `remove` and `clean --external

@@ -45,7 +45,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | BCUninstaller / Revo leftover rules | 31 | 12 | 9 | 0 | 10 | 100.0% | 78.6% |
 | cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 100.0% | 75.0% |
 | CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 100.0% | 66.7% |
-| Czkawka / Krokiet | 19 | 18 | 1 | 0 | 0 | 100.0% | 97.4% |
+| Czkawka / Krokiet | 19 | 19 | 0 | 0 | 0 | 100.0% | 100.0% |
 | Stacer | 6 | 4 | 2 | 0 | 0 | 100.0% | 83.3% |
 | gdu / dust / dua-cli | 9 | 6 | 3 | 0 | 0 | 100.0% | 83.3% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
@@ -54,7 +54,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 18 | 1 | 0 | 2 | 100.0% | 97.4% |
-| **Overall** | **352** | **264** | **43** | **0** | **45** | **100.0%** | **93.0%** |
+| **Overall** | **352** | **265** | **42** | **0** | **45** | **100.0%** | **93.2%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -376,11 +376,11 @@ Windows-only; the count is the Windows-host funnel result.
 | DiskUsage | Covered | analyze, find disk-usage | recursive directory sizes with `--depth`, `--json` |
 | EmptyFiles | Covered | find empty-files | `--json`, `-f` |
 | Temporary | Covered | find temp | temp/backup/swap extensions and name patterns, `--json` |
-| SimilarImages | Covered | find similar-images | sampled-content fingerprint with Hamming clustering (read-only; no image pixel decoder) |
+| SimilarImages | Covered | find similar-images | 64-bit difference hash from decoded grayscale pixels (PNG via std-only inflate, 24/32-bit BMP, PPM/PGM) with Hamming clustering; sampled-content fingerprint kept as a labelled fallback for undecodable formats |
 | SimilarVideos | Covered | find similar-videos | sampled-content fingerprint clustering across video extensions (read-only) |
 | SameMusic | Covered | find same-music | ID3v2 title/artist grouping with filename-stem fallback |
 | InvalidSymlinks | Covered | find symlinks, find broken | dangling/cyclic symlinks detected via path resolution |
-| BrokenFiles | Partial | find broken | dangling symlinks covered; file-format header validation remains AN-04 |
+| BrokenFiles | Covered | find broken | dangling symlinks plus content-header validation for dmg/pkg/mpkg/iso/xip, exe/msi, deb/rpm, zip/gz/xz/7z, pdf, png/jpeg/gif (truncated or mislabelled files) |
 | BadExtensions | Covered | find bad-extensions | magic-byte signature detection vs extension for known formats |
 | BadNames | Covered | find bad-names | control chars, filesystem-unsafe chars, whitespace, reserved Windows names |
 | VideoOptimizer | Covered | find video-optimizer | MP4 `mvhd` bitrate + size threshold report-only re-encode candidates |
@@ -522,10 +522,10 @@ Verified by `scripts/dropin-e2e.sh` on Linux and under Wine (`--wine`).
 | empty-files | Covered | find empty-files | zero-byte files |
 | temp | Covered | find temp | temporary/backup/swap set, `-E DEFAULT` macros |
 | symlinks | Covered | find symlinks | read-only list |
-| broken | Covered | find broken | dangling and cyclic links |
+| broken | Covered | find broken | dangling/cyclic links plus truncated or mislabelled format headers (installers, archives, pdf, png/jpeg/gif) |
 | ext | Covered | find ext | grouped by extension, `-x` / `-P` filters |
 | bad-names | Covered | find bad-names | separator/control/shortcut name hazards |
-| image | Covered | find similar-images | sampled-content fingerprint; czkawka's `image` name is accepted as a tool alias |
+| image | Covered | find similar-images | perceptual difference hash from decoded PNG/BMP/PPM pixels with sampled-fingerprint fallback; czkawka's `image` name is accepted as a tool alias |
 | music | Covered | find same-music | ID3v2 title/artist grouping; czkawka's `music` name is accepted as a tool alias |
 | video | Covered | find similar-videos | sampled-content fingerprint; czkawka's `video` name is accepted as a tool alias |
 | video-optimizer | Covered | find video-optimizer | report-only MP4 bitrate/size candidate list; never transcodes |
