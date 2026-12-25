@@ -1078,3 +1078,72 @@ test "find dup partial scan marks unreadable files partial and excludes them fro
         let _ = try { std.os.fchmod(raw, 420u32)? } catch { std.os.Errno { .. } => () }
     }
 }
+
+fn unique_stem(n: u64) -> str {
+    let letters = "abcdefghijklmnopqrstuvwxyz".clone()
+    let v = n
+    let out = "".clone()
+    let i: u64 = 0
+    while i < 6u64 {
+        let d = v % 26u64
+        v /= 26u64
+        out.push(letters[d..d + 1u64].clone())
+        i += 1u64
+    }
+    out
+}
+
+test "find similar groups many distinct stems" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-similar-many")?
+        defer t.close()?
+        let root = t.join("root")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let i: u64 = 0
+        while i < 400u64 {
+            let nm = unique_stem(i)
+            nm.push("-01.txt".clone())
+            std.sys.write_text(app.catalog.join2(root.clone(), nm), "x")?
+            i += 1u64
+        }
+        let dup_a = unique_stem(0u64)
+        dup_a.push("-77.txt".clone())
+        let dup_b = unique_stem(0u64)
+        dup_b.push("-88.txt".clone())
+        std.sys.write_text(app.catalog.join2(root.clone(), dup_a), "x")?
+        std.sys.write_text(app.catalog.join2(root.clone(), dup_b), "x")?
+        let r = app.find.parse_args(["similar".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        assert r.ok
+        let rep = app.find.run_report(r.opts)
+        assert rep.groups.len() == 1u64
+        assert rep.groups[0].key == "${unique_stem(0u64)}.txt"
+        assert rep.groups[0].files.len() == 3u64
+    }
+}
+
+test "find same-music groups many distinct stems" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-music-many")?
+        defer t.close()?
+        let root = t.join("root")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let i: u64 = 0
+        while i < 200u64 {
+            let nm = unique_stem(i + 1000u64)
+            nm.push(".mp3".clone())
+            std.sys.write_text(app.catalog.join2(root.clone(), nm), "x")?
+            i += 1u64
+        }
+        let dup_a = unique_stem(1000u64)
+        dup_a.push("-2.mp3".clone())
+        let dup_b = unique_stem(1000u64)
+        dup_b.push("-3.mp3".clone())
+        std.sys.write_text(app.catalog.join2(root.clone(), dup_a), "x")?
+        std.sys.write_text(app.catalog.join2(root.clone(), dup_b), "x")?
+        let r = app.find.parse_args(["same-music".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        assert r.ok
+        let rep = app.find.run_report(r.opts)
+        assert rep.groups.len() == 1u64
+        assert rep.groups[0].files.len() == 3u64
+    }
+}
