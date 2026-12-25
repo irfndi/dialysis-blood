@@ -39,14 +39,6 @@ jobs:
         shell: bash
         run: blood pkg fetch
 
-      - name: Install Lean 4
-        run: |
-          if ! command -v lean >/dev/null 2>&1; then
-            curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh
-            sh /tmp/elan-init.sh -y --default-toolchain leanprover/lean4:v4.20.0
-          fi
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -58,29 +50,11 @@ jobs:
           mkdir -p ci-logs
           blood test 2>&1 | tee ci-logs/blood-test.log
 
-      - name: Build dialysis binary
-        shell: bash
-        run: |
-          set -o pipefail
-          blood build -o dialysis 2>&1 | tee ci-logs/build.log
-
       - name: Seeded fuzz sweep
         shell: bash
         run: |
           set -o pipefail
           ./scripts/fuzz.sh 2>&1 | tee ci-logs/fuzz.log
-
-      - name: End-to-end tests and PTY TUI smoke
-        shell: bash
-        run: |
-          set -o pipefail
-          DIALYSIS_BIN="$PWD/dialysis" ./scripts/e2e.sh 2>&1 | tee ci-logs/e2e.log
-
-      - name: Drop-in install and CLI parity e2e
-        shell: bash
-        run: |
-          set -o pipefail
-          DIALYSIS_BIN="$PWD/dialysis" ./scripts/dropin-e2e.sh 2>&1 | tee ci-logs/dropin-e2e.log
 
       - name: TLA+ safety model check (everystate)
         shell: bash
@@ -98,7 +72,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ci-logs
+          name: ci-logs-test
           path: ci-logs
 
       - name: File or update failure issue
@@ -114,7 +88,64 @@ jobs:
             --command "gh run view ${{ github.run_id }} --log-failed" \
             --exit-code 1 \
             --log ci-logs/all.log \
-            --artifact "ci-logs (GitHub Actions artifact ${{ github.run_id }})" \
+            --artifact "ci-logs-test (GitHub Actions artifact ${{ github.run_id }})" \
+            --seed "${DIALYSIS_FUZZ_SEEDS:-0:16}" || true
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Blood
+        run: |
+          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch Blood dependencies
+        shell: bash
+        run: blood pkg fetch
+
+      - name: Build dialysis binary
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          blood build -o dialysis 2>&1 | tee ci-logs/build.log
+
+      - name: End-to-end tests and PTY TUI smoke
+        shell: bash
+        run: |
+          set -o pipefail
+          DIALYSIS_BIN="$PWD/dialysis" ./scripts/e2e.sh 2>&1 | tee ci-logs/e2e.log
+
+      - name: Drop-in install and CLI parity e2e
+        shell: bash
+        run: |
+          set -o pipefail
+          DIALYSIS_BIN="$PWD/dialysis" ./scripts/dropin-e2e.sh 2>&1 | tee ci-logs/dropin-e2e.log
+
+      - name: Upload CI logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs-e2e
+          path: ci-logs
+
+      - name: File or update failure issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          cat ci-logs/*.log > ci-logs/all.log 2>/dev/null || true
+          node scripts/report-failure.mjs \
+            --kind ci \
+            --name "${{ github.workflow }}" \
+            --command "gh run view ${{ github.run_id }} --log-failed" \
+            --exit-code 1 \
+            --log ci-logs/all.log \
+            --artifact "ci-logs-e2e (GitHub Actions artifact ${{ github.run_id }})" \
             --seed "${DIALYSIS_FUZZ_SEEDS:-0:16}" || true
 
   macos:
@@ -159,14 +190,44 @@ jobs:
           sh /tmp/blood-install.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
-      - name: Prepare Windows cross-link toolchain and Wine
+      - name: Restore apt .deb cache (lld, wine)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/apt-archives
+          key: apt-archives-lld-wine-v1
+
+      - name: Install Wine and lld
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/apt-archives/partial"
           sudo apt-get update -qq
-          sudo apt-get install -y lld wine
-          cargo install xwin --locked
-          printf 'yes\n' | xwin splat --output "$RUNNER_TEMP/xwin"
+          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/apt-archives" -o APT::Sandbox::User=root install -y --no-install-recommends lld wine
+
+      - name: Install xwin
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/Jake-Shadle/xwin/releases/download/0.10.0/xwin-0.10.0-x86_64-unknown-linux-musl.tar.gz -o "$RUNNER_TEMP/xwin.tgz"
+          echo "d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88  $RUNNER_TEMP/xwin.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/xwin-bin"
+          tar -xzf "$RUNNER_TEMP/xwin.tgz" -C "$RUNNER_TEMP/xwin-bin" --strip-components=1
+          echo "$RUNNER_TEMP/xwin-bin" >> "$GITHUB_PATH"
+
+      - name: Restore xwin Windows SDK cache
+        id: xwin_cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/xwin
+          key: xwin-sdk-0.10.0-${{ runner.os }}
+
+      - name: Prepare Windows cross-link toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.xwin_cache.outputs.cache-hit }}" != "true" ]; then
+            printf 'yes\n' | xwin splat --output "$RUNNER_TEMP/xwin"
+          fi
           cat > "$RUNNER_TEMP/win-clang" <<'EOF'
           #!/bin/bash
           is_compile=0
