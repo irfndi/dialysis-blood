@@ -335,11 +335,104 @@ fn run_ps(script: str) -> (bool, str) needs { std.sys.Process } {
     (ok, out.stdout.clone())
 }
 
-const REGISTRY_SCRIPT: str = r#"$paths = @('HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'); Get-ItemProperty $paths -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName } | ForEach-Object { "{0}|{1}|{2}|{3}|{4}|{5}" -f $_.DisplayName, $_.Publisher, $_.DisplayVersion, $_.InstallLocation, $_.UninstallString, $_.PSChildName }"#
+const INVENTORY_SCRIPT: str = r#"Write-Output '##DIALYSIS-REG##'; try { $paths = @('HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'); Get-ItemProperty $paths -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName } | ForEach-Object { "{0}|{1}|{2}|{3}|{4}|{5}" -f $_.DisplayName, $_.Publisher, $_.DisplayVersion, $_.InstallLocation, $_.UninstallString, $_.PSChildName }; Write-Output '##DIALYSIS-REG-OK##' } catch { Write-Output '##DIALYSIS-REG-FAIL##' }; Write-Output '##DIALYSIS-STORE##'; try { Get-AppxPackage -ErrorAction SilentlyContinue | ForEach-Object { "{0}|{1}|{2}" -f $_.Name, $_.PackageFullName, $_.InstallLocation }; Write-Output '##DIALYSIS-STORE-OK##' } catch { Write-Output '##DIALYSIS-STORE-FAIL##' }; Write-Output '##DIALYSIS-STEAM##'; try { $steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath; if (-not $steam) { $steam = Join-Path ${env:ProgramFiles(x86)} 'Steam' }; if ($steam -and (Test-Path -LiteralPath $steam)) { $libs = @($steam -replace '/','\'); $vdf = Join-Path $steam 'steamapps\libraryfolders.vdf'; if (Test-Path -LiteralPath $vdf) { foreach ($m in Select-String -LiteralPath $vdf -Pattern '"path"\s+"([^"]+)"') { $libs += ($m.Matches[0].Groups[1].Value -replace '\\\\','\') } }; foreach ($lib in $libs) { $apps = Join-Path $lib 'steamapps'; if (Test-Path -LiteralPath $apps) { Get-ChildItem -LiteralPath $apps -Filter 'appmanifest_*.acf' -ErrorAction SilentlyContinue | ForEach-Object { $t = Get-Content -LiteralPath $_.FullName -Raw -ErrorAction SilentlyContinue; $id = if ($t -match '"appid"\s+"(\d+)"') { $matches[1] } else { '' }; $nm = if ($t -match '"name"\s+"([^"]+)"') { $matches[1] } else { '' }; $dir = if ($t -match '"installdir"\s+"([^"]+)"') { $matches[1] } else { '' }; "{0}|{1}|{2}|{3}" -f $id, $nm, $dir, $lib } } } }; Write-Output '##DIALYSIS-STEAM-OK##' } catch { Write-Output '##DIALYSIS-STEAM-FAIL##' }"#
 
-const STORE_SCRIPT: str = r#"Get-AppxPackage -ErrorAction SilentlyContinue | ForEach-Object { "{0}|{1}|{2}" -f $_.Name, $_.PackageFullName, $_.InstallLocation }"#
+fn join_section_lines(lines: Vec<str>) -> str {
+    let out = ""
+    for l in lines {
+        out.push(l.clone())
+        out.push("\n")
+    }
+    out
+}
 
-const STEAM_SCRIPT: str = r#"$steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath; if (-not $steam) { $steam = Join-Path ${env:ProgramFiles(x86)} 'Steam' }; if ($steam -and (Test-Path -LiteralPath $steam)) { $libs = @($steam -replace '/','\'); $vdf = Join-Path $steam 'steamapps\libraryfolders.vdf'; if (Test-Path -LiteralPath $vdf) { foreach ($m in Select-String -LiteralPath $vdf -Pattern '"path"\s+"([^"]+)"') { $libs += ($m.Matches[0].Groups[1].Value -replace '\\\\','\') } }; foreach ($lib in $libs) { $apps = Join-Path $lib 'steamapps'; if (Test-Path -LiteralPath $apps) { Get-ChildItem -LiteralPath $apps -Filter 'appmanifest_*.acf' -ErrorAction SilentlyContinue | ForEach-Object { $t = Get-Content -LiteralPath $_.FullName -Raw -ErrorAction SilentlyContinue; $id = if ($t -match '"appid"\s+"(\d+)"') { $matches[1] } else { '' }; $nm = if ($t -match '"name"\s+"([^"]+)"') { $matches[1] } else { '' }; $dir = if ($t -match '"installdir"\s+"([^"]+)"') { $matches[1] } else { '' }; "{0}|{1}|{2}|{3}" -f $id, $nm, $dir, $lib } } } } }"#
+pub fn split_inventory_sections(text: str) -> (str, str, str, Vec<str>) {
+    let reg_lines = Vec.new<str>()
+    let store_lines = Vec.new<str>()
+    let steam_lines = Vec.new<str>()
+    let reg_seen = false
+    let store_seen = false
+    let steam_seen = false
+    let reg_ok = false
+    let store_ok = false
+    let steam_ok = false
+    let cur = "".clone()
+    for raw in text.lines() {
+        let line = raw.clone()
+        if line.ends_with("\r") { line = line[0u64..line.len() - 1u64].clone() }
+        let t = line.trim()
+        if t == "##DIALYSIS-REG##" {
+            cur = "registry".clone()
+            reg_seen = true
+            continue
+        }
+        if t == "##DIALYSIS-STORE##" {
+            cur = "store".clone()
+            store_seen = true
+            continue
+        }
+        if t == "##DIALYSIS-STEAM##" {
+            cur = "steam".clone()
+            steam_seen = true
+            continue
+        }
+        if t == "##DIALYSIS-REG-OK##" {
+            if cur == "registry" {
+                reg_ok = true
+                cur = "".clone()
+            }
+            continue
+        }
+        if t == "##DIALYSIS-STORE-OK##" {
+            if cur == "store" {
+                store_ok = true
+                cur = "".clone()
+            }
+            continue
+        }
+        if t == "##DIALYSIS-STEAM-OK##" {
+            if cur == "steam" {
+                steam_ok = true
+                cur = "".clone()
+            }
+            continue
+        }
+        if t == "##DIALYSIS-REG-FAIL##" || t == "##DIALYSIS-STORE-FAIL##" || t == "##DIALYSIS-STEAM-FAIL##" {
+            cur = "".clone()
+            continue
+        }
+        if t.is_empty() { continue }
+        if cur == "registry" {
+            reg_lines.push(line.clone())
+        } else if cur == "store" {
+            store_lines.push(line.clone())
+        } else if cur == "steam" {
+            steam_lines.push(line.clone())
+        }
+    }
+    let failures = Vec.new<str>()
+    let reg_out = "".clone()
+    if reg_seen && reg_ok {
+        reg_out = join_section_lines(reg_lines)
+    } else {
+        failures.push("registry".clone())
+    }
+    let store_out = "".clone()
+    if store_seen && store_ok {
+        store_out = join_section_lines(store_lines)
+    } else {
+        failures.push("store".clone())
+    }
+    let steam_out = "".clone()
+    if steam_seen && steam_ok {
+        steam_out = join_section_lines(steam_lines)
+    } else {
+        failures.push("steam".clone())
+    }
+    (reg_out, store_out, steam_out, failures)
+}
+
+
 
 fn ensure_unique_id(existing: Vec<InstalledApp>, id: str) -> str {
     let candidate = id.clone()
@@ -368,41 +461,37 @@ pub fn collect_inventory() -> InventoryReport needs { std.sys.Fs, std.sys.Proces
         errors.push("uninstall inventory requires Windows".clone())
         return InventoryReport { command: "inventory".clone(), os: app.platform.name(app.platform.host()), apps, registry_count: 0u64, store_count: 0u64, steam_count: 0u64, errors }
     }
-    let (ok_reg, reg_text) = run_ps(REGISTRY_SCRIPT.clone())
-    if ok_reg {
-        for a in parse_registry_inventory(reg_text) {
-            let app = a.clone()
-            app.id = ensure_unique_id(apps.clone(), app.id.clone())
-            if !app.install_location.is_empty() && !path_exists_safe(app.install_location.clone()) { app.orphan = true }
-            apps.push(app)
-            reg_count += 1u64
-        }
-    } else {
+    let (ok_ps, inv_text) = run_ps(INVENTORY_SCRIPT.clone())
+    if !ok_ps {
         errors.push("registry inventory unavailable".clone())
-    }
-    let (ok_store, store_text) = run_ps(STORE_SCRIPT.clone())
-    if ok_store {
-        for a in parse_store_inventory(store_text) {
-            let app = a.clone()
-            app.id = ensure_unique_id(apps.clone(), app.id.clone())
-            if !app.install_location.is_empty() && !path_exists_safe(app.install_location.clone()) { app.orphan = true }
-            apps.push(app)
-            store_count += 1u64
-        }
-    } else {
         errors.push("Store inventory unavailable".clone())
-    }
-    let (ok_steam, steam_text) = run_ps(STEAM_SCRIPT.clone())
-    if ok_steam {
-        for a in parse_steam_inventory(steam_text) {
-            let app = a.clone()
-            app.id = ensure_unique_id(apps.clone(), app.id.clone())
-            if !app.install_location.is_empty() && !path_exists_safe(app.install_location.clone()) { app.orphan = true }
-            apps.push(app)
-            steam_count += 1u64
-        }
-    } else {
         errors.push("Steam inventory unavailable".clone())
+        return InventoryReport { command: "inventory".clone(), os: app.platform.name(app.platform.host()), apps, registry_count: 0u64, store_count: 0u64, steam_count: 0u64, errors }
+    }
+    let (reg_text, store_text, steam_text, failures) = split_inventory_sections(inv_text)
+    if failures.contains("registry".clone()) { errors.push("registry inventory unavailable".clone()) }
+    if failures.contains("store".clone()) { errors.push("Store inventory unavailable".clone()) }
+    if failures.contains("steam".clone()) { errors.push("Steam inventory unavailable".clone()) }
+    for a in parse_registry_inventory(reg_text) {
+        let app = a.clone()
+        app.id = ensure_unique_id(apps.clone(), app.id.clone())
+        if !app.install_location.is_empty() && !path_exists_safe(app.install_location.clone()) { app.orphan = true }
+        apps.push(app)
+        reg_count += 1u64
+    }
+    for a in parse_store_inventory(store_text) {
+        let app = a.clone()
+        app.id = ensure_unique_id(apps.clone(), app.id.clone())
+        if !app.install_location.is_empty() && !path_exists_safe(app.install_location.clone()) { app.orphan = true }
+        apps.push(app)
+        store_count += 1u64
+    }
+    for a in parse_steam_inventory(steam_text) {
+        let app = a.clone()
+        app.id = ensure_unique_id(apps.clone(), app.id.clone())
+        if !app.install_location.is_empty() && !path_exists_safe(app.install_location.clone()) { app.orphan = true }
+        apps.push(app)
+        steam_count += 1u64
     }
     InventoryReport { command: "inventory".clone(), os: app.platform.name(app.platform.host()), apps, registry_count: reg_count, store_count, steam_count, errors }
 }
