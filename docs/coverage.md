@@ -47,14 +47,14 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 100.0% | 66.7% |
 | Czkawka / Krokiet | 19 | 18 | 1 | 0 | 0 | 100.0% | 97.4% |
 | Stacer | 6 | 4 | 2 | 0 | 0 | 100.0% | 83.3% |
-| gdu / dust / dua-cli | 8 | 5 | 3 | 0 | 0 | 100.0% | 81.2% |
+| gdu / dust / dua-cli | 9 | 6 | 3 | 0 | 0 | 100.0% | 83.3% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
 | Pearcleaner / AppCleaner | 6 | 3 | 1 | 0 | 2 | 100.0% | 87.5% |
 | Win11Debloat / WinUtil reference lists | 5 | 3 | 0 | 0 | 2 | 100.0% | 100.0% |
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 18 | 1 | 0 | 2 | 100.0% | 97.4% |
-| **Overall** | **351** | **263** | **43** | **0** | **45** | **100.0%** | **93.0%** |
+| **Overall** | **352** | **264** | **43** | **0** | **45** | **100.0%** | **93.0%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -413,6 +413,7 @@ Windows-only; the count is the Windows-host funnel result.
 | JSON output | Covered | analyze --json | M1 |
 | Largest files list | Partial | analyze --largest | basic |
 | bar-chart/size formatting (dust) | Partial | analyze | basic text output |
+| Archive browsing | Covered | analyze --archives | read-only zip/tar/tar.gz/tgz uncompressed sizes and largest members; corrupt/truncated reports and scan caps |
 
 ## Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker)
 

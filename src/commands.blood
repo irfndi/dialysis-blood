@@ -55,6 +55,7 @@ pub struct AnalyzeReport {
     pub entries: Vec<AnalyzeEntry>,
     pub largest: Vec<AnalyzeEntry>,
     pub tree: Vec<TreeEntry>,
+    pub archives: Vec<app.archive.ArchiveInfo>,
     pub scan_status: str,
 }
 
@@ -186,16 +187,20 @@ pub fn analyze_dir(path: str, max_depth: u64, top: u64, largest_n: u64) -> Analy
 }
 
 pub fn analyze_dir_ext(path: str, max_depth: u64, top: u64, largest_n: u64, want_tree: bool) -> AnalyzeReport needs { std.sys.Fs, std.os.Libc } {
+    analyze_dir_full(path, max_depth, top, largest_n, want_tree, false)
+}
+
+pub fn analyze_dir_full(path: str, max_depth: u64, top: u64, largest_n: u64, want_tree: bool, want_archives: bool) -> AnalyzeReport needs { std.sys.Fs, std.os.Libc } {
     let entries = Vec.new<AnalyzeEntry>()
     let largest = Vec.new<AnalyzeEntry>()
     let tree = Vec.new<TreeEntry>()
     let status = "complete".clone()
     let exists = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
     if !exists {
-        return AnalyzeReport { command: "analyze".clone(), path: path.clone(), total_bytes: 0u64, disk_bytes: 0u64, unique_bytes: 0u64, hardlinks: 0u64, total_entries: 0u64, entries, largest, tree, scan_status: "unavailable".clone() }
+        return AnalyzeReport { command: "analyze".clone(), path: path.clone(), total_bytes: 0u64, disk_bytes: 0u64, unique_bytes: 0u64, hardlinks: 0u64, total_entries: 0u64, entries, largest, tree, archives: Vec.new<app.archive.ArchiveInfo>(), scan_status: "unavailable".clone() }
     }
     let listing = try { std.sys.Fs.list(path.clone())? } catch { std.sys.IoError { .. } => {
-        return AnalyzeReport { command: "analyze".clone(), path: path.clone(), total_bytes: 0u64, disk_bytes: 0u64, unique_bytes: 0u64, hardlinks: 0u64, total_entries: 0u64, entries, largest, tree, scan_status: "unavailable".clone() }
+        return AnalyzeReport { command: "analyze".clone(), path: path.clone(), total_bytes: 0u64, disk_bytes: 0u64, unique_bytes: 0u64, hardlinks: 0u64, total_entries: 0u64, entries, largest, tree, archives: Vec.new<app.archive.ArchiveInfo>(), scan_status: "unavailable".clone() }
     } }
     let seen = std.Map.new<str, bool>()
     let total: u64 = 0
@@ -247,7 +252,8 @@ pub fn analyze_dir_ext(path: str, max_depth: u64, top: u64, largest_n: u64, want
         top_large.push(e.clone())
         j += 1u64
     }
-    AnalyzeReport { command: "analyze".clone(), path: path.clone(), total_bytes: total, disk_bytes: disk_total, unique_bytes: unique_total, hardlinks, total_entries, entries: limited, largest: top_large, tree, scan_status: status }
+    let archives = if want_archives { app.archive.scan_tree(path.clone(), largest_n) } else { Vec.new<app.archive.ArchiveInfo>() }
+    AnalyzeReport { command: "analyze".clone(), path: path.clone(), total_bytes: total, disk_bytes: disk_total, unique_bytes: unique_total, hardlinks, total_entries, entries: limited, largest: top_large, tree, archives, scan_status: status }
 }
 
 @derive(std.Json)
@@ -722,6 +728,44 @@ pub fn print_analyze_treemap(r: AnalyzeReport) needs { std.sys.Stdio } {
     }
 }
 
+
+pub fn print_analyze_archives(r: AnalyzeReport) needs { std.sys.Stdio } {
+    if r.archives.len() == 0u64 { return }
+    out("Archives (read-only):\n".clone())
+    for a in r.archives {
+        let line = "  ".clone()
+        line.push(a.path.clone())
+        line.push("  ")
+        line.push(a.format.clone())
+        line.push("  compressed ")
+        line.push(format_bytes(a.compressed_bytes))
+        line.push("  uncompressed ")
+        line.push(format_bytes(a.uncompressed_bytes))
+        line.push("  entries ")
+        std.text.push_u64(mut line, a.entries)
+        line.push(" (files ")
+        std.text.push_u64(mut line, a.files)
+        line.push(")  ")
+        line.push(a.status.clone())
+        if !a.note.is_empty() {
+            line.push("  (")
+            line.push(a.note.clone())
+            line.push(")")
+        }
+        line.push("\n")
+        out(line)
+        for m in a.largest {
+            let ml = "    ".clone()
+            ml.push(format_bytes(m.bytes))
+            let pad = 12 - if format_bytes(m.bytes).len() < 12 { format_bytes(m.bytes).len() } else { 12 }
+            while pad > 0u64 { ml.push(" "); pad -= 1u64 }
+            ml.push(m.path.clone())
+            ml.push("\n")
+            out(ml)
+        }
+    }
+}
+
 pub fn print_analyze_csv(r: AnalyzeReport) needs { std.sys.Stdio } {
     out("path,kind,bytes,disk_bytes\n".clone())
     for e in r.entries {
@@ -745,6 +789,29 @@ pub fn print_analyze_csv(r: AnalyzeReport) needs { std.sys.Stdio } {
         std.text.push_u64(mut line, e.disk_bytes)
         line.push("\n")
         out(line)
+    }
+    for a in r.archives {
+        let line = "\"".clone()
+        line.push(a.path.replace("\"".clone(), "\"\"".clone()))
+        line.push("\",archive,".clone())
+        std.text.push_u64(mut line, a.uncompressed_bytes)
+        line.push(",".clone())
+        std.text.push_u64(mut line, a.compressed_bytes)
+        line.push("\n")
+        out(line)
+        for m in a.largest {
+            let full = a.path.clone()
+            full.push("!")
+            full.push(m.path.clone())
+            let ml = "\"".clone()
+            ml.push(full.replace("\"".clone(), "\"\"".clone()))
+            ml.push("\",archive-member,".clone())
+            std.text.push_u64(mut ml, m.bytes)
+            ml.push(",".clone())
+            std.text.push_u64(mut ml, m.compressed_bytes)
+            ml.push("\n")
+            out(ml)
+        }
     }
 }
 

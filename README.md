@@ -344,7 +344,7 @@ dialysis audit gargantua --rules-dir DIR       # Gargantua macOS cross-check
 | Command | Purpose | Key flags | Deletes? |
 |---|---|---|---|
 | `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--system`, `--docker`, `--json`, `--verbose/-v`, `--debug`, `--no-color`, `--mole-whitelist`, `--rules-path FILE` | Yes, permanently, after confirmation |
-| `analyze [path]` | Directory tree sizes and largest files with apparent vs allocated disk bytes and hardlink dedupe | `--depth N`, `--top N`, `--largest N`, `--tree`, `--treemap`, `--interactive`, `--csv`, `--json`, `--no-color` | No |
+| `analyze [path]` | Directory tree sizes and largest files with apparent vs allocated disk bytes and hardlink dedupe; read-only archive browsing with `--archives` | `--depth N`, `--top N`, `--largest N`, `--tree`, `--treemap`, `--interactive`, `--csv`, `--json`, `--archives`, `--no-color` | No |
 | `find <tool> -d DIR ...` | Czkawka-compatible finders (`dup`, `empty-folders`, `big`, `disk-usage`, `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`, `similar`, `recent`, `similar-images`, `similar-videos`, `same-music`, `bad-extensions`, `video-optimizer`, `exif-remover`) | `-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `-s size/partial/hash`, `--same-basename`, `--max-file-size`, `--partial-bytes`, `--cache-file`, `--use-cache`, `--refresh-cache`, `--no-cache`, `--days`, `--depth`, `--json` | No (delete flags refused) |
 | `status` | Disk free/total, top cache consumers, last cleanup total (`bytes · items · time` of the last run) | `--json`, `--watch`, `--interval 2s` | No |
 | `history` | Operations log from `history.jsonl` (real removals only) | `--json`, `--limit N` | No |
@@ -357,6 +357,19 @@ dialysis audit gargantua --rules-dir DIR       # Gargantua macOS cross-check
 | `uninstall <APP>` | User `.app` bundle plus Pearcleaner-style leftovers (sensitive paths skipped); `--orphans` reverse-path scan; `--references` read-only preview against bundled MIT reference lists | `--list`, `--references`, `--orphans`, `--dry-run/-n`, `--with-data`, `--keep-data`, `--permanent`, `--yes/-y`, `--json` | Yes, to Trash by default (`--references` never removes) |
 | `optimize` | QuickLook refresh, DNS/SQLite/package reports, opt-in `/Library/Caches` | `--dry-run/-n`, `--system`, `--vacuum PATH`, `--whitelist`, `--json` | Only QuickLook refresh and explicit `--vacuum` |
 | `audit gargantua` | Read-only macOS catalog cross-check against user-supplied Gargantua YAML | `--rules-dir DIR`, `--json` | No |
+
+### Archive browsing (`analyze --archives`)
+
+`dialysis analyze PATH --archives` walks `PATH` read-only and inspects the
+`.zip`, `.tar`, `.tar.gz` and `.tgz` archives it finds, reporting each
+archive's compressed and uncompressed totals and its largest members. The
+report is included in the default text output, in `--json` under `archives`,
+and in `--csv` as `archive` and `archive-member` rows. Archives are never
+extracted or modified. Corrupt or truncated archives are reported with
+`status` (`corrupt` or `partial`) and a `note`, and the scan continues. Work is
+capped at 32 MiB per archive read, 200 archives per scan, 5000 members per
+archive and 64 MiB of decompressed tar data per gzip archive; hitting a cap is
+noted on that archive. bzip2 and xz archives are not scanned.
 
 The catalog is selected from Blood's compile-time OS detection (`std.os`), so
 the same binary source produces the Linux, Windows, or macOS tier-A set. The
