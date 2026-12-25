@@ -184,7 +184,7 @@ test "schedule run is dry-run by default and applies budget and age guards" {
         assert live.freed_bytes == 8u64
         assert !std.sys.Fs.exists(fa.clone())?
         assert std.sys.Fs.exists(fb.clone())?
-        let logs = app.schedule.read_logs(home.clone())
+        let logs = app.schedule.read_logs_at(state.clone())
         assert logs.len() == 3u64
     }
 }
