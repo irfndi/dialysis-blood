@@ -2275,7 +2275,7 @@ fn category_index_in(cats: Vec<Category>, id: str) -> u64 {
         if c.id == id { return idx }
         idx += 1u64
     }
-    0u64
+    std.u64.MAX
 }
 
 fn category_idx(id: str) -> u64 {
@@ -2577,7 +2577,10 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
     for r in all_roots {
         if root_matches_scope(r.clone(), scope.clone()) { push_unique(mut roots, r.clone()) }
     }
-    let self_idx = category_idx(cat.id.clone())
+    let self_idx = category_index_in(categories_for(p), cat.id.clone())
+    if self_idx == std.u64.MAX {
+        return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: "unknown category".clone(), blocked_reason: "", refused, whitelisted }
+    }
     let owner_roots = ctx.owner_roots.clone()
     let blocked_roots = ctx.blocked_roots.clone()
     let now_ns = std.sys.Clock.wall().ns

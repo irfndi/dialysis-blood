@@ -762,6 +762,16 @@ fn load_purge_paths(home: str) -> (bool, Vec<str>) needs { std.sys.Fs } {
     (true, out_roots)
 }
 
+pub fn purge_root_for(path: str, roots: Vec<str>) -> str {
+    let best = ""
+    for r in roots {
+        if path == r || app.safety.is_strict_descendant(path.clone(), r.clone()) {
+            if r.len() > best.len() { best = r.clone() }
+        }
+    }
+    best
+}
+
 pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let dry = false
     let debug = false
@@ -908,10 +918,7 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
             final_items.push(it.clone())
             continue
         }
-        let root = ""
-        for r in roots.clone() {
-            if it.path.starts_with(r.clone()) { root = r.clone() }
-        }
+        let root = purge_root_for(it.path.clone(), roots.clone())
         if root.is_empty() { root = parent_of(it.path.clone()) }
         let (ok, reason) = delete_candidate(it.path.clone(), root.clone(), home.clone(), permanent, wl.entries.clone())
         if ok {

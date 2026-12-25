@@ -631,6 +631,7 @@ test "macos overlapping roots are owned by the most specific category" {
     assert app.catalog.owner_of(roots.clone(), "/Users/me/Library/Application Support/t3code-v2/Cache".clone(), user_idx) == electron_idx
     assert app.catalog.owner_of(roots.clone(), "/Users/me/Library/Caches/com.example.app".clone(), user_idx) == user_idx
     assert app.catalog.owner_of(roots, "/Users/me/Library/Logs/MyApp".clone(), user_idx) == user_idx
+    assert app.catalog.category_index_for(app.platform.Platform.MacOs, "cache.does_not_exist".clone()) == std.u64.MAX
     }
 }
 

@@ -109,3 +109,30 @@ test "path validator property fuzz" (seed: u64) {
         n += 1u64
     }
 }
+
+fn set_mode(path: str, mode: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("chmod".clone())
+    std.sys.arg(mut cmd, mode)
+    std.sys.arg(mut cmd, path)
+    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return false }
+    let _ = out
+    true
+}
+
+test "root validation fails closed when the access check errors" {
+    provide { std.sys.Host } {
+        if app.platform.host() == .Windows { return }
+        let t = std.r#test.TempDir.with_prefix("dialysis-root-io")?
+        defer t.close()?
+        let home = t.path()
+        let locked = app.catalog.join2(home.clone(), "locked".clone())
+        std.sys.Fs.make_dir_all(locked.clone())?
+        let root = app.catalog.join2(locked.clone(), "cache".clone())
+        let locked_ok = set_mode(locked.clone(), "000".clone())
+        let v = app.safety.validate_root(root.clone(), home.clone())
+        let _ = set_mode(locked.clone(), "700".clone())
+        assert locked_ok
+        assert !v.allowed
+        assert v.reason == "cannot access root"
+    }
+}
