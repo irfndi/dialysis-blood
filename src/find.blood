@@ -881,24 +881,39 @@ fn hex32(digest: [u8; 32]) -> str {
     s
 }
 
-fn hash_file(path: str) -> str needs { std.sys.Fs } {
-    let data = try { std.sys.Fs.read(path.clone())? } catch { std.sys.IoError { .. } => return "".clone() }
+pub fn hash_file(path: str) -> str needs { std.sys.Fs } {
     let h = std.hash.Blake3.new()
-    h.update(data.clone())
+    let fd = try { std.sys.Fs.open(path.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => return "".clone() }
+    defer std.sys.Fs.close_quiet(move fd)
+    let off: u64 = 0
+    while true {
+        let buf = std.bytes.Bytes.with_capacity(65536u64)
+        let got = try { std.sys.Fs.read_at(fd, off, 65536u64, mut buf)? } catch { std.sys.IoError { .. } => return "".clone() }
+        if got == 0u64 { break }
+        let view = buf.view_of()
+        h.update(view[0u64..got])
+        off += got
+        if got < 65536u64 { break }
+    }
     hex32(std.hash.Blake3.finish(h))
 }
 
-fn partial_hash_file(path: str, limit: u64) -> str needs { std.sys.Fs } {
-    let data = try { std.sys.Fs.read(path.clone())? } catch { std.sys.IoError { .. } => return "".clone() }
-    let end = if data.len() < limit { data.len() } else { limit }
-    let part = Vec.new<u8>()
-    let i: u64 = 0
-    while i < end {
-        part.push(data[i])
-        i += 1u64
-    }
+pub fn partial_hash_file(path: str, limit: u64) -> str needs { std.sys.Fs } {
+    let fd = try { std.sys.Fs.open(path.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => return "".clone() }
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = try { std.sys.Fs.size(fd)? } catch { std.sys.IoError { .. } => return "".clone() }
+    let want = if size < limit { size } else { limit }
     let h = std.hash.Blake3.new()
-    h.update(part)
+    let off: u64 = 0
+    while off < want {
+        let chunk = if want - off >= 65536u64 { 65536u64 } else { want - off }
+        let buf = std.bytes.Bytes.with_capacity(chunk)
+        let got = try { std.sys.Fs.read_at(fd, off, chunk, mut buf)? } catch { std.sys.IoError { .. } => return "".clone() }
+        if got == 0u64 { break }
+        let view = buf.view_of()
+        h.update(view[0u64..got])
+        off += got
+    }
     hex32(std.hash.Blake3.finish(h))
 }
 

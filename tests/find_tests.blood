@@ -823,3 +823,164 @@ test "find broken validates file format headers" {
         assert !app.find.header_checked_ext("txt".clone())
     }
 }
+
+fn test_digest_hex(digest: [u8; 32]) -> str {
+    let hex = "0123456789abcdef"
+    let s = "".clone()
+    let i: u64 = 0
+    while i < 32u64 {
+        let b = digest[i]
+        let hi = b / 16u8
+        let lo = b % 16u8
+        s.push(hex[hi.to_u64()..hi.to_u64() + 1u64].clone())
+        s.push(hex[lo.to_u64()..lo.to_u64() + 1u64].clone())
+        i += 1u64
+    }
+    s
+}
+
+test "find hash_file and partial_hash_file match whole-buffer hashes across chunk boundary" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-find-hash")?
+        defer t.close()?
+        let p = t.join("boundary.bin")?
+        let data = Vec.new<u8>()
+        let i: u64 = 0
+        while i < 65537u64 {
+            data.push((i % 251u64).to_u8())
+            i += 1u64
+        }
+        std.sys.Fs.write(p.clone(), data.clone())?
+
+        let whole = std.hash.Blake3.new()
+        whole.update(data.clone())
+        let expected = test_digest_hex(std.hash.Blake3.finish(whole))
+        assert app.find.hash_file(p.clone()) == expected
+        assert app.find.hash_file(p.clone()) == app.find.hash_file(p.clone())
+
+        let prefix = Vec.new<u8>()
+        let j: u64 = 0
+        while j < 4096u64 {
+            prefix.push(data[j])
+            j += 1u64
+        }
+        let ph = std.hash.Blake3.new()
+        ph.update(prefix)
+        let expected_partial = test_digest_hex(std.hash.Blake3.finish(ph))
+        assert app.find.partial_hash_file(p.clone(), 4096u64) == expected_partial
+
+        let big_limit = Vec.new<u8>()
+        let k: u64 = 0
+        while k < data.len() {
+            big_limit.push(data[k])
+            k += 1u64
+        }
+        let bh = std.hash.Blake3.new()
+        bh.update(big_limit)
+        assert app.find.partial_hash_file(p.clone(), 1048576u64) == test_digest_hex(std.hash.Blake3.finish(bh))
+
+        assert app.find.hash_file(t.join("missing.bin")?.clone()).is_empty()
+        assert app.find.partial_hash_file(t.join("missing.bin")?.clone(), 4096u64).is_empty()
+    }
+}
+
+test "find dup partial hashing handles sizes around partial-bytes and rejects prefix-only matches" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-dup-partial")?
+        defer t.close()?
+        let root = t.join("root")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let small_a = app.catalog.join2(root.clone(), "small-a.txt".clone())
+        let small_b = app.catalog.join2(root.clone(), "small-b.txt".clone())
+        let eq_a = app.catalog.join2(root.clone(), "eq-a.txt".clone())
+        let eq_b = app.catalog.join2(root.clone(), "eq-b.txt".clone())
+        let big_a = app.catalog.join2(root.clone(), "big-a.txt".clone())
+        let big_b = app.catalog.join2(root.clone(), "big-b.txt".clone())
+        let tail_a = app.catalog.join2(root.clone(), "tail-a.txt".clone())
+        let tail_b = app.catalog.join2(root.clone(), "tail-b.txt".clone())
+        std.sys.write_text(small_a.clone(), "abcdefgh")?
+        std.sys.write_text(small_b.clone(), "abcdefgh")?
+        std.sys.write_text(eq_a.clone(), "0123456789abcdef")?
+        std.sys.write_text(eq_b.clone(), "0123456789abcdef")?
+        let pref = "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP"
+        std.sys.write_text(big_a.clone(), "${pref}suffix-one")?
+        std.sys.write_text(big_b.clone(), "${pref}suffix-one")?
+        std.sys.write_text(tail_a.clone(), "${pref}suffix-two")?
+        std.sys.write_text(tail_b.clone(), "${pref}suffix-two")?
+
+        let r = app.find.parse_args(["dup".clone(), "-d".clone(), root.clone(), "-s".clone(), "partial".clone(), "--partial-bytes".clone(), "16".clone(), "--json".clone()])
+        assert r.ok
+        let rep = app.find.run_report(r.opts)
+        assert rep.scan_status == "complete"
+        assert rep.groups.len() == 4u64
+        let found_small = false
+        let found_eq = false
+        let found_big = false
+        let leaked_tail = false
+        for g in rep.groups.clone() {
+            let a = g.files[0].name.clone()
+            if a == "small-a.txt" { found_small = true; assert g.files.len() == 2u64 }
+            if a == "eq-a.txt" { found_eq = true; assert g.files.len() == 2u64 }
+            if a == "big-a.txt" {
+                found_big = true
+                assert g.files.len() == 2u64
+                for f in g.files.clone() {
+                    if f.path == tail_a || f.path == tail_b { leaked_tail = true }
+                }
+            }
+        }
+        assert found_small
+        assert found_eq
+        assert found_big
+        assert !leaked_tail
+
+        let huge = app.find.parse_args(["dup".clone(), "-d".clone(), root.clone(), "-s".clone(), "partial".clone(), "--partial-bytes".clone(), "1048576".clone(), "--json".clone()])
+        assert huge.ok
+        let huge_rep = app.find.run_report(huge.opts)
+        assert huge_rep.scan_status == "complete"
+        assert huge_rep.groups.len() == 4u64
+
+        let r2 = app.find.parse_args(["dup".clone(), "-d".clone(), root.clone(), "-s".clone(), "partial".clone(), "--partial-bytes".clone(), "32".clone(), "--json".clone()])
+        assert r2.ok
+        let rep2 = app.find.run_report(r2.opts)
+        assert rep2.groups.len() == 4u64
+    }
+}
+
+test "find dup partial scan marks unreadable files partial and excludes them from groups" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-dup-locked")?
+        defer t.close()?
+        let root = t.join("root")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let a = app.catalog.join2(root.clone(), "a.txt".clone())
+        let b = app.catalog.join2(root.clone(), "b.txt".clone())
+        let locked = app.catalog.join2(root.clone(), "locked.txt".clone())
+        std.sys.write_text(a.clone(), "locked duplicate body")?
+        std.sys.write_text(b.clone(), "locked duplicate body")?
+        std.sys.write_text(locked.clone(), "locked duplicate body")?
+
+        let fd = try { std.sys.Fs.open(locked.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => std.os.from_raw(-1) }
+        let raw = std.os.into_raw(move fd)
+        let _ = try { std.os.fchmod(raw, 0u32)? } catch { std.os.Errno { .. } => () }
+        std.sys.Fs.close_quiet(std.os.from_raw(raw))
+
+        let can_read = try {
+            let data = std.sys.Fs.read(locked.clone())?
+            data.len() > 0u64
+        } catch { std.sys.IoError { .. } => false }
+
+        let r = app.find.parse_args(["dup".clone(), "-d".clone(), root.clone(), "-s".clone(), "partial".clone(), "--json".clone()])
+        assert r.ok
+        let rep = app.find.run_report(r.opts)
+        if !can_read {
+            assert rep.scan_status == "partial"
+            assert rep.groups.len() == 1u64
+            assert rep.groups[0].files.len() == 2u64
+            for f in rep.groups[0].files.clone() {
+                assert f.path != locked
+            }
+        }
+        let _ = try { std.os.fchmod(raw, 420u32)? } catch { std.os.Errno { .. } => () }
+    }
+}
