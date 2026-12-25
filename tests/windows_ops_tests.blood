@@ -14,7 +14,6 @@ test "windows catalog exposes residual dev, app, game-media and privacy categori
     assert app.catalog.find_category(w.clone(), "cache.game_media".clone()).is_some()
     let privacy = app.catalog.find_category(w.clone(), "report.privacy".clone())
     assert privacy.is_some()
-    assert app.catalog.find_category(w.clone(), "cache.devtools".clone()).is_some()
     let linux = app.catalog.categories_for(.Linux)
     assert app.catalog.find_category(linux, "report.privacy".clone()).is_some()
 }

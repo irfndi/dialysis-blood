@@ -174,7 +174,6 @@ test "schedule run is dry-run by default and applies budget and age guards" {
         assert dry.freed_bytes == 0u64 && dry.planned_bytes == 8u64
         assert dry.budget_skipped == 1u64
         assert std.sys.Fs.exists(fa.clone())?
-        let now = try { std.sys.Fs.lstat(fa.clone())? }
         rule.min_age_days = 2u64
         let old = app.schedule.execute_rule(rule.clone(), false, home.clone(), state.clone())
         assert old.freed_bytes == 0u64

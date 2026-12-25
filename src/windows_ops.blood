@@ -94,8 +94,7 @@ pub struct UninstallReport {
 }
 
 fn out_text(s: str) needs { std.sys.Stdio } {
-    let res = try { std.sys.Stdio.write_out(std.bytes.of_str(s))? } catch { std.sys.IoError { .. } => return }
-    let _ = res
+    app.compat.out_text(s)
 }
 
 fn env_nonempty(name: str) -> str needs { std.sys.Env } {
@@ -133,11 +132,6 @@ fn split_pipe(line: str) -> Vec<str> {
         out.push(p.trim().clone())
     }
     out
-}
-
-fn contains_ci(haystack: str, needle: str) -> bool {
-    if needle.is_empty() { return false }
-    std.text.lower(haystack.clone()).contains(std.text.lower(needle.clone()))
 }
 
 fn find_sub(s: str, needle: str) -> u64 {
@@ -246,7 +240,7 @@ pub fn parse_steam_inventory(text: str) -> Vec<InstalledApp> {
         let library = field_or(parts.clone(), 3u64)
         if appid.is_empty() || name.is_empty() { continue }
         if appid == "228980" || appid == "0" { continue }
-        let location = win_join(win_join(win_join(win_join(library.clone(), "steamapps".clone()), "common".clone()), installdir.clone()), "".clone())
+        let location = win_join(win_join(win_join(library.clone(), "steamapps".clone()), "common".clone()), installdir.clone())
         let location = if location.ends_with("\\") { location[0u64..location.len() - 1u64].clone() } else { location }
         let uninstall = "steam://uninstall/".clone()
         uninstall.push(appid.clone())
@@ -364,7 +358,7 @@ fn ensure_unique_id(existing: Vec<InstalledApp>, id: str) -> str {
     candidate
 }
 
-pub fn collect_inventory(home: str) -> InventoryReport needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+pub fn collect_inventory() -> InventoryReport needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let apps = Vec.new<InstalledApp>()
     let errors = Vec.new<str>()
     let reg_count: u64 = 0
@@ -410,7 +404,6 @@ pub fn collect_inventory(home: str) -> InventoryReport needs { std.sys.Fs, std.s
     } else {
         errors.push("Steam inventory unavailable".clone())
     }
-    let _ = home
     InventoryReport { command: "inventory".clone(), os: app.platform.name(app.platform.host()), apps, registry_count: reg_count, store_count, steam_count, errors }
 }
 
@@ -997,7 +990,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Proc
     }
     let state_dir = app.safety.user_state_dir(home.clone())
     if sub == "inventory" {
-        let report = collect_inventory(home)
+        let report = collect_inventory()
         if json {
             out_text(std.json.encode(report))
             out_text("\n")
@@ -1021,7 +1014,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Proc
             std.sys.Stdio.eprintln("windows uninstall: missing app name or id\n".clone())
             return 1u8
         }
-        let inv = collect_inventory(home)
+        let inv = collect_inventory()
         match find_inventory_app(inv.apps, positionals[0].clone()) {
             .None => {
                 let m = "windows uninstall: app not found: ".clone()
@@ -1048,7 +1041,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Proc
             std.sys.Stdio.eprintln("windows leftovers: missing app name or id\n".clone())
             return 1u8
         }
-        let inv = collect_inventory(home.clone())
+        let inv = collect_inventory()
         let app_entry = match find_inventory_app(inv.apps, positionals[0].clone()) {
             .Some(a) => a,
             .None => {

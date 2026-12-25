@@ -145,7 +145,6 @@ jobs:
             fi
             tar -czf "${{ matrix.asset }}" "${{ matrix.binary }}"
           fi
-          sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256" 2>/dev/null || shasum -a 256 "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

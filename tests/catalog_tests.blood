@@ -455,7 +455,7 @@ test "bleachbit parity app caches and report-only privacy roots" {
         let cats = app.catalog.categories()
         let mut_apps = app.catalog.find_category(cats.clone(), "cache.apps".clone())
         if mut_apps is .Some(c) {
-            let scan = app.catalog.scan_category(c, home.clone(), [], false)
+            let scan = app.catalog.scan_category(c, home.clone(), [])
             assert scan.skipped_reason.is_empty()
             let found = false
             for cand in scan.candidates.clone() { if cand.path == app_cache { found = true } }
@@ -466,7 +466,7 @@ test "bleachbit parity app caches and report-only privacy roots" {
         }
         let wine = app.catalog.find_category(cats.clone(), "cache.wine".clone())
         if wine is .Some(c) {
-            let scan = app.catalog.scan_category(c, home.clone(), [], false)
+            let scan = app.catalog.scan_category(c, home.clone(), [])
             let found = false
             for cand in scan.candidates.clone() { if cand.path == wt { found = true } }
             assert found

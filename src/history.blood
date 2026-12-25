@@ -64,17 +64,6 @@ pub fn read_entries(state_dir: str) -> Vec<HistoryEntry> needs { std.sys.Fs } {
     out
 }
 
-pub fn last_clean(state_dir: str) -> Option<HistoryEntry> needs { std.sys.Fs } {
-    let entries = read_entries(state_dir)
-    let found: Option<HistoryEntry> = .None
-    for e in entries {
-        if e.command == "clean" && (e.result == "removed" || e.result == "done") {
-            found = .Some(e.clone())
-        }
-    }
-    found
-}
-
 pub struct CleanRunSummary {
     pub ts: str,
     pub run_id: str,
@@ -108,11 +97,4 @@ pub fn last_clean_run(state_dir: str) -> Option<CleanRunSummary> needs { std.sys
     .Some(CleanRunSummary { ts, run_id: run, bytes, items })
 }
 
-pub fn count_clean(state_dir: str) -> u64 needs { std.sys.Fs } {
-    let entries = read_entries(state_dir)
-    let n: u64 = 0
-    for e in entries {
-        if e.command == "clean" && e.result == "removed" { n += 1 }
-    }
-    n
-}
+
