@@ -11,6 +11,7 @@ Usage:
   python3 scripts/measure-coverage.py --json     # machine-readable output
   python3 scripts/measure-coverage.py --check    # fail if summary table is stale
   python3 scripts/measure-coverage.py --update   # rewrite summary table + headline
+  python3 scripts/measure-coverage.py --merge FILE  # union matrix rows from FILE, then update
 """
 
 from __future__ import annotations
@@ -262,6 +263,112 @@ def update_doc(text: str, report: dict) -> str:
     return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
 
+def section_blocks(text: str) -> tuple[list[str], list[dict]]:
+    """Return lines plus every "## " section with its matrix rows and last row index."""
+    lines = text.splitlines()
+    sections: list[dict] = []
+    current: dict | None = None
+    in_matrix = False
+    in_fence = False
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+            in_matrix = False
+            continue
+        if in_fence:
+            continue
+        if stripped.startswith("## "):
+            if current is not None:
+                current["end"] = idx
+            current = {
+                "name": stripped[3:].strip(),
+                "start": idx,
+                "end": len(lines),
+                "rows": [],
+                "keys": set(),
+                "last_row": None,
+            }
+            sections.append(current)
+            in_matrix = False
+            continue
+        if current is None or not stripped.startswith("|"):
+            if stripped:
+                in_matrix = False
+            continue
+        cells = split_row(stripped)
+        if is_matrix_table(cells):
+            in_matrix = True
+            continue
+        if not in_matrix or is_separator(cells):
+            continue
+        if len(cells) < 4:
+            raise ValueError(f"line {idx + 1}: matrix row needs 4 columns, got {len(cells)}")
+        if cells[1] not in STATUSES:
+            raise ValueError(
+                f"line {idx + 1}: unknown status {cells[1]!r} under {current['name']!r}; "
+                f"expected one of {', '.join(STATUSES)}"
+            )
+        current["last_row"] = idx
+        if cells[0] not in current["keys"]:
+            current["keys"].add(cells[0])
+            current["rows"].append((cells[0], line))
+    return lines, sections
+
+
+def merge_coverage(current_text: str, merge_text: str) -> str:
+    """Union matrix rows by (section heading, first cell); the current file wins duplicates."""
+    current_lines, current_sections = section_blocks(current_text)
+    merge_lines, merge_sections = section_blocks(merge_text)
+    if not any(sec["rows"] for sec in merge_sections):
+        raise ValueError("merge file has no coverage matrix rows")
+
+    by_name = {sec["name"]: sec for sec in current_sections}
+    insert_at = len(current_lines)
+    for sec in current_sections:
+        if sec["name"].startswith("CLI compatibility") or sec["name"].startswith("Cross-corpus"):
+            insert_at = sec["start"]
+            break
+
+    row_inserts: dict[int, list[str]] = {}
+    new_sections: list[str] = []
+    for sec in merge_sections:
+        target = by_name.get(sec["name"])
+        if target is not None:
+            missing = [line for key, line in sec["rows"] if key not in target["keys"]]
+            if missing:
+                if target["last_row"] is None:
+                    raise ValueError(f"section {sec['name']!r} has no matrix table to merge into")
+                row_inserts.setdefault(target["last_row"], []).extend(missing)
+            continue
+        if not sec["rows"]:
+            continue
+        block = merge_lines[sec["start"]:sec["end"]]
+        while block and not block[-1].strip():
+            block.pop()
+        if new_sections:
+            new_sections.append("")
+        new_sections.extend(block)
+    if new_sections:
+        new_sections.append("")
+
+    out: list[str] = []
+    for idx, line in enumerate(current_lines):
+        if idx == insert_at and new_sections:
+            out.extend(new_sections)
+        out.append(line)
+        extra = row_inserts.get(idx)
+        if extra:
+            out.extend(extra)
+    if insert_at >= len(current_lines) and new_sections:
+        if out and out[-1].strip():
+            out.append("")
+        out.extend(new_sections)
+
+    merged = "\n".join(out) + ("\n" if current_text.endswith("\n") else "")
+    return update_doc(merged, build_report(parse_matrix(merged)))
+
+
 def print_human(report: dict) -> None:
     print(f"{'Corpus':<58} {'Rows':>5} {'Cov':>4} {'Part':>5} {'Miss':>5} {'Excl':>5} {'Actionable':>11} {'Weighted':>9}")
     for e in report["corpora"]:
@@ -285,9 +392,23 @@ def main() -> int:
     parser.add_argument("--json", action="store_true", help="emit JSON")
     parser.add_argument("--check", action="store_true", help="fail on stale summary table")
     parser.add_argument("--update", action="store_true", help="rewrite summary table + headline")
+    parser.add_argument(
+        "--merge",
+        type=Path,
+        metavar="FILE",
+        help="union matrix rows from another coverage.md (current file wins duplicates), then update",
+    )
     args = parser.parse_args()
 
     text = args.doc.read_text(encoding="utf-8")
+    if args.merge:
+        try:
+            text = merge_coverage(text, args.merge.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            print(f"coverage merge error: {exc}", file=sys.stderr)
+            return 1
+        args.doc.write_text(text, encoding="utf-8")
+        print(f"merged {args.merge} into {args.doc}")
     try:
         report = build_report(parse_matrix(text))
     except ValueError as exc:
@@ -295,7 +416,8 @@ def main() -> int:
         return 1
 
     if args.update:
-        args.doc.write_text(update_doc(text, report), encoding="utf-8")
+        text = update_doc(text, report)
+        args.doc.write_text(text, encoding="utf-8")
         print(f"updated {args.doc}")
 
     if args.check:
