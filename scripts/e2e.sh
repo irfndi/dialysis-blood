@@ -154,9 +154,12 @@ for root, dirs, files in os.walk(home):
         if not os.path.islink(p):
             full += os.path.getsize(p)
 assert len(a["entries"]) == 2, a["entries"]
+assert a["total_entries"] > 2, a.get("total_entries")
 assert a["total_bytes"] == full, (a["total_bytes"], full)
 assert sum(e["bytes"] for e in a["entries"]) < a["total_bytes"]
 PY
+"$BIN" analyze "$HOME_DIR" --top 2 --no-color > "$TMP/analyze-top2.txt"
+grep -q "top 2 of " "$TMP/analyze-top2.txt" || fail "analyze output does not label top N of M"
 "$BIN" analyze "$HOME_DIR" --top 1 --no-color > /dev/null
 "$BIN" analyze "$HOME_DIR" --tree --depth 2 --top 10 --no-color > "$TMP/analyze-tree.txt"
 "$BIN" analyze "$HOME_DIR" --treemap --top 5 --no-color > "$TMP/analyze-treemap.txt"

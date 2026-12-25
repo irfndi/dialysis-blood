@@ -54,3 +54,26 @@ test "status snapshot reports read-only startup, services and processes" {
         assert r.process_count >= 0u64
     }
 }
+
+test "analyze total covers the whole tree and reports top N of M" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-analyze-top")?
+        defer t.close()?
+        let root = t.path()
+        let names = ["a.bin".clone(), "b.bin".clone(), "c.bin".clone(), "d.bin".clone(), "e.bin".clone()]
+        let sizes = [10u64, 20u64, 30u64, 40u64, 50u64]
+        let i: u64 = 0
+        while i < names.len() {
+            std.sys.write_text(app.catalog.join2(root.clone(), names[i].clone()), "x".repeat(sizes[i]))?
+            i += 1u64
+        }
+        let r = app.commands.analyze_dir_ext(root.clone(), 4u64, 2u64, 10u64, false)
+        assert r.total_entries == 5u64
+        assert r.entries.len() == 2u64
+        assert r.total_bytes == 150u64
+        let top_sum: u64 = 0
+        for e in r.entries { top_sum += e.bytes }
+        assert top_sum == 90u64
+        assert top_sum < r.total_bytes
+    }
+}

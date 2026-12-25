@@ -335,11 +335,17 @@ fn on_key(mut s: State, ev: terminal.Event, choice: std.sync.Channel<u8>, mask_c
     .None
 }
 
+/// Mirrors the CLI `clean` default: only selectable tier-1 default-on
+/// categories start checked, so opt-in tier-2 rows need an explicit toggle.
+pub fn default_selected(id: str, tier: u8, default_on: bool, selectable: bool) -> bool {
+    selectable && tier == 1u8 && default_on && id != "gpu_shaders"
+}
+
 fn default_mask(rows: Vec<Row>) -> u64 {
     let mask: u64 = 0
     let i: u64 = 0
     for r in rows {
-        if r.selectable && r.tier == 1u8 && r.default_on && r.id != "gpu_shaders" {
+        if default_selected(r.id.clone(), r.tier, r.default_on, r.selectable) {
             mask |= (1u64 << i)
         }
         i += 1u64

@@ -566,3 +566,103 @@ test "bleachbit remaining cleaner specs attach roots and resolve aliases" {
         }
     }
 }
+
+test "macos catalog covers dogfooding caches with opt-in tiers" {
+    let cats = app.catalog.categories_for(app.platform.Platform.MacOs)
+    let dev_opt = app.catalog.find_category(cats.clone(), "cache.devtools".clone())
+    assert dev_opt.is_some()
+    if dev_opt is .Some(dev) {
+        for want in [
+            ".bun/install/cache",
+            ".cache/opencode",
+            ".cache/pip",
+            ".cache/vite",
+            ".cache/.bun/install/cache",
+            ".cache/bun",
+            ".cache/gotmp",
+            ".cache/gh",
+            ".cache/omarchy",
+            "Library/Caches/ms-playwright-mcp",
+            "Library/Caches/deno",
+        ] {
+            let found = false
+            for r in dev.roots.clone() { if r.rel == want { found = true } }
+            assert found
+        }
+        assert dev.tier == 1u8 && dev.default_on
+    }
+    let elec_opt = app.catalog.find_category(cats.clone(), "cache.electron".clone())
+    assert elec_opt.is_some()
+    if elec_opt is .Some(elec) {
+        for want in [
+            "Library/Application Support/t3code-v2/Cache",
+            "Library/Application Support/LM Studio/Cache",
+            "Library/Application Support/Trae/Cache",
+            "Library/Application Support/opencode/Cache",
+        ] {
+            let found = false
+            for r in elec.roots.clone() { if r.rel == want { found = true } }
+            assert found
+        }
+    }
+    let rust_opt = app.catalog.find_category(cats, "rustup_toolchains".clone())
+    assert rust_opt.is_some()
+    if rust_opt is .Some(rustup) {
+        assert rustup.tier == 2u8 && !rustup.default_on
+        let found = false
+        for r in rustup.roots.clone() { if r.rel == ".rustup/toolchains" { found = true } }
+        assert found
+    }
+}
+
+test "macos overlapping roots are owned by the most specific category" {
+    let home = "/Users/me".clone()
+    let roots = app.catalog.owner_roots_for(app.platform.Platform.MacOs, home.clone())
+    let user_idx = app.catalog.category_index_for(app.platform.Platform.MacOs, "cache.user".clone())
+    let dev_idx = app.catalog.category_index_for(app.platform.Platform.MacOs, "cache.devtools".clone())
+    let browsers_idx = app.catalog.category_index_for(app.platform.Platform.MacOs, "cache.browsers".clone())
+    let electron_idx = app.catalog.category_index_for(app.platform.Platform.MacOs, "cache.electron".clone())
+    assert app.catalog.owner_of(roots.clone(), "/Users/me/Library/Caches/Homebrew".clone(), user_idx) == dev_idx
+    assert app.catalog.owner_of(roots.clone(), "/Users/me/Library/Caches/Homebrew/downloads".clone(), user_idx) == dev_idx
+    assert app.catalog.owner_of(roots.clone(), "/Users/me/Library/Caches/ms-playwright".clone(), user_idx) == dev_idx
+    assert app.catalog.owner_of(roots.clone(), "/Users/me/Library/Caches/BraveSoftware".clone(), user_idx) == browsers_idx
+    assert app.catalog.owner_of(roots.clone(), "/Users/me/Library/Caches/com.brave.Browser".clone(), user_idx) == browsers_idx
+    assert app.catalog.owner_of(roots.clone(), "/Users/me/Library/Application Support/t3code-v2/Cache".clone(), user_idx) == electron_idx
+    assert app.catalog.owner_of(roots.clone(), "/Users/me/Library/Caches/com.example.app".clone(), user_idx) == user_idx
+    assert app.catalog.owner_of(roots, "/Users/me/Library/Logs/MyApp".clone(), user_idx) == user_idx
+}
+
+test "macos running-app guards cover specific category roots only" {
+    let home = "/Users/me".clone()
+    let brave = Vec.new<str>()
+    brave.push("Brave Browser".clone())
+    assert app.catalog.guard_reason_for(app.platform.Platform.MacOs, home.clone(), "/Users/me/Library/Caches/BraveSoftware".clone(), brave.clone()) == "Brave Browser is running"
+    assert app.catalog.guard_reason_for(app.platform.Platform.MacOs, home.clone(), "/Users/me/Library/Caches/com.brave.Browser".clone(), brave.clone()) == "Brave Browser is running"
+    assert app.catalog.guard_reason_for(app.platform.Platform.MacOs, home.clone(), "/Users/me/Library/Caches/Google/Chrome".clone(), brave.clone()).is_empty()
+    assert app.catalog.guard_reason_for(app.platform.Platform.MacOs, home.clone(), "/Users/me/Library/Caches/Homebrew".clone(), brave).is_empty()
+    let slack = Vec.new<str>()
+    slack.push("Slack".clone())
+    assert app.catalog.guard_reason_for(app.platform.Platform.MacOs, home.clone(), "/Users/me/Library/Application Support/Slack/Cache".clone(), slack.clone()) == "Slack is running"
+    assert app.catalog.guard_reason_for(app.platform.Platform.MacOs, home.clone(), "/Users/me/Library/Application Support/Code/Cache".clone(), slack).is_empty()
+}
+
+test "TUI default selection matches CLI tier-1 defaults" {
+    let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+    for p in [app.platform.Platform.Linux, app.platform.Platform.Windows, app.platform.Platform.MacOs] {
+        let cats = app.catalog.categories_for(p)
+        let sel = app.cleaner.select_categories(opts.clone(), cats.clone())
+        assert sel.error.is_empty()
+        for c in cats {
+            let cli_on = false
+            for s in sel.cats.clone() { if s.id == c.id { cli_on = true } }
+            let selectable = !c.is_command && !app.catalog.is_report_only(c.clone())
+            let tui_on = app.tui_view.default_selected(c.id.clone(), c.tier, c.default_on, selectable)
+            if selectable {
+                assert tui_on == cli_on
+            } else {
+                assert !tui_on
+            }
+            if c.tier > 1u8 { assert !tui_on }
+        }
+    }
+}

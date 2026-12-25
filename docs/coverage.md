@@ -103,7 +103,7 @@ Windows-only; the count is the Windows-host funnel result.
 | Homebrew cache | Covered | cache.devtools | M4 |
 | Xcode DerivedData / Archives / Simulator / DeviceSupport | Covered | cache.devtools, xcode_archives, device_support | Archives/DeviceSupport opt-in |
 | AI coding CLI old versions | Partial | cache.ai_versions | Claude Code/Cursor Agent opt-in |
-| ~/.bun/install/cache, ~/.cache allow-list, ms-playwright-mcp, Caches/deno | Covered | cache.devtools | added after macOS dogfooding |
+| ~/.bun/install/cache, ~/.cache per-app allow-list (matching Linux), ms-playwright-mcp, Caches/deno | Covered | cache.devtools | added after macOS dogfooding (#20) |
 | Old rustup toolchains | Covered | rustup_toolchains | opt-in tier B; keeps active default and newest |
 | Trash ~/.Trash | Covered | trash | M4 |
 | User temp /private/tmp + per-user temp | Covered | tmp.user | M4 |
@@ -186,7 +186,7 @@ Windows-only; the count is the Windows-host funnel result.
 | uninstall + leftovers | Covered | windows inventory, windows uninstall, windows leftovers, windows undo, uninstall | WIN-08/09 |
 | status / history / config (read-only) | Covered | status, history, config | read-only commands |
 | schedule (UX + AX) | Covered | schedule, agent-doc | portable rules, systemd/launchd/schtasks + cron emit, plan/apply JSON |
-| analyze | Covered | analyze | directory breakdown + largest |
+| analyze | Covered | analyze | directory breakdown + largest; whole-tree total with top N of M note; --no-color |
 | optimize | Partial | optimize | bounded refresh + report-only checks |
 
 ## BleachBit (109 cleaners)
@@ -406,7 +406,7 @@ Windows-only; the count is the Windows-host funnel result.
 |---|---|---|---|
 | Interactive tree + tree navigation | Covered | analyze --interactive | line-driven tree browser with apparent/disk sizes |
 | Treemap | Covered | analyze --treemap | proportional text treemap bars |
-| Parallel scan / apparent vs disk size | Partial | analyze | apparent, allocated disk blocks and hardlink-deduped totals; single-threaded walk |
+| Parallel scan / apparent vs disk size | Partial | analyze | apparent, allocated disk blocks and hardlink-deduped totals; single-pass single-threaded walk (remaining minutes on huge homes recorded in TODO #21) |
 | Mark-for-delete then execute (dua) | Covered | analyze --interactive | `m N` marks, `u N` unmarks, `d` moves marked entries through the validator to Trash |
 | Cross-filesystem guard | Covered | safety model | same-device check |
 | JSON output | Covered | analyze --json | M1 |
