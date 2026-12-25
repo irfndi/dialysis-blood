@@ -144,11 +144,17 @@ engine. Checkbox items are independent unless marked "depends on".
       saved state, Trash, user temp. Covered: Library Caches/Logs, generic
       Application Support cache leaves (`cache.app_support`), sandbox
       container caches (`cache.containers`), saved state, Trash and user temp;
-      protected bundle IDs are skipped and running apps guarded.
+      protected bundle IDs are skipped and running apps guarded. Overlapping
+      roots are deduplicated by the most specific owning category, so
+      `cache.user` neither double-counts nor deletes a running browser's cache
+      (issue #18).
 - [x] **MAC-02** Browsers + Electron apps.
 - [x] **MAC-03** Homebrew cache, npm/pnpm/yarn/pip/uv/bun/Go/Rust,
-      `~/.cache` allow-list, Xcode DerivedData/Archives/Simulator/DeviceSupport,
-      AI CLI old versions and opt-in old rustup toolchains.
+      `~/.cache` per-app allow-list matching the Linux catalog, Xcode
+      DerivedData/Archives/Simulator/DeviceSupport, AI CLI old versions and
+      opt-in old rustup toolchains; the TUI starts with the same tier-1
+      defaults as the CLI and leaves tier-2 opt-in rows unchecked (issues
+      #19, #20).
 - [x] **MAC-04** Installers + project `purge`: `installers` validates
       `.dmg/.pkg/.mpkg/.iso/.xip` headers and routes to Trash; `purge` applies
       age, nested-repo, empty and deploy-key guards and reads
@@ -170,7 +176,12 @@ engine. Checkbox items are independent unless marked "depends on".
 - [ ] **AN-01** Interactive tree, treemap, apparent vs disk size, hardlink
       dedupe, archive browsing, JSON/CSV export. Progress: `analyze
       --interactive/--tree/--treemap/--csv` with apparent vs allocated disk
-      bytes and hardlink-deduplicated totals; archive browsing remains.
+      bytes and hardlink-deduplicated totals; headline totals cover the whole
+      tree and truncated lists are labelled `top N of M`; `--no-color` is
+      accepted and the scan is single-pass (no double traversal). Remaining
+      cost is an honest single-threaded full-tree stat walk: very large homes
+      still take minutes, and `--json` pays the same scan cost (issue #21).
+      Archive browsing remains.
 - [x] **AN-02** Scan-result cache for fast rescans: `find --use-cache` /
       `--cache-file FILE` stores per-directory JSON entries keyed by mtime;
       `--refresh-cache` rebuilds and `--no-cache` disables. (Czkawka)
