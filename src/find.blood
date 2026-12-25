@@ -206,8 +206,8 @@ fn expand_items(mut p: Opts, home: str) -> Opts {
             continue
         }
         let expanded = raw.clone()
-        if expanded.starts_with("$$HOME/") {
-            expanded = app.catalog.join2(home.clone(), expanded[6u64..expanded.len()].clone())
+        if expanded.starts_with(r"$$HOME/") {
+            expanded = app.catalog.join2(home.clone(), expanded[7u64..expanded.len()].clone())
         }
         out.push(expanded)
     }
@@ -945,8 +945,14 @@ pub fn bad_name_reason(name: str) -> str {
     if last == 32u8 { return "trailing space".clone() }
     if last == 46u8 { return "trailing dot".clone() }
     if name.contains("  ") { return "double space".clone() }
-    let stem = similar_stem(name.clone())
-    let up = std.text.upper(stem)
+    let dot: u64 = std.u64.MAX
+    let di: u64 = 0
+    while di < name.len() {
+        if name.byte(di) == 46u8 { dot = di; break }
+        di += 1u64
+    }
+    let base = if dot != std.u64.MAX && dot > 0u64 { name[0u64..dot].clone() } else { name.clone() }
+    let up = std.text.upper(base)
     if up == "CON" || up == "PRN" || up == "AUX" || up == "NUL" { return "reserved Windows device name".clone() }
     if up.len() == 4u64 {
         let p0 = up[0u64..3u64]
@@ -1157,7 +1163,6 @@ fn dir_usage_items(sweep_data: Sweep, opts: Opts) -> Vec<FindItem> {
                 sizes.insert(p.clone(), old + f.size)
                 let c = counts.lookup(p.clone()) ?? 0u64
                 counts.insert(p.clone(), c + 1u64)
-                break
             }
             let np = parent_of(p.clone())
             if np == p { break }
@@ -1976,13 +1981,15 @@ fn item_sort_path(mut items: Vec<FindItem>) -> Vec<FindItem> {
     items.clone()
 }
 
-fn write_out_json(text: str, opts: Opts) needs { std.sys.Fs, std.sys.Stdio } {
+fn write_out_json(text: str, opts: Opts) -> bool needs { std.sys.Fs, std.sys.Stdio } {
     let payload = text.clone()
     payload.push("\n")
+    let wrote = true
     if !opts.output_file.is_empty() {
         let bytes = std.bytes.of_str(payload.clone())
         let res = try { std.sys.Fs.write(opts.output_file.clone(), bytes)? } catch { std.sys.IoError { .. } => {
             std.sys.Stdio.eprintln("dialysis find: cannot write output file\n".clone())
+            return false
         } }
         let _ = res
     }
@@ -1990,6 +1997,20 @@ fn write_out_json(text: str, opts: Opts) needs { std.sys.Fs, std.sys.Stdio } {
         let res2 = try { std.sys.Stdio.write_out(std.bytes.of_str(payload))? } catch { std.sys.IoError { .. } => {} }
         let _ = res2
     }
+    wrote
+}
+
+pub fn text_item_line(it: FindItem) -> str {
+    let l = app.commands.format_bytes(it.size)
+    l.push("  ")
+    l.push(it.path.clone())
+    if !it.reason.is_empty() {
+        l.push("  (")
+        l.push(it.reason.clone())
+        l.push(")")
+    }
+    l.push("\n")
+    l
 }
 
 fn print_text(report: FindReport) needs { std.sys.Stdio } {
@@ -2026,25 +2047,7 @@ fn print_text(report: FindReport) needs { std.sys.Stdio } {
         }
     } else {
         for it in report.items {
-            let line = if it.kind == "dir" {
-                let l = app.commands.format_bytes(it.size)
-                l.push("  ")
-                l.push(it.path.clone())
-                l.push("\n")
-                l
-            } else {
-                let l = app.commands.format_bytes(it.size)
-                l.push("  ")
-                l.push(it.path.clone())
-                if !it.reason.is_empty() {
-                    l.push("  (")
-                    l.push(it.reason.clone())
-                    l.push(")")
-                }
-                l.push("\n")
-                l
-            }
-            app.compat.out_text(line)
+            app.compat.out_text(text_item_line(it))
         }
     }
 }
@@ -2075,7 +2078,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env,
         } else {
             std.json.encode(report.clone())
         }
-        write_out_json(text, parsed.opts.clone())
+        if !write_out_json(text, parsed.opts.clone()) { return 1u8 }
     }
     if !parsed.opts.json {
         print_text(report)
