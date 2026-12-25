@@ -34,6 +34,16 @@ if b"\x1b[?1049h" not in out:
     os.kill(pid, 9)
     print("tui_smoke: alternate screen not entered", file=sys.stderr)
     sys.exit(1)
+import re
+plain = re.sub(rb"\x1b\[[0-9;?]*[ -/]*[@-~]", b"", out).decode("utf-8", "ignore")
+if "[✓] cache.user" not in plain:
+    os.kill(pid, 9)
+    print("tui_smoke: tier-1 cache.user is not preselected", file=sys.stderr)
+    sys.exit(1)
+if "[ ] cache.ai_versions" not in plain or "opt-in (tier B)" not in plain:
+    os.kill(pid, 9)
+    print("tui_smoke: tier-2 cache.ai_versions must start unchecked and be labelled opt-in", file=sys.stderr)
+    sys.exit(1)
 
 # a = clear selection, space = select cache.user, enter = review, y = confirm dry run
 for key in [b"a", b" ", b"\r", b"y"]:

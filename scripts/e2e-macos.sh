@@ -94,7 +94,7 @@ cache_user = [x for x in c["categories"] if x["id"] == "cache.user"][0]
 assert len(cache_user["roots"]) == 2, cache_user["roots"]
 dev = [x for x in c["categories"] if x["id"] == "cache.devtools"][0]
 dev_roots = dev["roots"]
-for want in [".bun/install/cache", ".cache/opencode", "ms-playwright-mcp", "Library/Caches/deno"]:
+for want in [".bun/install/cache", ".cache/opencode", ".cache/vite", ".cache/bun", ".cache/.bun/install/cache", "ms-playwright-mcp", "Library/Caches/deno"]:
     assert any(r.endswith(want) for r in dev_roots), (want, dev_roots)
 assert any(x["id"] == "rustup_toolchains" and x["tier"] == 2 for x in c["categories"])
 electron = [x for x in c["categories"] if x["id"] == "cache.electron"][0]

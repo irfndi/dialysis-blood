@@ -240,7 +240,7 @@ const MOLE_BASH: str = r#"_mole_completion() {
   case "${COMP_WORDS[1]}" in
     completion) COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") ) ;;
     installer) COMPREPLY=( $(compgen -W "--dry-run --yes --permanent --json" -- "$cur") ) ;;
-    uninstall) COMPREPLY=( $(compgen -W "--list --dry-run --with-data --keep-data --permanent --yes --json" -- "$cur") ) ;;
+    uninstall) COMPREPLY=( $(compgen -W "--list --references --dry-run --with-data --keep-data --permanent --yes --json" -- "$cur") ) ;;
     purge) COMPREPLY=( $(compgen -W "--paths --dry-run --yes --include-empty --permanent --json" -- "$cur") ) ;;
     optimize) COMPREPLY=( $(compgen -W "--dry-run --whitelist --json" -- "$cur") ) ;;
   esac
@@ -269,7 +269,7 @@ _mole() {
   else
     case $words[2] in
       completion) _values 'shell' bash zsh fish ;;
-      uninstall) _values 'option' --list --dry-run --with-data --keep-data --permanent --yes --json ;;
+      uninstall) _values 'option' --list --references --dry-run --with-data --keep-data --permanent --yes --json ;;
       purge) _values 'option' --paths --dry-run --yes --include-empty --permanent --json ;;
       installer) _values 'option' --dry-run --yes --permanent --json ;;
       optimize) _values 'option' --dry-run --whitelist --json ;;
@@ -1023,6 +1023,21 @@ fn list_apps_windows(mut apps: Vec<AppEntry>) needs { std.sys.Process } {
     }
 }
 
+fn reference_installed(home: str) -> Vec<app.reference_lists.InstalledRef> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let out = Vec.new<app.reference_lists.InstalledRef>()
+    if app.platform.host() == .Windows {
+        let inv = app.windows_ops.collect_inventory(home.clone())
+        for a in inv.apps {
+            out.push(app.reference_lists.InstalledRef { id: a.id.clone(), name: a.name.clone(), source: a.source.clone(), path: a.install_location.clone() })
+        }
+        if out.len() > 0u64 { return out }
+    }
+    for a in list_apps(home.clone()) {
+        out.push(app.reference_lists.InstalledRef { id: a.id.clone(), name: a.name.clone(), source: a.source.clone(), path: a.path.clone() })
+    }
+    out
+}
+
 pub fn list_apps(home: str) -> Vec<AppEntry> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let apps = Vec.new<AppEntry>()
     let p = app.platform.host()
@@ -1216,6 +1231,7 @@ fn print_apps(apps: Vec<AppEntry>) needs { std.sys.Stdio } {
 
 pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let list = false
+    let references = false
     let dry = false
     let with_data = false
     let keep_data = false
@@ -1229,6 +1245,8 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         let a = args[i].clone()
         if a == "--list" {
             list = true
+        } else if a == "--references" {
+            references = true
         } else if a == "--dry-run" || a == "-n" {
             dry = true
         } else if a == "--with-data" {
@@ -1244,7 +1262,7 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         } else if a == "--debug" {
             debug = true
         } else if a == "--help" || a == "-h" {
-            out("Usage: mo uninstall --list [--json]\n       mo uninstall <APP|APP_PATH> [--dry-run|-n] [--with-data|--keep-data] [--permanent] [--yes] [--json]\n\nLists installed applications and removes a user-scoped app entry plus (with --with-data) validated leftover data directories. System-owned apps are reported as refused; use the vendor uninstaller for those. Removal goes to the trash unless --permanent is given.\n".clone())
+            out("Usage: mo uninstall --list [--json]\n       mo uninstall --references [--json]\n       mo uninstall <APP|APP_PATH> [--dry-run|-n] [--with-data|--keep-data] [--permanent] [--yes] [--json]\n\nLists installed applications and removes a user-scoped app entry plus (with --with-data) validated leftover data directories. System-owned apps are reported as refused; use the vendor uninstaller for those. Removal goes to the trash unless --permanent is given.\n\n--references previews installed apps that appear in the bundled MIT reference lists (Win11Debloat, WinUtil). It is read-only: reference entries are never removed automatically.\n".clone())
             return 0u8
         } else if a.starts_with("-") {
             let m = "mo uninstall: unknown option: ".clone()
@@ -1264,6 +1282,21 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
     if home.is_empty() {
         eprint("mo uninstall: HOME is not set\n".clone())
         return 1u8
+    }
+    if references {
+        if !target.is_empty() {
+            eprint("mo uninstall: --references is a read-only preview and cannot be combined with an app name\n".clone())
+            return 1u8
+        }
+        let installed = reference_installed(home.clone())
+        let rep = app.reference_lists.build_report(app.platform.name(app.platform.host()).clone(), installed)
+        if json {
+            out(std.json.encode(rep.clone()))
+            out("\n".clone())
+        } else {
+            app.reference_lists.print_report(rep.clone())
+        }
+        return 0u8
     }
     if list {
         let apps = list_apps(home.clone())

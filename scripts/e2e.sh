@@ -154,9 +154,12 @@ for root, dirs, files in os.walk(home):
         if not os.path.islink(p):
             full += os.path.getsize(p)
 assert len(a["entries"]) == 2, a["entries"]
+assert a["total_entries"] > 2, a.get("total_entries")
 assert a["total_bytes"] == full, (a["total_bytes"], full)
 assert sum(e["bytes"] for e in a["entries"]) < a["total_bytes"]
 PY
+"$BIN" analyze "$HOME_DIR" --top 2 --no-color > "$TMP/analyze-top2.txt"
+grep -q "top 2 of " "$TMP/analyze-top2.txt" || fail "analyze output does not label top N of M"
 "$BIN" analyze "$HOME_DIR" --top 1 --no-color > /dev/null
 "$BIN" analyze "$HOME_DIR" --tree --depth 2 --top 10 --no-color > "$TMP/analyze-tree.txt"
 "$BIN" analyze "$HOME_DIR" --treemap --top 5 --no-color > "$TMP/analyze-treemap.txt"
@@ -665,6 +668,7 @@ write("Downloads/bad.exe", b"not-an-exe")
 write("Downloads/keep.txt", b"keep")
 write(".local/share/applications/example-app.desktop", "[Desktop Entry]\nName=Example App\nExec=/opt/example\n")
 write(".local/share/applications/keep.desktop", "[Desktop Entry]\nName=Keep\nExec=/opt/keep\n")
+write(".local/share/applications/firefox.desktop", "[Desktop Entry]\nName=Firefox\nExec=/usr/bin/firefox\n")
 write(".cache/example-app/cache.bin", b"y" * 500)
 write(".config/example-app/settings.json", b"{}")
 write(".cache/fontconfig/f.cache", b"f" * 64)
@@ -763,6 +767,22 @@ for rel in [".local/share/applications/example-app.desktop", ".config/example-ap
     assert not os.path.exists(os.path.join(home, rel)), "not removed: " + rel
 assert os.path.exists(os.path.join(home, ".local/share/applications/keep.desktop")), "unrelated app entry removed"
 PYU2
+
+# uninstall --references: read-only preview against the bundled MIT lists
+"$ALIAS/mo" uninstall --references --json > "$TMP/uninstall-refs.json" || fail "mo uninstall --references"
+"$BIN" uninstall --references --json > "$TMP/dialysis-uninstall-refs.json" || fail "dialysis uninstall --references"
+python3 - "$TMP/uninstall-refs.json" "$TMP/dialysis-uninstall-refs.json" "$HOMEM" <<'PYUR'
+import json, os, sys
+for path in sys.argv[1:3]:
+    d = json.load(open(path))
+    assert d["command"] == "uninstall" and d["mode"] == "references" and d["read_only"] is True, d
+    lists = {l["name"]: l for l in d["lists"]}
+    assert lists["win11debloat"]["entries"] == 164 and lists["winutil"]["entries"] == 242 and lists["winutil-appx"]["entries"] == 34, lists
+    ff = [m for m in d["matches"] if m["installed_name"] == "Firefox" and m["installed_path"].endswith("/firefox.desktop") and m["installed_path"].startswith(sys.argv[3])]
+    assert len(ff) == 1 and ff[0]["id"] == "Mozilla.Firefox", d["matches"]
+assert os.path.exists(os.path.join(sys.argv[3], ".local/share/applications/firefox.desktop")), "reference preview removed an app"
+PYUR
+"$ALIAS/mo" uninstall --references | grep -q "read-only preview" || fail "uninstall --references text output"
 
 # purge: age, nested repo, deploy-key guards, --paths, permanent deletion
 "$ALIAS/mo" purge --paths | grep -q "Projects/proj" || fail "mo purge --paths"

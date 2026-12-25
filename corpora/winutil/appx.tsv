@@ -1,0 +1,40 @@
+# WinUtil reference Microsoft Store app list (read-only debloat reference)
+# Copyright (c) 2022 CT Tech Group LLC (https://github.com/ChrisTitusTech/winutil)
+# License: MIT — see corpora/winutil/LICENSE
+# Source: https://github.com/ChrisTitusTech/winutil/blob/aae45786e58737aa1eb8d6694d20100178a07895/config/appx.json
+# 34 Store package entries
+# Format: key<TAB>package_id<TAB>name<TAB>store_id<TAB>category
+WPFAppxMicrosoft_WindowsFeedbackHub	Microsoft.WindowsFeedbackHub	Feedback Hub	9NBLGGH4R32N	Microsoft Apps
+WPFAppxMicrosoft_GetHelp	Microsoft.GetHelp	Get Help	9PKDZBMV1H3T	Microsoft Apps
+WPFAppxMicrosoft_OutlookForWindows	Microsoft.OutlookForWindows	Outlook for Windows	9NRX63209R7B	Microsoft Apps
+WPFAppxMSTeams	MSTeams	Microsoft Teams	XP8BT8DW290MPQ	Microsoft Apps
+WPFAppxClipchamp_Clipchamp	Clipchamp.Clipchamp	Clipchamp	9P1J8S7CCWWT	Utilities & Productivity
+WPFAppxMicrosoft_MicrosoftOfficeHub	Microsoft.MicrosoftOfficeHub	Microsoft 365	9WZDNCRD29V9	Microsoft Apps
+WPFAppxMicrosoft_ZuneMusic	Microsoft.ZuneMusic	Media Player	9WZDNCRFJ3PT	Utilities & Productivity
+WPFAppxMicrosoft_BingSearch	Microsoft.BingSearch	Bing Search	9NZBF4GT040C	Bing & Web Services
+WPFAppxMicrosoftCorporationII_QuickAssist	MicrosoftCorporationII.QuickAssist	Quick Assist	9P7BP5VNWKX5	Utilities & Productivity
+WPFAppxMicrosoft_WindowsDevHome	Microsoft.Windows.DevHome	Dev Home	9N8MHTPHNGVV	Developer Tools
+WPFAppxMicrosoft_WindowsCrossDevice	MicrosoftWindows.CrossDevice	Mobile Devices	9NTXGKQ8P7N0	Microsoft Ecosystem
+WPFAppxMicrosoft_Todos	Microsoft.Todos	To Do	9NBLGGH5R558	Utilities & Productivity
+WPFAppxMicrosoft_PowerAutomateDesktop	Microsoft.PowerAutomateDesktop	Power Automate	9NFTCH6J7FHV	Developer Tools
+WPFAppxMicrosoft_YourPhone	Microsoft.YourPhone	Phone Link	9NMPJ99VJBWV	Microsoft Ecosystem
+WPFAppxMicrosoft_MicrosoftStickyNotes	Microsoft.MicrosoftStickyNotes	Sticky Notes	9NBLGGH4QGHW	Utilities & Productivity
+WPFAppxMicrosoft_WindowsSoundRecorder	Microsoft.WindowsSoundRecorder	Sound Recorder	9WZDNCRFHWKN	Utilities & Productivity
+WPFAppxMicrosoft_WindowsAlarms	Microsoft.WindowsAlarms	Clock	9WZDNCRFJ3PR	Utilities & Productivity
+WPFAppxMicrosoft_Paint	Microsoft.Paint	Paint	9PCFS5B6T72H	Utilities & Productivity
+WPFAppxMicrosoft_WindowsNotepad	Microsoft.WindowsNotepad	Notepad	9MSMLRH6LZF3	Utilities & Productivity
+WPFAppxMicrosoft_ScreenSketch	Microsoft.ScreenSketch	Snipping Tool	9MZ95KL8MR0L	Utilities & Productivity
+WPFAppxMicrosoft_Copilot	Microsoft.Copilot	Copilot	9NHT9RB2F4HD	Bing & Web Services
+WPFAppxMicrosoft_WindowsCalculator	Microsoft.WindowsCalculator	Calculator	9WZDNCRFHVN5	Utilities & Productivity
+WPFAppxMicrosoft_WindowsCamera	Microsoft.WindowsCamera	Camera	9WZDNCRFJBBG	Utilities & Productivity
+WPFAppxMicrosoft_WindowsPhotos	Microsoft.Windows.Photos	Photos	9WZDNCRFJBH4	Utilities & Productivity
+WPFAppxMicrosoft_BingNews	Microsoft.BingNews	News	9WZDNCRFHVFW	Bing & Web Services
+WPFAppxMicrosoft_BingWeather	Microsoft.BingWeather	Weather	9WZDNCRFJ3Q2	Bing & Web Services
+WPFAppxMicrosoft_GamingApp	Microsoft.GamingApp	Xbox App	9MV0B5HZVK9Z	Xbox & Gaming
+WPFAppxMicrosoft_XboxGamingOverlay	Microsoft.XboxGamingOverlay	Xbox Game Bar	9NZKPSTSNW4P	Xbox & Gaming
+WPFAppxMicrosoft_XboxIdentityProvider	Microsoft.XboxIdentityProvider	Xbox Identity Provider	9WZDNCRD1HKW	Xbox & Gaming
+WPFAppxMicrosoft_XboxSpeechToTextOverlay	Microsoft.XboxSpeechToTextOverlay	Xbox Speech To Text Overlay		Xbox & Gaming
+WPFAppxMicrosoft_Xbox_TCUI	Microsoft.Xbox.TCUI	Xbox TCUI		Xbox & Gaming
+WPFAppxMicrosoft_StartExperiencesApp	Microsoft.StartExperiencesApp	Start Experiences App	9PC1H9VN18CM	Bing & Web Services
+WPFAppxMicrosoft_MicrosoftSolitaireCollection	Microsoft.MicrosoftSolitaireCollection	Solitaire Collection		Xbox & Gaming
+WPFAppxMicrosoft_ZuneVideo	Microsoft.ZuneVideo	Movies & TV	9WZDNCRFJ3P2	Utilities & Productivity
