@@ -151,12 +151,19 @@ jobs:
           sh /tmp/blood-install.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
-      - name: Install Wine and lld (cached)
-        uses: awalsh128/cache-apt-pkgs-action@v2
+      - name: Restore apt .deb cache (lld, wine)
+        uses: actions/cache@v4
         with:
-          packages: lld wine
-          version: 2.0
-          execute_install_scripts: true
+          path: ${{ runner.temp }}/apt-archives
+          key: apt-archives-lld-wine-v1
+
+      - name: Install Wine and lld
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/apt-archives/partial"
+          sudo apt-get update -qq
+          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/apt-archives" -o APT::Sandbox::User=root install -y lld wine
 
       - name: Install xwin
         shell: bash
