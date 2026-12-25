@@ -11,10 +11,12 @@
     }
   },
   "bin": [
-    ["dialysis.exe", "dialysis"],
-    ["dialysis.exe", "mo"],
-    ["dialysis.exe", "mole"],
-    ["dialysis.exe", "bleachbit"]
+    ["dialysis.exe", "dialysis"]
+  ],
+  "notes": [
+    "Dialysis installs only the dialysis command by default so it never collides with an existing mo, mole, or bleachbit.",
+    "To opt into the drop-in aliases (argv[0] dispatch), copy the binary under the alias name, for example: Copy-Item (Join-Path (scoop prefix dialysis) 'dialysis.exe') (Join-Path $env:USERPROFILE 'scoop\\shims\\mole.exe')",
+    "Remove the copied aliases before installing the official mole or BleachBit."
   ],
   "checkver": {
     "github": "https://github.com/irfndi/dialysis-blood"

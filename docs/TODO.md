@@ -173,15 +173,17 @@ engine. Checkbox items are independent unless marked "depends on".
 
 ## P3 — cross-platform analyze / find / uninstall (M5)
 
-- [ ] **AN-01** Interactive tree, treemap, apparent vs disk size, hardlink
-      dedupe, archive browsing, JSON/CSV export. Progress: `analyze
-      --interactive/--tree/--treemap/--csv` with apparent vs allocated disk
-      bytes and hardlink-deduplicated totals; headline totals cover the whole
-      tree and truncated lists are labelled `top N of M`; `--no-color` is
-      accepted and the scan is single-pass (no double traversal). Remaining
-      cost is an honest single-threaded full-tree stat walk: very large homes
-      still take minutes, and `--json` pays the same scan cost (issue #21).
-      Archive browsing remains.
+- [x] **AN-01** Interactive tree, treemap, apparent vs disk size, hardlink
+      dedupe, archive browsing, JSON/CSV export. Covered: `analyze
+      --interactive/--tree/--treemap/--csv/--json` with apparent vs allocated
+      disk bytes and hardlink-deduplicated totals; headline totals cover the
+      whole tree and truncated lists are labelled `top N of M`; `--no-color` is
+      accepted and the scan is single-pass (no double traversal). Cost is an
+      honest single-threaded full-tree stat walk: very large homes still take
+      minutes, and `--json` pays the same scan cost (issue #21). Archive
+      browsing is covered read-only via `--archives` for zip/tar/tar.gz/tgz
+      (uncompressed totals, largest members, corrupt/truncated notes, 32 MiB
+      read / 5000-member / 64 MiB inflate caps; text, JSON and CSV).
 - [x] **AN-02** Scan-result cache for fast rescans: `find --use-cache` /
       `--cache-file FILE` stores per-directory JSON entries keyed by mtime;
       `--refresh-cache` rebuilds and `--no-cache` disables. (Czkawka)
@@ -224,10 +226,23 @@ engine. Checkbox items are independent unless marked "depends on".
       selector, owner, age guard). Implemented for mcdu/FreeMyDisk/winapp2/
       CleanerML; detect/exclude metadata is skipped, include targets are
       funnel-validated, locking processes and age guards are honored.
-- [ ] **INF-02** Rule selectors: `versions:<symlink>`, `obsolete`,
-      `suffix:.ext`, `except:<name>`, `tool:<uv|go>`.
-- [ ] **INF-03** Process/ownership registry per OS; unknown process state ⇒
-      skip.
+- [x] **INF-02** Rule selectors: `versions:<symlink>`, `obsolete`,
+      `suffix:.ext`, `except:<name>`, `tool:<uv|go>`. Implemented as a shared
+      selector engine (`src/selectors.blood`) used by mcdu/FreeMyDisk TOML
+      rules and the built-in catalog: `cache.ai_versions`/`rustup_toolchains`
+      route through `versions:<symlink>` (symlink or `settings.toml`
+      default_toolchain), `cache.editor_obsolete` through `obsolete` and
+      `cache.wine` installer roots through `suffix:.msi`. Malformed selector
+      forms are refused by `validate_rule`, `tool:` absence skips the rule,
+      and all candidates still pass the single fail-closed funnel. Unit tests
+      in `tests/selectors_tests.blood`; e2e in `scripts/e2e.sh`.
+- [x] **INF-03** Process/ownership registry per OS; unknown process state ⇒
+      skip. Implemented `src/process_registry.blood` (`/proc` comm+exe on
+      Linux, `ps -axo comm=` on macOS, `tasklist /FO CSV /NH` on Windows)
+      with one snapshot shared by rule locking-process guards and the
+      per-category running-app guards; unreadable process state marks the
+      snapshot unknown and yields a skip (never delete). Unit tests in
+      `tests/process_registry_tests.blood` and a locking-process e2e check.
 - [x] **INF-04** Attribution + opt-in downloads for third-party rule corpora.
       Attribution and license notes live in `corpora/README.md`; corpora are
       user-supplied through `--rules-path` (no automatic download or bundled

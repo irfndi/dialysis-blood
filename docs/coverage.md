@@ -47,14 +47,14 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 100.0% | 66.7% |
 | Czkawka / Krokiet | 19 | 19 | 0 | 0 | 0 | 100.0% | 100.0% |
 | Stacer | 6 | 4 | 2 | 0 | 0 | 100.0% | 83.3% |
-| gdu / dust / dua-cli | 8 | 5 | 3 | 0 | 0 | 100.0% | 81.2% |
+| gdu / dust / dua-cli | 9 | 6 | 3 | 0 | 0 | 100.0% | 83.3% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
 | Pearcleaner / AppCleaner | 6 | 3 | 1 | 0 | 2 | 100.0% | 87.5% |
 | Win11Debloat / WinUtil reference lists | 5 | 3 | 0 | 0 | 2 | 100.0% | 100.0% |
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 18 | 1 | 0 | 2 | 100.0% | 97.4% |
-| **Overall** | **351** | **264** | **42** | **0** | **45** | **100.0%** | **93.1%** |
+| **Overall** | **352** | **265** | **42** | **0** | **45** | **100.0%** | **93.2%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -88,7 +88,7 @@ Windows-only; the count is the Windows-host funnel result.
 | M3 (shipped catalog) | Windows catalog (DIAL-7 + cleanmgr/Scoop/Winget/Chocolatey); leftovers/uninstall remain M5 |
 | M4 (shipped catalog) | macOS catalog (mole main + Homebrew/Xcode); Pearcleaner leftovers remain M5 |
 | M5 (commands shipped) | `purge`, `installer`, `uninstall`, `optimize`, report-only `slim`, `completion`; `find` analyzer suite (Czkawka) remains |
-| M6 (shipped loaders) | Data-driven rule engine: user-supplied winapp2.ini + CleanerML XML + mcdu/FreeMyDisk TOML fenced by the shared funnel; selectors remain INF-02 |
+| M6 (shipped loaders) | Data-driven rule engine: user-supplied winapp2.ini + CleanerML XML + mcdu/FreeMyDisk TOML fenced by the shared funnel; selectors (INF-02) and the per-OS process registry (INF-03) are shared with the built-in catalog |
 
 ## mole-macOS (main)
 
@@ -138,7 +138,7 @@ Windows-only; the count is the Windows-host funnel result.
 | yay / paru build caches | Covered | cache.package | opt-in |
 | JS toolchain caches (npm, yarn, pnpm, bun, deno, webpack, etc.) | Covered | cache.devtools | corepack/expo/turbo/parcel/oh-my-zsh cache added; alternate bun caches (`~/.cache/.bun/install/cache`, `~/.cache/bun`) and `~/.npm/_npx` added from dogfooding |
 | Python caches (pip, uv, poetry, pyenv, rbenv, ruff, mypy, pre-commit) | Covered | cache.devtools | added |
-| Go build cache + module cache via go tool | Partial | cache.devtools | modcache tool selector TODO LX-03; `~/.cache/gotmp` and `~/.cache/golangci-lint` covered |
+| Go build cache + module cache via go tool | Partial | cache.devtools | `tool:go` selector available to rules (INF-02); `~/.cache/gotmp` and `~/.cache/golangci-lint` covered |
 | Rust/Cargo/rustup caches | Covered | cache.devtools | added; ffmpeg-sys/fframes crate caches covered |
 | Zig cache | Covered | cache.devtools | added |
 | PHP/Ruby/Perl/Elixir/OCaml caches | Covered | cache.devtools | added |
@@ -413,6 +413,7 @@ Windows-only; the count is the Windows-host funnel result.
 | JSON output | Covered | analyze --json | M1 |
 | Largest files list | Partial | analyze --largest | basic |
 | bar-chart/size formatting (dust) | Partial | analyze | basic text output |
+| Archive browsing | Covered | analyze --archives | read-only zip/tar/tar.gz/tgz uncompressed sizes and largest members; corrupt/truncated reports and scan caps |
 
 ## Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker)
 

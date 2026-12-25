@@ -121,8 +121,23 @@ cp packaging/homebrew/dialysis.rb "$tap_dir/Formula/dialysis.rb"
 brew install --formula irfndi/tap/dialysis
 ```
 
-Both install the `dialysis` binary plus the `mo`, `mole`, and `bleachbit`
-compatibility symlinks. Intel macOS is not supported by v0.0.1.
+Both install only the `dialysis` binary so `brew install` and linking never
+collide with an existing `mole` or BleachBit installation. Intel macOS is not
+supported by v0.0.1.
+
+To opt into the `mo`, `mole`, and `bleachbit` drop-in aliases (the formula
+prints this in its caveats), symlink them to the installed binary:
+
+```sh
+brew_prefix="$(brew --prefix)"
+ln -sf "$brew_prefix/bin/dialysis" "$brew_prefix/bin/mo"
+ln -sf "$brew_prefix/bin/dialysis" "$brew_prefix/bin/mole"
+ln -sf "$brew_prefix/bin/dialysis" "$brew_prefix/bin/bleachbit"
+```
+
+Remove those symlinks before installing the official `mole` or `bleachbit`
+formula. Alternatively, call `dialysis` with `DIALYSIS_FRONTEND=mo` (or
+`bleachbit`) to select a front-end without creating an alias.
 
 ### Scoop (Windows)
 
@@ -138,6 +153,20 @@ Or install the checked-in manifest from a checkout:
 ```powershell
 scoop install .\packaging\scoop\dialysis.json
 ```
+
+The manifest installs only the `dialysis` command by default (`scoop` shows
+opt-in alias steps in the package notes) so it never overwrites an existing
+`mo`, `mole`, or `bleachbit` shim. To opt in, copy the binary under the alias
+name into Scoop's shims directory:
+
+```powershell
+$src = Join-Path (scoop prefix dialysis) "dialysis.exe"
+"mo", "mole", "bleachbit" | ForEach-Object {
+  Copy-Item -Force $src (Join-Path "$env:USERPROFILE\scoop\shims" "$_.exe")
+}
+```
+
+Remove the copied aliases before installing the official mole or BleachBit.
 
 The Windows binary ships the same CLI, TUI, and tier-A Windows catalog
 (`clean`, `analyze`, `status`, `history`, `config`), with admin-only system
@@ -159,7 +188,15 @@ yay -S dialysis      # or: paru -S dialysis
 ```
 
 The PKGBUILD in [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) supports
-`x86_64` and `aarch64` and installs the same `mo`/`mole`/`bleachbit` symlinks.
+`x86_64` and `aarch64`. It installs only `/usr/bin/dialysis` so it never
+conflicts with an existing `mole` or `bleachbit` package. Opt into the
+`mo`/`mole`/`bleachbit` aliases by symlinking them yourself:
+
+```sh
+sudo ln -sf /usr/bin/dialysis /usr/local/bin/mo
+sudo ln -sf /usr/bin/dialysis /usr/local/bin/mole
+sudo ln -sf /usr/bin/dialysis /usr/local/bin/bleachbit
+```
 
 ### Maintainer steps: updating and publishing channels
 
@@ -234,19 +271,22 @@ repository change — revert `package.lock` unless you intend to update the pin.
 ## Drop-in replacement
 
 Dialysis replaces three popular cleaner CLIs with one signed-flag safety funnel
-and one binary. `install.sh` (Linux/macOS) and the Scoop manifest (Windows)
-install `mo`, `mole` and `bleachbit` next to `dialysis`; the binary checks
-`argv[0]` and switches front-end, so existing scripts keep working unchanged.
+and one binary. `install.sh` (Linux/macOS) installs `mo`, `mole` and
+`bleachbit` next to `dialysis`; the Homebrew formula, AUR PKGBUILD and Scoop
+manifest install only `dialysis` by default so they never collide with an
+existing `mole` or BleachBit, and document how to opt into the aliases. The
+binary checks `argv[0]` (or `DIALYSIS_FRONTEND`) and switches front-end, so
+existing scripts keep working unchanged.
 
 | Replaces | Invoke as | Installed by | Notes |
 |---|---|---|---|
-| mole (`mo` / `mole`) | `mo clean --dry-run`, `mole status` | `install.sh` symlinks; Scoop shims; Windows zip copies | reads `~/.config/mole/whitelist` and `purge_paths` read-only; honours `MO_DEBUG` and `MO_NO_OPLOG` |
-| BleachBit CLI (`bleachbit`) | `bleachbit --preview firefox.cache` | `install.sh` symlink; Scoop shim; Windows zip copy | accepts BleachBit cleaner names (`firefox.cache`, `system.tmp`, ...) and native category ids |
+| mole (`mo` / `mole`) | `mo clean --dry-run`, `mole status` | `install.sh` symlinks; Windows zip copies; opt-in alias elsewhere | reads `~/.config/mole/whitelist` and `purge_paths` read-only; honours `MO_DEBUG` and `MO_NO_OPLOG` |
+| BleachBit CLI (`bleachbit`) | `bleachbit --preview firefox.cache` | `install.sh` symlink; Windows zip copy; opt-in alias elsewhere | accepts BleachBit cleaner names (`firefox.cache`, `system.tmp`, ...) and native category ids |
 | Czkawka CLI (`czkawka_cli`) | `dialysis find dup -d ~/Downloads` | `dialysis find` subcommand | Czkawka flag names (`-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `-s`); `find image`/`music`/`video` map to the media finders |
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/irfndi/dialysis-blood/main/install.sh | sh   # dialysis + mo, mole, bleachbit
-scoop install dialysis                                                                    # Windows: dialysis, mo, mole, bleachbit shims
+brew install irfndi/tap/dialysis                                                          # Homebrew/AUR/Scoop: dialysis only; opt in to aliases
 ln -sf "$(command -v dialysis)" ~/.local/bin/mo                                          # existing binary? alias it yourself
 ```
 
@@ -307,7 +347,7 @@ dialysis audit gargantua --rules-dir DIR       # Gargantua macOS cross-check
 | Command | Purpose | Key flags | Deletes? |
 |---|---|---|---|
 | `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--system`, `--docker`, `--json`, `--verbose/-v`, `--debug`, `--no-color`, `--mole-whitelist`, `--rules-path FILE` | Yes, permanently, after confirmation |
-| `analyze [path]` | Directory tree sizes and largest files with apparent vs allocated disk bytes and hardlink dedupe | `--depth N`, `--top N`, `--largest N`, `--tree`, `--treemap`, `--interactive`, `--csv`, `--json`, `--no-color` | No |
+| `analyze [path]` | Directory tree sizes and largest files with apparent vs allocated disk bytes and hardlink dedupe; read-only archive browsing with `--archives` | `--depth N`, `--top N`, `--largest N`, `--tree`, `--treemap`, `--interactive`, `--csv`, `--json`, `--archives`, `--no-color` | No |
 | `find <tool> -d DIR ...` | Czkawka-compatible finders (`dup`, `empty-folders`, `big`, `disk-usage`, `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`, `similar`, `recent`, `similar-images`, `similar-videos`, `same-music`, `bad-extensions`, `video-optimizer`, `exif-remover`) | `-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `-s size/partial/hash`, `--same-basename`, `--max-file-size`, `--partial-bytes`, `--cache-file`, `--use-cache`, `--refresh-cache`, `--no-cache`, `--days`, `--depth`, `--json` | No (delete flags refused) |
 | `status` | Disk free/total, top cache consumers, last cleanup total (`bytes · items · time` of the last run) | `--json`, `--watch`, `--interval 2s` | No |
 | `history` | Operations log from `history.jsonl` (real removals only) | `--json`, `--limit N` | No |
@@ -320,6 +360,19 @@ dialysis audit gargantua --rules-dir DIR       # Gargantua macOS cross-check
 | `uninstall <APP>` | User `.app` bundle plus Pearcleaner-style leftovers (sensitive paths skipped); `--orphans` reverse-path scan; `--references` read-only preview against bundled MIT reference lists | `--list`, `--references`, `--orphans`, `--dry-run/-n`, `--with-data`, `--keep-data`, `--permanent`, `--yes/-y`, `--json` | Yes, to Trash by default (`--references` never removes) |
 | `optimize` | QuickLook refresh, DNS/SQLite/package reports, opt-in `/Library/Caches` | `--dry-run/-n`, `--system`, `--vacuum PATH`, `--whitelist`, `--json` | Only QuickLook refresh and explicit `--vacuum` |
 | `audit gargantua` | Read-only macOS catalog cross-check against user-supplied Gargantua YAML | `--rules-dir DIR`, `--json` | No |
+
+### Archive browsing (`analyze --archives`)
+
+`dialysis analyze PATH --archives` walks `PATH` read-only and inspects the
+`.zip`, `.tar`, `.tar.gz` and `.tgz` archives it finds, reporting each
+archive's compressed and uncompressed totals and its largest members. The
+report is included in the default text output, in `--json` under `archives`,
+and in `--csv` as `archive` and `archive-member` rows. Archives are never
+extracted or modified. Corrupt or truncated archives are reported with
+`status` (`corrupt` or `partial`) and a `note`, and the scan continues. Work is
+capped at 32 MiB per archive read, 200 archives per scan, 5000 members per
+archive and 64 MiB of decompressed tar data per gzip archive; hitting a cap is
+noted on that archive. bzip2 and xz archives are not scanned.
 
 The catalog is selected from Blood's compile-time OS detection (`std.os`), so
 the same binary source produces the Linux, Windows, or macOS tier-A set. The
@@ -401,11 +454,13 @@ safety whitelist, mole whitelist and protected paths are always honoured.
 
 ### Drop-in aliases (`mo`, `mole`, `bleachbit`)
 
-`install.sh` and the Homebrew, AUR and Scoop templates install symlinks/copies
-named `mo`, `mole` and `bleachbit` next to `dialysis`; the Windows release zip
-ships `mo.exe`, `mole.exe` and `bleachbit.exe` copies for manual unzip installs,
-while the package manifests still install only `dialysis`. The same binary
-inspects `argv[0]` (or `DIALYSIS_FRONTEND=mo|bleachbit`) and switches front-end.
+`install.sh` installs symlinks named `mo`, `mole` and `bleachbit` next to
+`dialysis`; the Windows release zip ships `mo.exe`, `mole.exe` and
+`bleachbit.exe` copies for manual unzip installs. The Homebrew formula, AUR
+PKGBUILD and Scoop manifest install only `dialysis` by default (avoiding
+collisions with existing `mole`/BleachBit packages) and document how to opt
+into the aliases. The same binary inspects `argv[0]` (or
+`DIALYSIS_FRONTEND=mo|bleachbit`) and switches front-end.
 
 **mole (`mo` / `mole`)**: `clean [--dry-run|-n] [--debug] [--whitelist]`,
 `uninstall --list|--references|--orphans|<app> [--dry-run] [--with-data|--keep-data] [--permanent]`,

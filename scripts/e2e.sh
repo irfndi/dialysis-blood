@@ -170,6 +170,61 @@ grep -q '(disk ' "$TMP/analyze-tree.txt"
 grep -q '%' "$TMP/analyze-treemap.txt"
 head -n 1 "$TMP/analyze.csv" | grep -q '^path,kind,bytes,disk_bytes'
 grep -q 'Dialysis tree' "$TMP/analyze-interactive.txt"
+# 5b. read-only archive browsing: uncompressed sizes, largest members, corrupt handling
+ARCHIVE_HOME="$TMP/home-archives"
+python3 - "$ARCHIVE_HOME" <<'PY'
+import gzip, io, os, sys, tarfile, zipfile
+root = sys.argv[1]
+os.makedirs(os.path.join(root, "sub"), exist_ok=True)
+with zipfile.ZipFile(os.path.join(root, "a.zip"), "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("docs/big.txt", "x" * 5000)
+    z.writestr("small.txt", "hi")
+with tarfile.open(os.path.join(root, "sub", "b.tar"), "w", format=tarfile.USTAR_FORMAT) as t:
+    data = b"y" * 3000
+    ti = tarfile.TarInfo("dir/big.bin"); ti.size = len(data); t.addfile(ti, io.BytesIO(data))
+    ti = tarfile.TarInfo("tiny.txt"); ti.size = 3; t.addfile(ti, io.BytesIO(b"abc"))
+buf = io.BytesIO()
+with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as t:
+    data = b"z" * 4000
+    ti = tarfile.TarInfo("nested/big.txt"); ti.size = len(data); t.addfile(ti, io.BytesIO(data))
+with open(os.path.join(root, "sub", "c.tar.gz"), "wb") as f:
+    f.write(gzip.compress(buf.getvalue(), mtime=0))
+with open(os.path.join(root, "bad.zip"), "wb") as f:
+    f.write(b"PK\x03\x04junk")
+with open(os.path.join(root, "trunc.tar"), "wb") as f:
+    ti = tarfile.TarInfo("missing.bin"); ti.size = 5000
+    f.write(ti.tobuf(tarfile.USTAR_FORMAT)[:512] + b"A" * 10)
+PY
+find "$ARCHIVE_HOME" -type f -exec sha256sum {} + | sort > "$TMP/archive-before.sha"
+"$BIN" analyze "$ARCHIVE_HOME" --archives --largest 3 --no-color --json > "$TMP/analyze-archives.json"
+"$BIN" analyze "$ARCHIVE_HOME" --archives --largest 3 --no-color --json > "$TMP/analyze-archives-2.json"
+cmp "$TMP/analyze-archives.json" "$TMP/analyze-archives-2.json" || fail "archive scan output not deterministic"
+"$BIN" analyze "$ARCHIVE_HOME" --archives --largest 3 --no-color > "$TMP/analyze-archives.txt"
+"$BIN" analyze "$ARCHIVE_HOME" --archives --largest 3 --csv > "$TMP/analyze-archives.csv"
+find "$ARCHIVE_HOME" -type f -exec sha256sum {} + | sort > "$TMP/archive-after.sha"
+cmp "$TMP/archive-before.sha" "$TMP/archive-after.sha" || fail "analyze --archives modified archives"
+grep -q 'Archives (read-only):' "$TMP/analyze-archives.txt"
+grep -q 'archive-member' "$TMP/analyze-archives.csv"
+python3 - "$TMP/analyze-archives.json" "$ARCHIVE_HOME" "$ANALYZE" <<'PY'
+import json, os, sys
+a = json.load(open(sys.argv[1]))
+by = {os.path.basename(x["path"]): x for x in a["archives"]}
+assert a["command"] == "analyze" and a["scan_status"] == "complete", a
+assert set(by) == {"a.zip", "bad.zip", "b.tar", "c.tar.gz", "trunc.tar"}, sorted(by)
+assert by["a.zip"]["format"] == "zip" and by["a.zip"]["uncompressed_bytes"] == 5002, by["a.zip"]
+assert by["a.zip"]["largest"][0]["path"] == "docs/big.txt" and by["a.zip"]["largest"][0]["bytes"] == 5000
+assert by["a.zip"]["status"] == "ok"
+assert by["b.tar"]["format"] == "tar" and by["b.tar"]["uncompressed_bytes"] == 3003, by["b.tar"]
+assert by["b.tar"]["largest"][0]["path"] == "dir/big.bin"
+assert by["c.tar.gz"]["format"] == "tar.gz" and by["c.tar.gz"]["uncompressed_bytes"] == 4000, by["c.tar.gz"]
+assert by["c.tar.gz"]["compressed_bytes"] < by["c.tar.gz"]["uncompressed_bytes"]
+assert by["c.tar.gz"]["largest"][0]["path"] == "nested/big.txt"
+assert by["bad.zip"]["status"] == "corrupt" and by["bad.zip"]["note"], by["bad.zip"]
+assert by["trunc.tar"]["status"] == "partial" and "truncated" in by["trunc.tar"]["note"], by["trunc.tar"]
+assert [x["path"] for x in a["archives"]] == sorted(x["path"] for x in a["archives"])
+base = json.load(open(sys.argv[3]))
+assert base["archives"] == [], "archives should be empty without --archives"
+PY
 STATUS="$TMP/status.json"
 "$BIN" status --json > "$STATUS"
 python3 - "$STATUS" "$HOME_DIR" <<'PY'
@@ -510,6 +565,66 @@ python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); items=[i for i in d
 [ ! -f "$HOME2/.cache/rulecache/a.bin" ] || fail "rule candidate not removed"
 [ -f "$HOME2/.cache/rulecache/keep.bin" ] || fail "protect_subpaths was ignored"
 [ -f "$HOME2/.cache/rulecache/keep/Login Data" ] || fail "credential file was removed"
+
+mkdir -p "$HOME2/.cache/selcache" "$HOME2/.cache/procguard"
+printf 'aaaa' > "$HOME2/.cache/selcache/a.bin"
+printf 'bbbb' > "$HOME2/.cache/selcache/b.txt"
+printf 'kkkk' > "$HOME2/.cache/selcache/keep.bin"
+cat > "$TMP/selectors.toml" <<'RULES'
+[[rules]]
+name = "selector_cache"
+pattern = "*"
+path = "${HOME}/.cache/selcache"
+match_type = "glob"
+selectors = ["suffix:.bin", "except:keep.bin"]
+RULES
+cat > "$TMP/toolrule.toml" <<'RULES'
+[[rules]]
+name = "tool_cache"
+pattern = "*"
+path = "${HOME}/.cache/selcache"
+match_type = "glob"
+selectors = ["tool:dialysis-no-such-tool"]
+RULES
+cat > "$TMP/procguard.toml" <<'RULES'
+[rule]
+id = "procguard"
+name = "Proc Guard"
+category = "test"
+risk = "safe"
+platform = "linux"
+locking_processes = ["sleep"]
+
+[targets]
+paths = [
+    { path = "${HOME}/.cache/procguard/*", matcher = "glob" },
+]
+RULES
+"$BIN" rules --rules-path "$TMP/selectors.toml" --json > "$TMP/selectors.json" || fail "selectors rules report"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["accepted"]==1 and d["rules"][0]["selectors"]==["suffix:.bin","except:keep.bin"], d' "$TMP/selectors.json"
+"$BIN" clean --rules-path "$TMP/selectors.toml" --dry-run --json > "$TMP/selectors_dry.json" || fail "selectors dry-run"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); items=[i for i in d["items"] if i["category"]=="rule.selector_cache"]; assert len(items)==1 and items[0]["path"].endswith("selcache/a.bin"), items' "$TMP/selectors_dry.json"
+"$BIN" clean --rules-path "$TMP/selectors.toml" --yes > "$TMP/selectors_real.out" || fail "selectors clean"
+[ ! -f "$HOME2/.cache/selcache/a.bin" ] || fail "selector candidate not removed"
+[ -f "$HOME2/.cache/selcache/b.txt" ] || fail "suffix selector removed non-matching file"
+[ -f "$HOME2/.cache/selcache/keep.bin" ] || fail "except selector removed excluded file"
+set +e
+"$BIN" clean --rules-path "$TMP/toolrule.toml" --dry-run --json > "$TMP/toolrule.json"; code=$?
+set -e
+[ "$code" = "4" ] || fail "tool selector skip exit $code (want 4)"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); items=[i for i in d["items"] if i["category"]=="rule.tool_cache"]; assert items and items[0]["status"]=="skipped" and "required tool not installed" in items[0]["reason"], items' "$TMP/toolrule.json"
+[ -f "$HOME2/.cache/selcache/keep.bin" ] || fail "tool-gated rule deleted files"
+printf 'pppp' > "$HOME2/.cache/procguard/p.bin"
+sleep 30 &
+SLEEP_PID=$!
+set +e
+"$BIN" clean --rules-path "$TMP/procguard.toml" --yes --json > "$TMP/procguard.json"; code=$?
+set -e
+kill "$SLEEP_PID" 2>/dev/null || true
+wait "$SLEEP_PID" 2>/dev/null || true
+[ "$code" = "4" ] || fail "locking-process guard exit $code (want 4)"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); items=[i for i in d["items"] if i["category"]=="rule.procguard"]; assert items and "sleep is running" in items[0]["reason"], items' "$TMP/procguard.json"
+[ -f "$HOME2/.cache/procguard/p.bin" ] || fail "rule deleted files while locking process was running"
 
 mkdir -p "$TMP/fakebin"
 printf '#!/bin/sh\nsleep 5\n' > "$TMP/fakebin/journalctl"

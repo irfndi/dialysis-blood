@@ -1,0 +1,83 @@
+namespace app.process_registry_tests
+
+fn write_file(path: str, body: str) needs { std.sys.Fs } {
+    let parent = try { std.path.parent(path.clone())? } catch { std.NotFound { .. } => "".clone() }
+    if !parent.is_empty() {
+        let _ = try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => () }
+    }
+    let _ = try { std.sys.write_text(path, body)? } catch { std.sys.IoError { .. } => () }
+}
+
+test "ps fixture parses executable basenames into the registry" {
+    let text = "/usr/bin/firefox\n/opt/homebrew/Cellar/itch/1.0/bin/itch\n  /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n".clone()
+    let snap = app.process_registry.parse_ps_output(text)
+    assert snap.known
+    assert snap.source == "ps"
+    assert app.process_registry.lookup(snap.clone(), "firefox".clone()) == .Running
+    assert app.process_registry.lookup(snap.clone(), "itch".clone()) == .Running
+    assert app.process_registry.lookup(snap.clone(), "Google Chrome".clone()) == .Running
+    assert app.process_registry.lookup(snap.clone(), "chrome".clone()) == .NotRunning
+    assert app.process_registry.lookup(snap, "dialysis-absent".clone()) == .NotRunning
+}
+
+test "tasklist CSV fixture matches image names case-insensitively" {
+    let text = "\"System Idle Process\",\"0\",\"Services\",\"0\",\"8 K\"\r\n\"chrome.exe\",\"1234\",\"Console\",\"1\",\"100 K\"\r\n\"Code.exe\",\"4321\",\"Console\",\"1\",\"200 K\"\r\n".clone()
+    let snap = app.process_registry.parse_tasklist_csv(text)
+    assert snap.known
+    assert snap.source == "tasklist"
+    assert app.process_registry.lookup(snap.clone(), "chrome".clone()) == .Running
+    assert app.process_registry.lookup(snap.clone(), "chrome.exe".clone()) == .Running
+    assert app.process_registry.lookup(snap.clone(), "CHROME".clone()) == .Running
+    assert app.process_registry.lookup(snap.clone(), "code".clone()) == .Running
+    assert app.process_registry.lookup(snap, "firefox".clone()) == .NotRunning
+}
+
+test "proc fixture reads comm and exe names and handles truncated comm" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-proc-fixture")?
+        defer t.close()?
+        let proc = app.catalog.join2(t.path(), "proc".clone())
+        std.sys.Fs.make_dir_all(app.catalog.join2(proc.clone(), "123".clone()))?
+        std.sys.Fs.make_dir_all(app.catalog.join2(proc.clone(), "456".clone()))?
+        write_file(app.catalog.join2(app.catalog.join2(proc.clone(), "123".clone()), "comm".clone()), "firefox\n".clone())
+        write_file(app.catalog.join2(app.catalog.join2(proc.clone(), "456".clone()), "comm".clone()), "very-long-proce\n".clone())
+        let exe_target = app.catalog.join2(t.path(), "bin/cursor-agent".clone())
+        write_file(exe_target.clone(), "x".clone())
+        let _ = try { std.sys.Fs.symlink(exe_target.clone(), app.catalog.join2(app.catalog.join2(proc.clone(), "456".clone()), "exe".clone()))? } catch { std.sys.IoError { .. } => () }
+        let snap = app.process_registry.snapshot_from_proc_root(proc)
+        assert snap.known
+        assert snap.source == "proc"
+        assert app.process_registry.lookup(snap.clone(), "firefox".clone()) == .Running
+        assert app.process_registry.lookup(snap.clone(), "very-long-process-name".clone()) == .Running
+        assert app.process_registry.lookup(snap.clone(), "cursor-agent".clone()) == .Running
+        assert app.process_registry.lookup(snap, "dialysis-absent".clone()) == .NotRunning
+    }
+}
+
+test "unreadable process table is unknown and forces a skip" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-proc-unknown")?
+        defer t.close()?
+        let missing = app.catalog.join2(t.path(), "no-such-proc".clone())
+        let snap = app.process_registry.snapshot_from_proc_root(missing)
+        assert !snap.known
+        assert app.process_registry.lookup(snap.clone(), "firefox".clone()) == .Unknown
+        assert app.process_registry.running_in(snap.clone(), "firefox".clone()) == false
+        let skip = app.process_registry.locking_skip_reason(snap, ["firefox".clone(), "claude".clone()])
+        assert skip.contains("unknown")
+        let unknown = app.process_registry.ProcessSnapshot { known: false, source: "test".clone(), reason: "unreadable".clone(), names: [] }
+        assert app.process_registry.locking_skip_reason(unknown, ["firefox".clone()]).contains("unknown")
+        let running = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), reason: "".clone(), names: ["firefox".clone()] }
+        assert app.process_registry.locking_skip_reason(running.clone(), ["claude".clone(), "firefox".clone()]) == "firefox is running"
+        assert app.process_registry.locking_skip_reason(running, ["claude".clone()]).is_empty()
+        assert app.process_registry.locking_skip_reason(app.process_registry.ProcessSnapshot { known: false, source: "test".clone(), reason: "".clone(), names: [] }, Vec.new<str>()).is_empty()
+    }
+}
+
+test "catalog process guard still consults the shared registry" {
+    provide { std.sys.Host } {
+        let snap = app.process_registry.snapshot()
+        assert snap.known
+        assert !app.catalog.process_running("dialysis-absent-process-xyz".clone())
+    }
+}
