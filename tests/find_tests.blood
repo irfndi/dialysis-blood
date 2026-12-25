@@ -280,6 +280,93 @@ test "find dup deduplicates hardlinks across directories and keeps large duplica
     }
 }
 
+test "find similar groups many distinct keys with equal totals" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-similar-many")?
+        defer t.close()?
+        let root = t.join("root")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let letters = "abcdefghijklmnopqrstuvwxyz".clone()
+        let stems = Vec.new<str>()
+        let a: u64 = 0
+        while a < 26u64 && stems.len() < 200u64 {
+            let b: u64 = 0
+            while b < 26u64 && stems.len() < 200u64 {
+                let st = "q".clone()
+                st.push(letters[a..a + 1u64].clone())
+                st.push(letters[b..b + 1u64].clone())
+                stems.push(st.clone())
+                b += 1u64
+            }
+            a += 1u64
+        }
+        assert stems.len() == 200u64
+        let idx: u64 = 200u64
+        while idx > 0u64 {
+            idx -= 1u64
+            let stem = stems[idx].clone()
+            std.sys.write_text(app.catalog.join2(root.clone(), "${stem}-2.txt".clone()), "abcdefgh")?
+            std.sys.write_text(app.catalog.join2(root.clone(), "${stem}-1.txt".clone()), "abcdefgh")?
+        }
+        let r = app.find.parse_args(["similar".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        assert r.ok
+        let rep = app.find.run_report(r.opts)
+        assert rep.groups.len() == 200u64
+        assert rep.groups[0].key == "qaa.txt"
+        assert rep.groups[1].key == "qab.txt"
+        assert rep.groups[199].key == "qhr.txt"
+        let gi: u64 = 0
+        while gi < rep.groups.len() {
+            assert rep.groups[gi].files.len() == 2u64
+            assert rep.groups[gi].total_bytes == 16u64
+            assert rep.groups[gi].files[0].path.ends_with("-1.txt".clone())
+            assert rep.groups[gi].files[1].path.ends_with("-2.txt".clone())
+            gi += 1u64
+        }
+    }
+}
+
+test "find ext groups many distinct extensions in first-seen order on ties" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-ext-many")?
+        defer t.close()?
+        let root = t.join("root")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let dirs = Vec.new<str>()
+        let idx: u64 = 64u64
+        while idx > 0u64 {
+            idx -= 1u64
+            let d = app.catalog.join2(root.clone(), "d${idx}".clone())
+            std.sys.Fs.make_dir_all(d.clone())?
+            std.sys.write_text(app.catalog.join2(d.clone(), "file-${idx}-two.ext${idx}".clone()), "abcdefgh")?
+            std.sys.write_text(app.catalog.join2(d.clone(), "file-${idx}-one.ext${idx}".clone()), "abcdefgh")?
+            dirs.push(d.clone())
+        }
+        let args = Vec.new<str>()
+        args.push("ext".clone())
+        let di: u64 = 0
+        while di < dirs.len() {
+            args.push("-d".clone())
+            args.push(dirs[di].clone())
+            di += 1u64
+        }
+        args.push("--json".clone())
+        let r = app.find.parse_args(args)
+        assert r.ok
+        let rep = app.find.run_report(r.opts)
+        assert rep.groups.len() == 64u64
+        assert rep.groups[0].key == "ext63"
+        assert rep.groups[1].key == "ext62"
+        assert rep.groups[63].key == "ext0"
+        let gi: u64 = 0
+        while gi < rep.groups.len() {
+            assert rep.groups[gi].files.len() == 2u64
+            assert rep.groups[gi].total_bytes == 16u64
+            gi += 1u64
+        }
+    }
+}
+
 test "find scan cache reuses unchanged directories and invalidates on change" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("dialysis-cache")?
