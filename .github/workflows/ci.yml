@@ -151,14 +151,26 @@ jobs:
           sh /tmp/blood-install.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
+      - name: Cache xwin binary and Windows SDK headers
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/xwin
+            .xwin
+          key: xwin-0.10.0-splat-v1
+
       - name: Prepare Windows cross-link toolchain and Wine
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y lld wine
-          cargo install xwin --locked
-          printf 'yes\n' | xwin splat --output "$RUNNER_TEMP/xwin"
+          if [ ! -x "$HOME/.cargo/bin/xwin" ]; then
+            cargo install xwin --locked
+          fi
+          if [ ! -d "$PWD/.xwin/crt" ]; then
+            printf 'yes\n' | xwin splat --output "$PWD/.xwin"
+          fi
           cat > "$RUNNER_TEMP/win-clang" <<'EOF'
           #!/bin/bash
           is_compile=0
@@ -178,7 +190,7 @@ jobs:
       - name: Cross-build dialysis.exe (windows-x64)
         shell: bash
         env:
-          XWIN_DIR: ${{ runner.temp }}/xwin
+          XWIN_DIR: ${{ github.workspace }}/.xwin
           BLOOD_CC: ${{ runner.temp }}/win-clang
         run: |
           set -euo pipefail
