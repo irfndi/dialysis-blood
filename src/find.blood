@@ -986,20 +986,25 @@ fn emit_dup_buckets(hashed: Vec<RawFile>, hashes: Vec<str>, size: u64, label: st
         while p < order.len() && hashes[order[p]] == h && (!opts.same_basename || hashed[order[p]].name == bucket_name) { p += 1u64 }
         if p - start >= 2u64 {
             let files_in = Vec.new<FindItem>()
-            let kept = Vec.new<RawFile>()
+            let seen_inodes = std.Map.new<str, bool>()
             let q = start
             while q < p {
                 let f = hashed[order[q]].clone()
                 let is_hardlink = false
                 if !opts.allow_hardlinks && f.inode != 0u64 {
-                    for kf in kept.clone() {
-                        if kf.dev == f.dev && kf.inode == f.inode && kf.inode_hi == f.inode_hi {
-                            is_hardlink = true
-                        }
+                    let k = "".clone()
+                    std.text.push_u64(mut k, f.dev)
+                    k.push(":")
+                    std.text.push_u64(mut k, f.inode)
+                    k.push(":")
+                    std.text.push_u64(mut k, f.inode_hi)
+                    if seen_inodes.contains(k.clone()) {
+                        is_hardlink = true
+                    } else {
+                        seen_inodes.insert(k, true)
                     }
                 }
                 if !is_hardlink {
-                    kept.push(f.clone())
                     files_in.push(item_for(f, if opts.same_basename { "same basename".clone() } else { "".clone() }))
                 }
                 q += 1u64
