@@ -466,6 +466,12 @@ pub fn history_report(state_dir: str) -> HistoryReport needs { std.sys.Fs } {
     HistoryReport { command: "history".clone(), log_path: app.safety.history_path(state_dir), count, entries }
 }
 
+pub fn history_report_limited(state_dir: str, limit: u64) -> HistoryReport needs { std.sys.Fs } {
+    let entries = app.history.read_tail_entries(state_dir.clone(), limit)
+    let count = entries.len()
+    HistoryReport { command: "history".clone(), log_path: app.safety.history_path(state_dir), count, entries }
+}
+
 @derive(std.Json)
 pub struct ConfigCategory {
     pub id: str,

@@ -49,12 +49,8 @@ pub fn append_entry(state_dir: str, entry: HistoryEntry) needs { std.sys.Fs } {
     let _ = res
 }
 
-pub fn read_entries(state_dir: str) -> Vec<HistoryEntry> needs { std.sys.Fs } {
+fn parse_entries_text(text: str) -> Vec<HistoryEntry> {
     let out = Vec.new<HistoryEntry>()
-    let path = app.safety.history_path(state_dir)
-    let exists = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
-    if !exists { return out }
-    let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return out, std.Malformed { .. } => return out }
     for line in text.lines() {
         let t = line.trim()
         if t.is_empty() { continue }
@@ -62,6 +58,63 @@ pub fn read_entries(state_dir: str) -> Vec<HistoryEntry> needs { std.sys.Fs } {
         out.push(parsed)
     }
     out
+}
+
+pub fn read_entries(state_dir: str) -> Vec<HistoryEntry> needs { std.sys.Fs } {
+    let out = Vec.new<HistoryEntry>()
+    let path = app.safety.history_path(state_dir)
+    let exists = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
+    if !exists { return out }
+    let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return out, std.Malformed { .. } => return out }
+    parse_entries_text(text)
+}
+
+fn last_n(entries: Vec<HistoryEntry>, limit: u64) -> Vec<HistoryEntry> {
+    let kept = Vec.new<HistoryEntry>()
+    let skip = entries.len() - limit
+    let idx: u64 = 0
+    for e in entries {
+        if idx >= skip { kept.push(e.clone()) }
+        idx += 1u64
+    }
+    kept
+}
+
+/// Last `limit` valid entries, reading only a tail window of history.jsonl when
+/// possible and falling back to a full read when the tail is not enough.
+pub fn read_tail_entries(state_dir: str, limit: u64) -> Vec<HistoryEntry> needs { std.sys.Fs } {
+    if limit == 0u64 { return read_entries(state_dir) }
+    let path = app.safety.history_path(state_dir)
+    let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => return Vec.new<HistoryEntry>() }
+    if st.kind != .File { return read_entries(state_dir) }
+    if st.len == 0u64 { return Vec.new<HistoryEntry>() }
+    let size = st.len
+    let fd = try { std.sys.Fs.open(path.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => return read_entries(state_dir) }
+    defer std.sys.Fs.close_quiet(move fd)
+    let window: u64 = if size < 65536u64 { size } else { 65536u64 }
+    loop {
+        let start = size - window
+        let buf = std.bytes.Bytes.with_capacity(window)
+        let got = try { std.sys.Fs.read_at(fd, start, window, mut buf)? } catch { std.sys.IoError { .. } => return read_entries(state_dir) }
+        if got == 0u64 { break }
+        let view = buf.view_of()
+        let from: u64 = 0
+        if start > 0u64 {
+            let nl = std.bytes.find_byte(view, 0u64, got, '\n')
+            if nl >= got {
+                if window >= size { break }
+                window = if window * 2u64 < size { window * 2u64 } else { size }
+                continue
+            }
+            from = nl + 1u64
+        }
+        let text = try { std.bytes.to_str(view[from..got])? } catch { std.Malformed { .. } => return read_entries(state_dir) }
+        let entries = parse_entries_text(text)
+        if entries.len() >= limit { return last_n(entries, limit) }
+        if start == 0u64 { return entries }
+        window = if window * 2u64 < size { window * 2u64 } else { size }
+    }
+    read_entries(state_dir)
 }
 
 pub fn last_clean(state_dir: str) -> Option<HistoryEntry> needs { std.sys.Fs } {
