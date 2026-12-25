@@ -1511,19 +1511,19 @@ pub fn execute_rule(rule: Rule, dry_run: bool, home: str, state_dir: str) -> Run
     let resolved = resolve_categories(rule.clone())
     if !resolved.ok {
         errors.push(resolved.error.clone())
-        return finish_run(rule, dry_run, run_id, started, "error".clone(), 2u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home)
+        return finish_run(rule, dry_run, run_id, started, "error".clone(), 2u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home, state_dir)
     }
     let wl = app.safety.load_whitelist(home.clone())
     if !wl.ok {
         errors.push("whitelist file exists but is unreadable; refusing to run".clone())
-        return finish_run(rule, dry_run, run_id, started, "error".clone(), 3u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home)
+        return finish_run(rule, dry_run, run_id, started, "error".clone(), 3u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home, state_dir)
     }
     let entries = Vec.new<str>()
     for e in wl.entries { entries.push(e.clone()) }
     let mwl = app.mole.load_whitelist(home.clone())
     if !mwl.ok {
         errors.push("~/.config/mole/whitelist exists but is unreadable; refusing to run".clone())
-        return finish_run(rule, dry_run, run_id, started, "error".clone(), 3u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home)
+        return finish_run(rule, dry_run, run_id, started, "error".clone(), 3u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home, state_dir)
     }
     for e in mwl.entries { entries.push(e.clone()) }
     let all_cats = app.catalog.categories()
@@ -1642,10 +1642,10 @@ pub fn execute_rule(rule: Rule, dry_run: bool, home: str, state_dir: str) -> Run
     }
     let code: u64 = if safety_refused { 3u64 } else if partial { 4u64 } else { 0u64 }
     let status = if safety_refused { "refused".clone() } else if partial { "partial".clone() } else { "ok".clone() }
-    finish_run(rule, dry_run, run_id, started, status, code, freed, planned, budget_skipped, items, cats_out, errors, home)
+    finish_run(rule, dry_run, run_id, started, status, code, freed, planned, budget_skipped, items, cats_out, errors, home, state_dir)
 }
 
-fn finish_run(rule: Rule, dry_run: bool, run_id: str, started: str, status: str, code: u64, freed: u64, planned: u64, budget_skipped: u64, items: Vec<app.catalog.ItemResult>, cats: Vec<CategoryReport>, errors: Vec<str>, home: str) -> RunReport needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+fn finish_run(rule: Rule, dry_run: bool, run_id: str, started: str, status: str, code: u64, freed: u64, planned: u64, budget_skipped: u64, items: Vec<app.catalog.ItemResult>, cats: Vec<CategoryReport>, errors: Vec<str>, home: str, state_dir: str) -> RunReport needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let finished = now_ts()
     let report = RunReport {
         command: "schedule.run".clone()
