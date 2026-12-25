@@ -37,8 +37,7 @@ pub struct OptAction {
 }
 
 fn out(s: str) needs { std.sys.Stdio } {
-    let res = try { std.sys.Stdio.write_out(std.bytes.of_str(s))? } catch { std.sys.IoError { .. } => return }
-    let _ = res
+    app.compat.out_text(s)
 }
 
 fn eprint(line: str) needs { std.sys.Stdio } {
@@ -220,31 +219,6 @@ fn flag_u64(v: str) -> Option<u64> {
 // ---------------------------------------------------------------------------
 // MAC-01 helpers: protected app dirs and running-app guard mapping live in
 // catalog.blood; the functions below validate the expanded roots.
-
-pub fn container_roots_for(home: str) -> Vec<str> needs { std.sys.Fs } {
-    let out_roots = Vec.new<str>()
-    let base = home_path(home.clone(), "Library/Containers".clone())
-    if path_exists(base.clone()) {
-        let listing = try { std.sys.Fs.list(base.clone())? } catch { std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>() }
-        for e in listing {
-            if e.kind != .Dir { continue }
-            if app.catalog.is_protected_bundle(e.name.clone()) { continue }
-            let child = join(base.clone(), e.name.clone())
-            out_roots.push(join(child, "Data/Library/Caches".clone()))
-        }
-    }
-    let groups = home_path(home.clone(), "Library/Group Containers".clone())
-    if path_exists(groups.clone()) {
-        let listing = try { std.sys.Fs.list(groups.clone())? } catch { std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>() }
-        for e in listing {
-            if e.kind != .Dir { continue }
-            if app.catalog.is_protected_bundle(e.name.clone()) { continue }
-            let child = join(groups.clone(), e.name.clone())
-            out_roots.push(join(child, "Library/Caches".clone()))
-        }
-    }
-    out_roots
-}
 
 // ---------------------------------------------------------------------------
 // MAC-04 installers
@@ -742,7 +716,6 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
 
 pub fn is_sensitive_leftover(path: str, home: str) -> bool {
     let rel = path.clone()
-    let prefix = join(home.clone(), "".clone())
     if path.starts_with(home.clone()) {
         let cut = if home.ends_with("/") { home.len() } else { home.len() + 1u64 }
         if path.len() > cut { rel = path[cut..path.len()].clone() } else { rel = "".clone() }
@@ -761,7 +734,6 @@ pub fn is_sensitive_leftover(path: str, home: str) -> bool {
     for part in low.split("/") {
         if part == "cookies" || part == "cookies.binarycookies" || part == "login data" || part.starts_with("cookies.") { return true }
     }
-    let _ = prefix
     false
 }
 
@@ -842,10 +814,8 @@ fn find_sub(text: str, needle: str) -> i64 {
     -1i64
 }
 
-pub fn bundle_info(app_path: str, home: str) -> (str, str) needs { std.sys.Fs, std.sys.Process } {
-    let plist = join(join(join(app_path.clone(), "Contents".clone()), "".clone()), "Info.plist".clone())
+pub fn bundle_info(app_path: str) -> (str, str) needs { std.sys.Fs, std.sys.Process } {
     let plist_path = join(app_path.clone(), "Contents/Info.plist".clone())
-    let _ = plist
     let text = try { std.sys.Fs.read_text(plist_path.clone())? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
     let bid = plist_value(text.clone(), "CFBundleIdentifier".clone())
     let exec = plist_value(text.clone(), "CFBundleExecutable".clone())
@@ -864,7 +834,6 @@ pub fn bundle_info(app_path: str, home: str) -> (str, str) needs { std.sys.Fs, s
             if !v.is_empty() { return (v, exec.clone()) }
         }
     }
-    let _ = home
     (bid, exec)
 }
 
@@ -926,7 +895,7 @@ fn find_app(apps: Vec<AppEntry>, target: str) -> Option<AppEntry> needs { std.sy
 }
 
 pub fn collect_leftovers(entry: AppEntry, home: str, entries: Vec<str>, mut items: Vec<MacItem>) needs { std.sys.Fs, std.sys.Process } {
-    let (bundle_id, _exec) = bundle_info(entry.path.clone(), home.clone())
+    let (bundle_id, _exec) = bundle_info(entry.path.clone())
     let candidates = leftover_paths(home.clone(), bundle_id.clone(), entry.name.clone())
     for p in candidates {
         if !path_exists(p.clone()) { continue }
@@ -972,7 +941,7 @@ fn installed_identities(apps: Vec<AppEntry>, home: str) -> Vec<str> needs { std.
     let ids = Vec.new<str>()
     for a in apps {
         ids.push(std.text.lower(a.name.clone()))
-        let (bid, _exec) = bundle_info(a.path.clone(), home.clone())
+        let (bid, _exec) = bundle_info(a.path.clone())
         if !bid.is_empty() {
             ids.push(std.text.lower(bid.clone()))
         }
@@ -1070,7 +1039,7 @@ fn print_apps(apps: Vec<AppEntry>) needs { std.sys.Stdio } {
 fn reference_installed(home: str) -> Vec<app.reference_lists.InstalledRef> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let out = Vec.new<app.reference_lists.InstalledRef>()
     if app.platform.host() == .Windows {
-        let inv = app.windows_ops.collect_inventory(home.clone())
+        let inv = app.windows_ops.collect_inventory()
         for a in inv.apps {
             out.push(app.reference_lists.InstalledRef { id: a.id.clone(), name: a.name.clone(), source: a.source.clone(), path: a.install_location.clone() })
         }
@@ -1234,7 +1203,7 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         return 1u8
     }
     let selected = found.unwrap_or(AppEntry { id: "".clone(), name: "".clone(), source: "".clone(), path: "".clone() })
-    let (bundle_id, exec_name) = bundle_info(selected.path.clone(), home.clone())
+    let (_, exec_name) = bundle_info(selected.path.clone())
     let items = Vec.new<MacItem>()
     let is_user_app = app.safety.is_strict_descendant(selected.path.clone(), home.clone())
     if !is_user_app {
@@ -1258,7 +1227,6 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
     if with_data && !keep_data {
         collect_leftovers(selected.clone(), home.clone(), wl.entries.clone(), mut items)
     }
-    let _ = bundle_id
     let report = refresh_totals(MacReport { command: "uninstall".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: dry, total_bytes: 0u64, items: items.clone(), refusals: 0u64 })
     if dry {
         if json { out(std.json.encode(report.clone())) } else { print_report("dialysis uninstall".clone(), report.clone()) }
@@ -1317,7 +1285,7 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
 // ---------------------------------------------------------------------------
 // MAC-07 optimize
 
-pub fn optimize_actions(home: str, include_system: bool) -> Vec<OptAction> needs { std.sys.Fs } {
+pub fn optimize_actions(include_system: bool) -> Vec<OptAction> needs { std.sys.Fs } {
     let actions = Vec.new<OptAction>()
     let ql = Vec.new<str>()
     ql.push("qlmanage".clone())
@@ -1351,7 +1319,6 @@ pub fn optimize_actions(home: str, include_system: bool) -> Vec<OptAction> needs
         lc.push("system.caches".clone())
         actions.push(OptAction { id: "library-caches-hint".clone(), kind: "report".clone(), argv: lc, detail: "system caches are handled by the clean funnel; optimize never deletes system files".clone() })
     }
-    let _ = home
     actions
 }
 
@@ -1484,7 +1451,7 @@ pub fn optimize_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std
             }
         }
     }
-    for act in optimize_actions(home.clone(), system) {
+    for act in optimize_actions(system) {
         if act.kind == "report" {
             items.push(MacItem { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "report".clone(), reason: act.detail.clone() })
             continue
@@ -1711,7 +1678,7 @@ fn artifact_in_path(path: str) -> bool {
 }
 
 fn is_cache_leaf(name: str) -> bool {
-    let leaves = ["Cache", "Code Cache", "GPUCache", "CachedData", "CachedExtensionVSIXs", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache", "GraphiteDawnCache", "ShaderCache", "CacheStorage", "ScriptCache", "Cache_Data", "Crashpad", "component_crx_cache", "ShaderCache"]
+    let leaves = ["Cache", "Code Cache", "GPUCache", "CachedData", "CachedExtensionVSIXs", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache", "GraphiteDawnCache", "ShaderCache", "CacheStorage", "ScriptCache", "Cache_Data", "Crashpad", "component_crx_cache"]
     for l in leaves {
         if name == l { return true }
     }
@@ -1739,7 +1706,6 @@ fn rel_covered_structurally(rel: str) -> bool {
     if n >= 4u64 && parts[0] == "Library" && parts[1] == "Application Support" {
         let leaf = parts[n - 1u64]
         if is_cache_leaf(leaf.clone()) { return true }
-        if n >= 5u64 && parts[n - 2u64] == "Service Worker" && (leaf == "CacheStorage" || leaf == "ScriptCache") { return true }
         if n >= 5u64 && parts[n - 2u64] == "Crashpad" && leaf == "completed" { return true }
     }
     if parts[0] == ".cache" && n >= 2u64 {
@@ -1765,7 +1731,7 @@ pub fn classify_gargantua_path(raw: str, home: str) -> str needs { std.sys.Fs, s
     if low_all.contains("cookie") || low_all.contains("keychain") || low_all.contains("login data") || low_all.contains("password") {
         return "excluded".clone()
     }
-    for kw in ["local storage", "indexeddb", "session storage", "service worker/databases", "web history", "user history", "bookmarks", "session restore", "login data", "wallet", "mail/", "messages/", "addressbook"] {
+    for kw in ["local storage", "indexeddb", "session storage", "service worker/databases", "web history", "user history", "bookmarks", "session restore", "wallet", "mail/", "messages/", "addressbook"] {
         if low_all.contains(kw.clone()) { return "excluded".clone() }
     }
     if artifact_in_path(p.clone()) { return "covered".clone() }
@@ -1782,18 +1748,29 @@ pub fn classify_gargantua_path(raw: str, home: str) -> str needs { std.sys.Fs, s
         return "excluded".clone()
     }
     if path_under_mac_roots(core.clone(), home.clone()) { return "covered".clone() }
+    let low_h = std.text.lower(home.clone())
     let has_glob = app.safety.find_glob(p.clone())
     if has_glob {
         let first = p.split("*")
         let prefix = first[0].clone()
         let prefix_exp = expand_home(prefix.clone(), home.clone())
         if !prefix_exp.is_empty() && path_under_mac_roots(prefix_exp.clone(), home.clone()) { return "covered".clone() }
-        if low.starts_with("~/library/application support") || low.starts_with("~/library/caches") || low.starts_with("~/.cache") || low.starts_with("~/.claude") || low.starts_with("~/.codex") || low.starts_with("~/.gemini") {
+        let low_raw = std.text.lower(p.clone())
+        let low_home_prefix = "".clone()
+        low_home_prefix.push(low_h)
+        low_home_prefix.push("/")
+        let rel = if low_raw.starts_with("~/") {
+            low_raw[2u64..low_raw.len()].clone()
+        } else if low.starts_with(low_home_prefix.clone()) {
+            low[low_home_prefix.len()..low.len()].clone()
+        } else {
+            "".clone()
+        }
+        if rel.starts_with("library/application support") || rel.starts_with("library/caches") || rel.starts_with(".cache") || rel.starts_with(".claude") || rel.starts_with(".codex") || rel.starts_with(".gemini") {
             return "partial".clone()
         }
         return "missing".clone()
     }
-    let low_h = std.text.lower(home.clone())
     let home_prefix = "".clone()
     home_prefix.push(low_h.clone())
     home_prefix.push("/")

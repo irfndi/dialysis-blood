@@ -94,8 +94,7 @@ pub struct UninstallReport {
 }
 
 fn out_text(s: str) needs { std.sys.Stdio } {
-    let res = try { std.sys.Stdio.write_out(std.bytes.of_str(s))? } catch { std.sys.IoError { .. } => return }
-    let _ = res
+    app.compat.out_text(s)
 }
 
 fn env_nonempty(name: str) -> str needs { std.sys.Env } {
@@ -133,11 +132,6 @@ fn split_pipe(line: str) -> Vec<str> {
         out.push(p.trim().clone())
     }
     out
-}
-
-fn contains_ci(haystack: str, needle: str) -> bool {
-    if needle.is_empty() { return false }
-    std.text.lower(haystack.clone()).contains(std.text.lower(needle.clone()))
 }
 
 fn find_sub(s: str, needle: str) -> u64 {
@@ -246,7 +240,7 @@ pub fn parse_steam_inventory(text: str) -> Vec<InstalledApp> {
         let library = field_or(parts.clone(), 3u64)
         if appid.is_empty() || name.is_empty() { continue }
         if appid == "228980" || appid == "0" { continue }
-        let location = win_join(win_join(win_join(win_join(library.clone(), "steamapps".clone()), "common".clone()), installdir.clone()), "".clone())
+        let location = win_join(win_join(win_join(library.clone(), "steamapps".clone()), "common".clone()), installdir.clone())
         let location = if location.ends_with("\\") { location[0u64..location.len() - 1u64].clone() } else { location }
         let uninstall = "steam://uninstall/".clone()
         uninstall.push(appid.clone())
@@ -364,7 +358,7 @@ fn ensure_unique_id(existing: Vec<InstalledApp>, id: str) -> str {
     candidate
 }
 
-pub fn collect_inventory(home: str) -> InventoryReport needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+pub fn collect_inventory() -> InventoryReport needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let apps = Vec.new<InstalledApp>()
     let errors = Vec.new<str>()
     let reg_count: u64 = 0
@@ -410,7 +404,6 @@ pub fn collect_inventory(home: str) -> InventoryReport needs { std.sys.Fs, std.s
     } else {
         errors.push("Steam inventory unavailable".clone())
     }
-    let _ = home
     InventoryReport { command: "inventory".clone(), os: app.platform.name(app.platform.host()), apps, registry_count: reg_count, store_count, steam_count, errors }
 }
 
@@ -599,6 +592,13 @@ pub fn scan_leftovers(entry: InstalledApp, home: str, whitelist: Vec<str>) -> Le
     validate_leftovers(report, home, whitelist)
 }
 
+pub fn stored_under_backup(stored: str, prefix: str) -> bool {
+    if stored.len() <= prefix.len() { return false }
+    if !stored.starts_with(prefix.clone()) { return false }
+    let c = stored.byte(prefix.len())
+    c == 92u8 || c == 47u8
+}
+
 fn safe_backup_id(id: str) -> bool {
     if !id.starts_with("winleft-".clone()) { return false }
     let i: u64 = 0
@@ -621,15 +621,16 @@ pub fn backup_dir(state_dir: str, backup_id: str) -> str {
     win_join(win_join(state_dir, "backups".clone()), backup_id.clone())
 }
 
-fn append_manifest(path: str, entry: BackupEntry) needs { std.sys.Fs } {
+pub fn append_manifest(path: str, entry: BackupEntry) -> bool needs { std.sys.Fs } {
     let content = ""
     if path_exists_safe(path.clone()) {
         content = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
     }
     content.push(std.json.encode(entry))
     content.push("\n")
-    let res = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(content))? } catch { std.sys.IoError { .. } => return }
+    let res = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(content))? } catch { std.sys.IoError { .. } => return false }
     let _ = res
+    true
 }
 
 fn backup_one(item: LeftoverItem, state_dir: str, backup_id: str, index: u64) -> (bool, str) needs { std.sys.Fs } {
@@ -667,7 +668,18 @@ pub fn execute_leftovers(mut report: LeftoverReport, home: str, state_dir: str) 
             out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: 0u64, status: "skipped".clone(), reason: stored.clone() })
             continue
         }
-        append_manifest(manifest_path(state_dir.clone(), backup_id.clone()), BackupEntry { backup_id: backup_id.clone(), original: it.path.clone(), root: it.root.clone(), stored: stored.clone(), bytes: it.bytes, ts: ts.clone() })
+        let wrote = append_manifest(manifest_path(state_dir.clone(), backup_id.clone()), BackupEntry { backup_id: backup_id.clone(), original: it.path.clone(), root: it.root.clone(), stored: stored.clone(), bytes: it.bytes, ts: ts.clone() })
+        if !wrote {
+            let rn = try { std.sys.Fs.rename(stored.clone(), it.path.clone())? } catch { std.sys.IoError { .. } => {
+                let msg = "cannot write backup manifest; backup left at ".clone()
+                msg.push(stored.clone())
+                out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: 0u64, status: "failed".clone(), reason: msg })
+                continue
+            } }
+            let _ = rn
+            out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: 0u64, status: "skipped".clone(), reason: "cannot write backup manifest".clone() })
+            continue
+        }
         out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: it.bytes, status: "backed-up".clone(), reason: stored })
         idx += 1u64
     }
@@ -695,6 +707,9 @@ pub fn undo_backup(backup_id: str, home: str, state_dir: str) -> UndoReport need
     let items = Vec.new<LeftoverItem>()
     let restored: u64 = 0
     let failed: u64 = 0
+    if !backup_id.is_empty() && !safe_backup_id(backup_id.clone()) {
+        return UndoReport { command: "undo".clone(), backup_id: backup_id.clone(), restored: 0u64, failed: 1u64, items }
+    }
     let manifest = if backup_id.is_empty() { find_latest_manifest(state_dir.clone()) } else { manifest_path(state_dir.clone(), backup_id.clone()) }
     if manifest.is_empty() || !path_exists_safe(manifest.clone()) {
         return UndoReport { command: "undo".clone(), backup_id: backup_id.clone(), restored: 0u64, failed: 1u64, items }
@@ -718,7 +733,7 @@ pub fn undo_backup(backup_id: str, home: str, state_dir: str) -> UndoReport need
             continue
         }
         let stored_prefix = backup_dir(state_dir.clone(), e.backup_id.clone())
-        if !e.stored.starts_with(stored_prefix.clone()) || !path_exists_safe(e.stored.clone()) {
+        if !stored_under_backup(e.stored.clone(), stored_prefix.clone()) || !path_exists_safe(e.stored.clone()) {
             failed += 1u64
             items.push(LeftoverItem { path: e.original.clone(), root: e.root.clone(), bytes: 0u64, status: "refused".clone(), reason: "backup copy missing".clone() })
             continue
@@ -939,13 +954,25 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Proc
             dry = true
         } else if a == "--id" {
             i += 1u64
-            if i < args.len() { backup_id = args[i].clone() }
+            if i >= args.len() {
+                std.sys.Stdio.eprintln("windows: missing value for --id\n".clone())
+                return 1u8
+            }
+            backup_id = args[i].clone()
         } else if a == "--install-location" {
             i += 1u64
-            if i < args.len() { install_location = args[i].clone() }
+            if i >= args.len() {
+                std.sys.Stdio.eprintln("windows: missing value for --install-location\n".clone())
+                return 1u8
+            }
+            install_location = args[i].clone()
         } else if a == "--publisher" {
             i += 1u64
-            if i < args.len() { publisher = args[i].clone() }
+            if i >= args.len() {
+                std.sys.Stdio.eprintln("windows: missing value for --publisher\n".clone())
+                return 1u8
+            }
+            publisher = args[i].clone()
         } else if a.starts_with("--") {
             let m = "windows: unknown option: ".clone()
             m.push(a)
@@ -963,7 +990,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Proc
     }
     let state_dir = app.safety.user_state_dir(home.clone())
     if sub == "inventory" {
-        let report = collect_inventory(home)
+        let report = collect_inventory()
         if json {
             out_text(std.json.encode(report))
             out_text("\n")
@@ -987,7 +1014,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Proc
             std.sys.Stdio.eprintln("windows uninstall: missing app name or id\n".clone())
             return 1u8
         }
-        let inv = collect_inventory(home)
+        let inv = collect_inventory()
         match find_inventory_app(inv.apps, positionals[0].clone()) {
             .None => {
                 let m = "windows uninstall: app not found: ".clone()
@@ -1014,7 +1041,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Proc
             std.sys.Stdio.eprintln("windows leftovers: missing app name or id\n".clone())
             return 1u8
         }
-        let inv = collect_inventory(home.clone())
+        let inv = collect_inventory()
         let app_entry = match find_inventory_app(inv.apps, positionals[0].clone()) {
             .Some(a) => a,
             .None => {
@@ -1025,6 +1052,10 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Proc
         let a = app_entry.clone()
         if !install_location.is_empty() { a.install_location = install_location.clone() }
         let wl = app.safety.load_whitelist(home.clone())
+        if !wl.ok {
+            std.sys.Stdio.eprintln("windows leftovers: whitelist file exists but is unreadable; refusing to run\n".clone())
+            return 3u8
+        }
         let entries = Vec.new<str>()
         for e in wl.entries { entries.push(e.clone()) }
         let report = scan_leftovers(a.clone(), home.clone(), entries)
