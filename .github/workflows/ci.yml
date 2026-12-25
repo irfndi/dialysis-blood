@@ -166,28 +166,14 @@ jobs:
           fi
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
-      - name: Cache Windows cross toolchain
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/bin/xwin
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ runner.temp }}/xwin
-          key: windows-cross-${{ runner.os }}-xwin-v1
-
       - name: Prepare Windows cross-link toolchain and Wine
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y lld wine
-          if ! command -v xwin >/dev/null 2>&1; then
-            cargo install xwin --locked
-          fi
-          if [ ! -d "$RUNNER_TEMP/xwin/sdk" ]; then
-            printf 'yes\n' | xwin splat --output "$RUNNER_TEMP/xwin"
-          fi
+          cargo install xwin --locked
+          printf 'yes\n' | xwin splat --output "$RUNNER_TEMP/xwin"
           cat > "$RUNNER_TEMP/win-clang" <<'EOF'
           #!/bin/bash
           is_compile=0
