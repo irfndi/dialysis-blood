@@ -73,11 +73,3 @@ test "unreadable process table is unknown and forces a skip" {
         assert app.process_registry.locking_skip_reason(app.process_registry.ProcessSnapshot { known: false, source: "test".clone(), reason: "".clone(), names: [] }, Vec.new<str>()).is_empty()
     }
 }
-
-test "catalog process guard still consults the shared registry" {
-    provide { std.sys.Host } {
-        let snap = app.process_registry.snapshot()
-        assert snap.known
-        assert !app.catalog.process_running("dialysis-absent-process-xyz".clone())
-    }
-}

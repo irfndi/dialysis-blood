@@ -1352,12 +1352,20 @@ pub struct LogsReport {
 }
 
 pub fn log_path(home: str) -> str needs { std.sys.Env } {
-    app.platform.join(app.platform.host(), schedule_state_dir(home), "schedule-logs.jsonl")
+    log_path_in(schedule_state_dir(home))
+}
+
+pub fn log_path_in(state_dir: str) -> str {
+    app.platform.join(app.platform.host(), state_dir, "schedule-logs.jsonl")
 }
 
 pub fn append_log(home: str, e: ScheduleLogEntry) needs { std.sys.Fs, std.sys.Env } {
-    let path = log_path(home.clone())
-    let parent = app.platform.join(app.platform.host(), schedule_state_dir(home), "".clone())
+    append_log_in(schedule_state_dir(home), e)
+}
+
+pub fn append_log_in(state_dir: str, e: ScheduleLogEntry) needs { std.sys.Fs } {
+    let path = log_path_in(state_dir.clone())
+    let parent = app.platform.join(app.platform.host(), state_dir, "".clone())
     let parent = std.path.parent(path.clone()) catch { _ => parent }
     if !parent.is_empty() {
         try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => return }
@@ -1374,8 +1382,12 @@ pub fn append_log(home: str, e: ScheduleLogEntry) needs { std.sys.Fs, std.sys.En
 }
 
 pub fn read_logs(home: str) -> Vec<ScheduleLogEntry> needs { std.sys.Fs, std.sys.Env } {
+    read_logs_in(schedule_state_dir(home))
+}
+
+pub fn read_logs_in(state_dir: str) -> Vec<ScheduleLogEntry> needs { std.sys.Fs } {
     let out = Vec.new<ScheduleLogEntry>()
-    let path = log_path(home)
+    let path = log_path_in(state_dir)
     let exists = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
     if !exists { return out }
     let text = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => return out, std.Malformed { .. } => return out }
@@ -1659,9 +1671,9 @@ fn finish_run(rule: Rule, dry_run: bool, run_id: str, started: str, status: str,
         categories: cats.clone()
         errors: errors.clone()
     }
-    let _ = state_dir
+    let _ = home
     if app.history.logging_enabled() {
-        append_log(home.clone(), ScheduleLogEntry {
+        append_log_in(state_dir, ScheduleLogEntry {
             ts: finished.clone()
             schedule_run_id: run_id.clone()
             rule: rule.name.clone()

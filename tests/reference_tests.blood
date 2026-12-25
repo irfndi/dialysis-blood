@@ -54,16 +54,14 @@ test "bundled corpora tsv stays in sync with embedded data" {
     assert appx == 34u64
     provide { std.sys.Host } {
         let w11 = try { std.sys.Fs.read_text("corpora/win11debloat/apps.tsv".clone())? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
-        if !w11.is_empty() {
-            let rows = w11.lines().filter { l => !l.starts_with("#".clone()) && !l.trim().is_empty() }
-            assert rows.len() == 164u64
-        }
+        assert !w11.is_empty()
+        let rows = w11.lines().filter { l => !l.starts_with("#".clone()) && !l.trim().is_empty() }
+        assert rows.len() == 164u64
         let wt = try { std.sys.Fs.read_text("corpora/winutil/apps.tsv".clone())? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
-        if !wt.is_empty() {
-            let rows = wt.lines().filter { l => !l.starts_with("#".clone()) && !l.trim().is_empty() }
-            assert rows.len() == 242u64
-        }
+        assert !wt.is_empty()
+        let wrows = wt.lines().filter { l => !l.starts_with("#".clone()) && !l.trim().is_empty() }
+        assert wrows.len() == 242u64
         let lic = try { std.sys.Fs.read_text("corpora/winutil/LICENSE".clone())? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
-        if !lic.is_empty() { assert lic.contains("MIT License") }
+        assert lic.contains("MIT License")
     }
 }

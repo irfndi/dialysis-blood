@@ -559,25 +559,6 @@ test "tui report-only rows are labelled, unselectable and never toggled" {
     }
 }
 
-test "tui rows mark report-only categories as non-selectable" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("dialysis-tui-rows")?
-        defer t.close()?
-        let rows = build_rows(t.path())
-        let report_rows: u64 = 0
-        let i: u64 = 0
-        for r in rows.clone() {
-            if r.id.starts_with("report.") {
-                report_rows += 1u64
-                assert !r.selectable
-                assert r.status.starts_with("report only".clone())
-                assert (default_mask(rows.clone()) >> i) & 1u64 == 0u64
-            }
-            i += 1u64
-        }
-        assert report_rows > 0u64
-    }
-}
 test "tui automation screen lists rules with next run and last result" {
     let rows = Vec.new<Row>()
     let autos = Vec.new<app.schedule.AutoRow>()

@@ -400,8 +400,8 @@ write(".gl-117/config.cfg", 16)
 PYFIX
 printf '# mole whitelist\n# mole_whitelist_format=2\n~/.cache/thumbnails\n' > "$HOME2/.config/mole/whitelist"
 
-"$ALIAS/mo" --version | grep -q "mole" || fail "mo --version"
-"$ALIAS/mole" --help | grep -q "Mole-compatible" || fail "mole --help"
+"$ALIAS/mo" --version | grep "mole" >/dev/null || fail "mo --version"
+"$ALIAS/mole" --help | grep "Mole-compatible" >/dev/null || fail "mole --help"
 "$ALIAS/mo" clean --dry-run > "$TMP/mo_dry.out" 2> "$TMP/mo_dry.err" || fail "mo clean --dry-run exit"
 grep -Eq 'cache\.user +1 items' "$TMP/mo_dry.out" || fail "mole whitelist was not applied"
 [ -f "$HOME2/.cache/thumbnails/a.png" ] || fail "mo dry-run deleted files"
@@ -759,12 +759,12 @@ mkdir -p "$HOMEM/.config/mole"
 printf '~/Projects/proj\n' > "$HOMEM/.config/mole/purge_paths"
 
 # completion for both front-ends
-"$ALIAS/mo" completion bash | grep -q "complete -F _mole_completion mo mole" || fail "mo completion bash"
-"$ALIAS/mo" completion zsh | grep -q "compdef _mole mo mole" || fail "mo completion zsh"
-"$ALIAS/mo" completion fish | grep -q "complete -c mole" || fail "mo completion fish"
-"$BIN" completion bash | grep -q "complete -F _dialysis_completion dialysis" || fail "dialysis completion bash"
-"$BIN" completion zsh | grep -q "compdef _dialysis dialysis" || fail "dialysis completion zsh"
-"$BIN" completion fish | grep -q "complete -c dialysis" || fail "dialysis completion fish"
+"$ALIAS/mo" completion bash | grep "complete -F _mole_completion mo mole" >/dev/null || fail "mo completion bash"
+"$ALIAS/mo" completion zsh | grep "compdef _mole mo mole" >/dev/null || fail "mo completion zsh"
+"$ALIAS/mo" completion fish | grep "complete -c mole" >/dev/null || fail "mo completion fish"
+"$BIN" completion bash | grep "complete -F _dialysis_completion dialysis" >/dev/null || fail "dialysis completion bash"
+"$BIN" completion zsh | grep "compdef _dialysis dialysis" >/dev/null || fail "dialysis completion zsh"
+"$BIN" completion fish | grep "complete -c dialysis" >/dev/null || fail "dialysis completion fish"
 set +e
 "$ALIAS/mo" completion powershell >/dev/null 2>&1; code=$?
 set -e
@@ -842,10 +842,10 @@ for path in sys.argv[1:3]:
     assert len(ff) == 1 and ff[0]["id"] == "Mozilla.Firefox", d["matches"]
 assert os.path.exists(os.path.join(sys.argv[3], ".local/share/applications/firefox.desktop")), "reference preview removed an app"
 PYUR
-"$ALIAS/mo" uninstall --references | grep -q "read-only preview" || fail "uninstall --references text output"
+"$ALIAS/mo" uninstall --references | grep "read-only preview" >/dev/null || fail "uninstall --references text output"
 
 # purge: age, nested repo, deploy-key guards, --paths, permanent deletion
-"$ALIAS/mo" purge --paths | grep -q "Projects/proj" || fail "mo purge --paths"
+"$ALIAS/mo" purge --paths | grep "Projects/proj" >/dev/null || fail "mo purge --paths"
 PURGE_DRY="$TMP/purge-dry.json"
 "$ALIAS/mo" purge "$HOMEM/Projects/proj" "$HOMEM/Projects/proj2" --dry-run --json > "$PURGE_DRY" || fail "mo purge --dry-run"
 python3 - "$PURGE_DRY" "$HOMEM" <<'PYP'
@@ -895,7 +895,7 @@ items = {i["path"]: i for i in d["items"]}
 assert items["fontconfig-refresh"]["status"] == "done", items
 assert items["dns-cache"]["status"] == "report", items
 PYO2
-"$ALIAS/mo" optimize --whitelist | grep -q "Dialysis whitelist" || fail "mo optimize --whitelist"
+"$ALIAS/mo" optimize --whitelist | grep "Dialysis whitelist" >/dev/null || fail "mo optimize --whitelist"
 
 # slim is report-only and never changes files
 "$ALIAS/mo" slim --json > "$TMP/slim.json" || fail "mo slim"
