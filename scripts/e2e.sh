@@ -566,6 +566,66 @@ python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); items=[i for i in d
 [ -f "$HOME2/.cache/rulecache/keep.bin" ] || fail "protect_subpaths was ignored"
 [ -f "$HOME2/.cache/rulecache/keep/Login Data" ] || fail "credential file was removed"
 
+mkdir -p "$HOME2/.cache/selcache" "$HOME2/.cache/procguard"
+printf 'aaaa' > "$HOME2/.cache/selcache/a.bin"
+printf 'bbbb' > "$HOME2/.cache/selcache/b.txt"
+printf 'kkkk' > "$HOME2/.cache/selcache/keep.bin"
+cat > "$TMP/selectors.toml" <<'RULES'
+[[rules]]
+name = "selector_cache"
+pattern = "*"
+path = "${HOME}/.cache/selcache"
+match_type = "glob"
+selectors = ["suffix:.bin", "except:keep.bin"]
+RULES
+cat > "$TMP/toolrule.toml" <<'RULES'
+[[rules]]
+name = "tool_cache"
+pattern = "*"
+path = "${HOME}/.cache/selcache"
+match_type = "glob"
+selectors = ["tool:dialysis-no-such-tool"]
+RULES
+cat > "$TMP/procguard.toml" <<'RULES'
+[rule]
+id = "procguard"
+name = "Proc Guard"
+category = "test"
+risk = "safe"
+platform = "linux"
+locking_processes = ["sleep"]
+
+[targets]
+paths = [
+    { path = "${HOME}/.cache/procguard/*", matcher = "glob" },
+]
+RULES
+"$BIN" rules --rules-path "$TMP/selectors.toml" --json > "$TMP/selectors.json" || fail "selectors rules report"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["accepted"]==1 and d["rules"][0]["selectors"]==["suffix:.bin","except:keep.bin"], d' "$TMP/selectors.json"
+"$BIN" clean --rules-path "$TMP/selectors.toml" --dry-run --json > "$TMP/selectors_dry.json" || fail "selectors dry-run"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); items=[i for i in d["items"] if i["category"]=="rule.selector_cache"]; assert len(items)==1 and items[0]["path"].endswith("selcache/a.bin"), items' "$TMP/selectors_dry.json"
+"$BIN" clean --rules-path "$TMP/selectors.toml" --yes > "$TMP/selectors_real.out" || fail "selectors clean"
+[ ! -f "$HOME2/.cache/selcache/a.bin" ] || fail "selector candidate not removed"
+[ -f "$HOME2/.cache/selcache/b.txt" ] || fail "suffix selector removed non-matching file"
+[ -f "$HOME2/.cache/selcache/keep.bin" ] || fail "except selector removed excluded file"
+set +e
+"$BIN" clean --rules-path "$TMP/toolrule.toml" --dry-run --json > "$TMP/toolrule.json"; code=$?
+set -e
+[ "$code" = "4" ] || fail "tool selector skip exit $code (want 4)"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); items=[i for i in d["items"] if i["category"]=="rule.tool_cache"]; assert items and items[0]["status"]=="skipped" and "required tool not installed" in items[0]["reason"], items' "$TMP/toolrule.json"
+[ -f "$HOME2/.cache/selcache/keep.bin" ] || fail "tool-gated rule deleted files"
+printf 'pppp' > "$HOME2/.cache/procguard/p.bin"
+sleep 30 &
+SLEEP_PID=$!
+set +e
+"$BIN" clean --rules-path "$TMP/procguard.toml" --yes --json > "$TMP/procguard.json"; code=$?
+set -e
+kill "$SLEEP_PID" 2>/dev/null || true
+wait "$SLEEP_PID" 2>/dev/null || true
+[ "$code" = "4" ] || fail "locking-process guard exit $code (want 4)"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); items=[i for i in d["items"] if i["category"]=="rule.procguard"]; assert items and "sleep is running" in items[0]["reason"], items' "$TMP/procguard.json"
+[ -f "$HOME2/.cache/procguard/p.bin" ] || fail "rule deleted files while locking process was running"
+
 mkdir -p "$TMP/fakebin"
 printf '#!/bin/sh\nsleep 5\n' > "$TMP/fakebin/journalctl"
 chmod +x "$TMP/fakebin/journalctl"

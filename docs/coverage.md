@@ -88,7 +88,7 @@ Windows-only; the count is the Windows-host funnel result.
 | M3 (shipped catalog) | Windows catalog (DIAL-7 + cleanmgr/Scoop/Winget/Chocolatey); leftovers/uninstall remain M5 |
 | M4 (shipped catalog) | macOS catalog (mole main + Homebrew/Xcode); Pearcleaner leftovers remain M5 |
 | M5 (commands shipped) | `purge`, `installer`, `uninstall`, `optimize`, report-only `slim`, `completion`; `find` analyzer suite (Czkawka) remains |
-| M6 (shipped loaders) | Data-driven rule engine: user-supplied winapp2.ini + CleanerML XML + mcdu/FreeMyDisk TOML fenced by the shared funnel; selectors remain INF-02 |
+| M6 (shipped loaders) | Data-driven rule engine: user-supplied winapp2.ini + CleanerML XML + mcdu/FreeMyDisk TOML fenced by the shared funnel; selectors (INF-02) and the per-OS process registry (INF-03) are shared with the built-in catalog |
 
 ## mole-macOS (main)
 
@@ -138,7 +138,7 @@ Windows-only; the count is the Windows-host funnel result.
 | yay / paru build caches | Covered | cache.package | opt-in |
 | JS toolchain caches (npm, yarn, pnpm, bun, deno, webpack, etc.) | Covered | cache.devtools | corepack/expo/turbo/parcel/oh-my-zsh cache added; alternate bun caches (`~/.cache/.bun/install/cache`, `~/.cache/bun`) and `~/.npm/_npx` added from dogfooding |
 | Python caches (pip, uv, poetry, pyenv, rbenv, ruff, mypy, pre-commit) | Covered | cache.devtools | added |
-| Go build cache + module cache via go tool | Partial | cache.devtools | modcache tool selector TODO LX-03; `~/.cache/gotmp` and `~/.cache/golangci-lint` covered |
+| Go build cache + module cache via go tool | Partial | cache.devtools | `tool:go` selector available to rules (INF-02); `~/.cache/gotmp` and `~/.cache/golangci-lint` covered |
 | Rust/Cargo/rustup caches | Covered | cache.devtools | added; ffmpeg-sys/fframes crate caches covered |
 | Zig cache | Covered | cache.devtools | added |
 | PHP/Ruby/Perl/Elixir/OCaml caches | Covered | cache.devtools | added |
