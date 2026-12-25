@@ -1484,7 +1484,7 @@ fn macos_categories() -> Vec<Category> {
         tier: 1u8
         default_on: true
         privilege: "user"
-        description: "Homebrew, npm/bun, pip/uv, Xcode DerivedData, CoreSimulator, Go, Cargo, Rust and JetBrains caches"
+        description: "Homebrew, npm/bun, pip/uv, ~/.cache allow-list, Xcode DerivedData, CoreSimulator, Go, Cargo, Rust and JetBrains caches"
         roots: [
             home_root("Library/Caches/Homebrew"),
             home_root(".npm"),
@@ -1519,6 +1519,53 @@ fn macos_categories() -> Vec<Category> {
             home_root(".cache/node-gyp"),
             home_root(".cache/electron"),
             home_root(".cache/Homebrew/downloads"),
+            home_root(".cache/.bun/install/cache"),
+            home_root(".cache/bun"),
+            home_root(".cache/eslint"),
+            home_root(".cache/prettier"),
+            home_root(".cache/vite"),
+            home_root(".cache/webpack"),
+            home_root(".cache/typescript"),
+            home_root(".cache/prisma"),
+            home_root(".cache/sccache"),
+            home_root(".cache/pypoetry/cache"),
+            home_root(".cache/pypoetry/artifacts"),
+            home_root(".cache/pre-commit"),
+            home_root(".cache/ruff"),
+            home_root(".cache/mypy"),
+            home_root(".cache/zig"),
+            home_root(".cache/composer"),
+            home_root(".composer/cache"),
+            home_root(".bundle/cache"),
+            home_root(".gem/specs"),
+            home_root(".cpan/build"),
+            home_root(".hex/cache"),
+            home_root(".opam/download-cache"),
+            home_root(".cache/terraform"),
+            home_root(".kube/cache/discovery"),
+            home_root(".kube/cache/http"),
+            home_root(".docker/buildx/cache"),
+            home_root(".cache/gitlab-runner"),
+            home_root(".github/cache"),
+            home_root(".circleci/cache"),
+            home_root(".sonar/cache"),
+            home_root(".cache/mise"),
+            home_root(".cache/node/corepack"),
+            home_root(".cache/expo"),
+            home_root(".cache/turbo"),
+            home_root(".cache/parcel"),
+            home_root(".oh-my-zsh/cache"),
+            home_root(".cache/bazel"),
+            home_root(".cache/fframes-tmp"),
+            home_root(".cache/ffmpeg-sys-fframes"),
+            home_root(".cache/gotmp"),
+            home_root(".cache/golangci-lint"),
+            home_root(".cache/blood"),
+            home_root(".cache/gh"),
+            home_root(".cache/omarchy"),
+            home_root(".node-gyp"),
+            home_root(".pyenv/cache"),
+            home_root(".rbenv/cache"),
         ]
         procs: []
         is_command: false
@@ -2222,17 +2269,34 @@ fn path_related(a: str, b: str) -> bool {
     app.safety.is_strict_descendant(a.clone(), b.clone()) || app.safety.is_strict_descendant(b.clone(), a.clone())
 }
 
-/// Root ownership table for the current platform. The most specific
+fn category_index_in(cats: Vec<Category>, id: str) -> u64 {
+    let idx: u64 = 0
+    for c in cats {
+        if c.id == id { return idx }
+        idx += 1u64
+    }
+    0u64
+}
+
+fn category_idx(id: str) -> u64 {
+    category_index_in(categories(), id)
+}
+
+pub fn category_index_for(p: app.platform.Platform, id: str) -> u64 {
+    category_index_in(categories_for(p), id)
+}
+
+/// Root ownership table for the given platform. The most specific
 /// (deepest) root wins, so narrow per-tool categories own their paths and
 /// broad catch-all categories like macOS cache.user never double-count or
 /// bypass their running-app guards.
-fn build_owner_roots(home: str) -> Vec<OwnerRoot> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+pub fn owner_roots_for(p: app.platform.Platform, home: str) -> Vec<OwnerRoot> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let out = Vec.new<OwnerRoot>()
-    let cats = categories()
+    let cats = categories_for(p.clone())
     let idx: u64 = 0
     for c in cats {
         if !c.is_command {
-            for r in expand_roots(c.clone(), home.clone()) {
+            for r in expand_roots_in(c.clone(), home.clone(), p.clone()) {
                 out.push(OwnerRoot { cat_idx: idx, cat_id: c.id.clone(), root: r.clone() })
             }
         }
@@ -2241,16 +2305,11 @@ fn build_owner_roots(home: str) -> Vec<OwnerRoot> needs { std.sys.Fs, std.sys.En
     out
 }
 
-fn category_idx(id: str) -> u64 {
-    let idx: u64 = 0
-    for c in categories() {
-        if c.id == id { return idx }
-        idx += 1u64
-    }
-    0u64
+fn build_owner_roots(home: str) -> Vec<OwnerRoot> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    owner_roots_for(app.platform.host(), home)
 }
 
-fn owner_of(roots: Vec<OwnerRoot>, path: str, self_idx: u64) -> u64 {
+pub fn owner_of(roots: Vec<OwnerRoot>, path: str, self_idx: u64) -> u64 {
     let best_idx = self_idx
     let best_len: u64 = 0
     for o in roots {
@@ -2264,31 +2323,53 @@ fn owner_of(roots: Vec<OwnerRoot>, path: str, self_idx: u64) -> u64 {
     best_idx
 }
 
-fn build_blocked_roots(home: str, snap: app.process_registry.ProcessSnapshot) -> Vec<BlockedRoot> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+fn collect_guard_names(p: app.platform.Platform) -> Vec<str> {
+    let names = Vec.new<str>()
+    for c in categories_for(p) {
+        if c.is_command { continue }
+        for pn in c.procs.clone() {
+            let same = false
+            for n in names.clone() { if n == pn { same = true } }
+            if !same { names.push(pn.clone()) }
+        }
+    }
+    names
+}
+
+fn detect_running_procs(names: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    let snap = app.process_registry.snapshot()
+    let out = Vec.new<str>()
+    for p in names {
+        if app.process_registry.running_in(snap.clone(), p.clone()) {
+            let same = false
+            for r in out.clone() { if r == p { same = true } }
+            if !same { out.push(p.clone()) }
+        }
+    }
+    out
+}
+
+pub fn blocked_roots_for(p: app.platform.Platform, home: str, running: Vec<str>) -> Vec<BlockedRoot> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let out = Vec.new<BlockedRoot>()
-    for c in categories() {
+    for c in categories_for(p.clone()) {
         if c.is_command || c.procs.len() == 0u64 { continue }
-        if !snap.known {
-            for r in expand_roots(c.clone(), home.clone()) {
-                out.push(BlockedRoot { root: r.clone(), reason: "process state unknown (skipping)".clone() })
-            }
-            continue
-        }
-        let running = Vec.new<str>()
-        for p in c.procs.clone() {
-            if app.process_registry.running_in(snap.clone(), p.clone()) {
+        let active = Vec.new<str>()
+        for pn in c.procs.clone() {
+            let is_up = false
+            for up in running.clone() { if up == pn { is_up = true } }
+            if is_up {
                 let same = false
-                for r in running.clone() { if r == p { same = true } }
-                if !same { running.push(p.clone()) }
+                for r in active.clone() { if r == pn { same = true } }
+                if !same { active.push(pn.clone()) }
             }
         }
-        if running.len() == 0u64 { continue }
-        for r in expand_roots(c.clone(), home.clone()) {
-            for p in browser_guard_procs(r.clone(), c.procs.clone()) {
+        if active.len() == 0u64 { continue }
+        for r in expand_roots_in(c.clone(), home.clone(), p.clone()) {
+            for pn in browser_guard_procs(r.clone(), c.procs.clone()) {
                 let is_up = false
-                for up in running.clone() { if up == p { is_up = true } }
+                for up in active.clone() { if up == pn { is_up = true } }
                 if is_up {
-                    let reason = p.clone()
+                    let reason = pn.clone()
                     reason.push(" is running")
                     out.push(BlockedRoot { root: r.clone(), reason: reason.clone() })
                     break
@@ -2297,6 +2378,38 @@ fn build_blocked_roots(home: str, snap: app.process_registry.ProcessSnapshot) ->
         }
     }
     out
+}
+
+fn blocked_roots_with_snapshot(p: app.platform.Platform, home: str, snap: app.process_registry.ProcessSnapshot) -> Vec<BlockedRoot> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if !snap.known {
+        let out = Vec.new<BlockedRoot>()
+        for c in categories_for(p.clone()) {
+            if c.is_command || c.procs.len() == 0u64 { continue }
+            for r in expand_roots_in(c.clone(), home.clone(), p.clone()) {
+                out.push(BlockedRoot { root: r.clone(), reason: "process state unknown (skipping)".clone() })
+            }
+        }
+        return out
+    }
+    let running = Vec.new<str>()
+    for pn in collect_guard_names(p.clone()) {
+        if app.process_registry.running_in(snap.clone(), pn.clone()) {
+            let same = false
+            for r in running.clone() { if r == pn { same = true } }
+            if !same { running.push(pn.clone()) }
+        }
+    }
+    blocked_roots_for(p, home, running)
+}
+
+fn build_blocked_roots(home: str) -> Vec<BlockedRoot> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let names = collect_guard_names(app.platform.host())
+    let running = detect_running_procs(names)
+    blocked_roots_for(app.platform.host(), home, running)
+}
+
+pub fn guard_reason_for(p: app.platform.Platform, home: str, path: str, running: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    blocked_reason(blocked_roots_for(p, home, running), path)
 }
 
 fn blocked_reason(roots: Vec<BlockedRoot>, path: str) -> str {
@@ -2320,9 +2433,12 @@ fn root_matches_scope(root: str, scope: Vec<str>) -> bool {
 pub fn browser_guard_procs(root: str, all: Vec<str>) -> Vec<str> {
     let low = std.text.lower(root.clone())
     let wanted = Vec.new<str>()
+    let exact = guard_proc_for_root(root.clone())
+    if !exact.is_empty() {
+        wanted.push(std.text.lower(exact))
+    }
     if low.contains("mozilla") || low.contains("firefox") {
         wanted.push("firefox".clone())
-        wanted.push("firefox-esr".clone())
     } else if low.contains("brave") {
         wanted.push("brave".clone())
     } else if low.contains("chromium") {
@@ -2330,17 +2446,25 @@ pub fn browser_guard_procs(root: str, all: Vec<str>) -> Vec<str> {
     } else if low.contains("chrome") {
         wanted.push("chrome".clone())
     } else if low.contains("edge") {
-        wanted.push("msedge".clone())
+        wanted.push("edge".clone())
     } else if low.contains("vivaldi") {
-        wanted.push("vivaldi-bin".clone())
+        wanted.push("vivaldi".clone())
+    } else if low.contains("safari") {
+        wanted.push("safari".clone())
     } else if low.contains("/zen") || low.contains("\\zen") {
         wanted.push("zen".clone())
-        wanted.push("zen-bin".clone())
     }
     let out = Vec.new<str>()
     for p in all.clone() {
+        let pl = std.text.lower(p.clone())
+        let hit = false
         for w in wanted.clone() {
-            if p == w { out.push(p.clone()) }
+            if pl.contains(w.clone()) { hit = true }
+        }
+        if hit {
+            let seen = false
+            for e in out.clone() { if e == p { seen = true } }
+            if !seen { out.push(p.clone()) }
         }
     }
     if out.len() == 0u64 { return all.clone() }
@@ -2357,7 +2481,7 @@ pub struct ScanCtx {
 /// multi-category scan does not rebuild them for every category.
 pub fn scan_ctx(home: str) -> ScanCtx needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let snap = app.process_registry.snapshot()
-    ScanCtx { owner_roots: build_owner_roots(home.clone()), blocked_roots: build_blocked_roots(home.clone(), snap.clone()), proc_snapshot: snap }
+    ScanCtx { owner_roots: build_owner_roots(home.clone()), blocked_roots: blocked_roots_with_snapshot(app.platform.host(), home.clone(), snap.clone()), proc_snapshot: snap }
 }
 
 /// Enumerates and validates deletion candidates for one category.

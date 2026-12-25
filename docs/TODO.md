@@ -144,11 +144,17 @@ engine. Checkbox items are independent unless marked "depends on".
       saved state, Trash, user temp. Covered: Library Caches/Logs, generic
       Application Support cache leaves (`cache.app_support`), sandbox
       container caches (`cache.containers`), saved state, Trash and user temp;
-      protected bundle IDs are skipped and running apps guarded.
+      protected bundle IDs are skipped and running apps guarded. Overlapping
+      roots are deduplicated by the most specific owning category, so
+      `cache.user` neither double-counts nor deletes a running browser's cache
+      (issue #18).
 - [x] **MAC-02** Browsers + Electron apps.
 - [x] **MAC-03** Homebrew cache, npm/pnpm/yarn/pip/uv/bun/Go/Rust,
-      `~/.cache` allow-list, Xcode DerivedData/Archives/Simulator/DeviceSupport,
-      AI CLI old versions and opt-in old rustup toolchains.
+      `~/.cache` per-app allow-list matching the Linux catalog, Xcode
+      DerivedData/Archives/Simulator/DeviceSupport, AI CLI old versions and
+      opt-in old rustup toolchains; the TUI starts with the same tier-1
+      defaults as the CLI and leaves tier-2 opt-in rows unchecked (issues
+      #19, #20).
 - [x] **MAC-04** Installers + project `purge`: `installers` validates
       `.dmg/.pkg/.mpkg/.iso/.xip` headers and routes to Trash; `purge` applies
       age, nested-repo, empty and deploy-key guards and reads
@@ -170,7 +176,12 @@ engine. Checkbox items are independent unless marked "depends on".
 - [ ] **AN-01** Interactive tree, treemap, apparent vs disk size, hardlink
       dedupe, archive browsing, JSON/CSV export. Progress: `analyze
       --interactive/--tree/--treemap/--csv` with apparent vs allocated disk
-      bytes and hardlink-deduplicated totals; archive browsing remains.
+      bytes and hardlink-deduplicated totals; headline totals cover the whole
+      tree and truncated lists are labelled `top N of M`; `--no-color` is
+      accepted and the scan is single-pass (no double traversal). Remaining
+      cost is an honest single-threaded full-tree stat walk: very large homes
+      still take minutes, and `--json` pays the same scan cost (issue #21).
+      Archive browsing remains.
 - [x] **AN-02** Scan-result cache for fast rescans: `find --use-cache` /
       `--cache-file FILE` stores per-directory JSON entries keyed by mtime;
       `--refresh-cache` rebuilds and `--no-cache` disables. (Czkawka)
@@ -288,18 +299,28 @@ under `corpora/mcdu/`.
       Scheduler) plus `emit --cron`, dry-run-first rules, per-run `max_bytes`
       and `min_age_days` guards, TUI Automation screen, and agent plan/apply
       with `--json` schemas plus `dialysis agent-doc` / `docs/agent-usage.md`.
-- [ ] **DD-15 (P3)** `uninstall` inventory is implemented (desktop entries,
-      macOS app bundles, Windows uninstall registry); Win11Debloat/WinUtil
-      reference lists are not bundled.
+- [x] **DD-15 (P3)** Bundled the MIT Win11Debloat (`corpora/win11debloat/`,
+      164 App entries) and WinUtil (`corpora/winutil/`, 242 app entries + 34
+      Store packages) reference lists with LICENSE files, provenance headers
+      and attribution in `corpora/README.md`; embedded via
+      `src/reference_data.blood` (`scripts/sync-reference-lists.py`). Added the
+      read-only `uninstall --references [--json]` preview for `mo`/`mole`,
+      `dialysis uninstall` and macOS (Windows inventory, macOS bundles, Linux
+      desktop entries) that reports installed matches and never deletes.
+      Win11Debloat presets are excluded (UI selection groups).
 - [x] **DD-16 (P2)** Czkawka media finders: `similar-images`, `similar-videos`,
       `same-music`, `bad-extensions`, `video-optimizer`, `exif-remover`; the
       Czkawka subcommand names `image`, `music` and `video` are accepted as
       aliases. Verified by `scripts/dropin-e2e.sh`.
 - [x] **DD-17 (P3)** Czkawka `find big` sort/limit mode matched: `-J` /
       `--smallest` orders matches smallest-first; `-n` limit applies.
-- [ ] **DD-18 (P3)** Windows release zip ships only `dialysis.exe`; Scoop shims
-      provide `mo`/`mole`/`bleachbit`, but there are no `mo.exe`/`mole.exe`
-      copies in `dialysis-windows-x64.zip` for a manual unzip install.
+- [x] **DD-18 (P3)** `scripts/package-windows-zip.sh` builds
+      `dialysis-windows-x64.zip` with `dialysis.exe` plus `mo.exe`, `mole.exe`
+      and `bleachbit.exe` copies, so `argv[0]` dispatch works from an unzipped
+      folder. Used by `.github/workflows/release.yml` (with a zip-content
+      guard) and verified by `scripts/dropin-e2e.sh --wine`. Homebrew/AUR/Scoop
+      manifests still install only `dialysis` and create their own
+      symlinks/shims (PR #37 kept; asserted in `packaging.yml` and the e2e).
 - [x] **DD-19 (P3)** `~/.config/mole/whitelist_optimize` is read and merged
       into optimize; `mo optimize --whitelist` lists it. Interactive editors are
       excluded (see DD-02).
