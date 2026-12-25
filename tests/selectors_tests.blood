@@ -195,3 +195,25 @@ test "rule TOML selectors parse and scan through the funnel" {
         assert scan2.skipped_reason.contains("required tool not installed")
     }
 }
+
+test "scan_rule skips process snapshots for rules without locking processes" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-rule-lock")?
+        defer t.close()?
+        let home = t.path()
+        let root = app.catalog.join2(home.clone(), ".cache/lockcache".clone())
+        std.sys.Fs.make_dir_all(root.clone())?
+        write_file(app.catalog.join2(root.clone(), "a.bin".clone()), "aaaa".clone())
+        let unlocked = app.rules.make_rule("lockfree".clone(), root.clone(), "*".clone(), "glob".clone(), "".clone(), "safe".clone())
+        let scan = app.rules.scan_rule(unlocked, home.clone(), [])
+        assert scan.skipped_reason.is_empty()
+        assert scan.candidates.len() == 1u64
+        let snap = app.process_registry.snapshot()
+        let running = if snap.known && snap.names.len() > 0u64 { snap.names[0].clone() } else { "dialysis-absent-process-xyz".clone() }
+        let locked = app.rules.make_rule("lockaware".clone(), root, "*".clone(), "glob".clone(), "".clone(), "safe".clone())
+        locked.locking_processes.push(running)
+        let scan2 = app.rules.scan_rule(locked, home, [])
+        assert !scan2.skipped_reason.is_empty()
+        assert scan2.candidates.len() == 0u64
+    }
+}

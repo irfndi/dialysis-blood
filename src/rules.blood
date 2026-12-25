@@ -1624,10 +1624,12 @@ pub fn scan_rule(rule: Rule, home: str, whitelist: Vec<str>) -> RuleScan needs {
     let refused = Vec.new<app.catalog.ItemResult>()
     let whitelisted = Vec.new<app.catalog.ItemResult>()
     let skipped = ""
-    let snap = app.process_registry.snapshot()
-    let lock_skip = app.process_registry.locking_skip_reason(snap, rule.locking_processes.clone())
-    if !lock_skip.is_empty() {
-        return RuleScan { rule: rule.clone(), candidates: cands, refused, whitelisted, skipped_reason: lock_skip }
+    if rule.locking_processes.len() > 0u64 {
+        let snap = app.process_registry.snapshot()
+        let lock_skip = app.process_registry.locking_skip_reason(snap, rule.locking_processes.clone())
+        if !lock_skip.is_empty() {
+            return RuleScan { rule: rule.clone(), candidates: cands, refused, whitelisted, skipped_reason: lock_skip }
+        }
     }
     let p = app.platform.host()
     let expanded_selectors = Vec.new<app.selectors.Selector>()
