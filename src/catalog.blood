@@ -2313,7 +2313,7 @@ pub fn owner_of(roots: Vec<OwnerRoot>, path: str, self_idx: u64) -> u64 {
     let best_idx = self_idx
     let best_len: u64 = 0
     for o in roots {
-        if !path_related(path.clone(), o.root.clone()) { continue }
+        if !path_related(path, o.root) { continue }
         let l = o.root.len()
         if l > best_len || (l == best_len && o.cat_idx < best_idx) {
             best_len = l
@@ -2321,6 +2321,25 @@ pub fn owner_of(roots: Vec<OwnerRoot>, path: str, self_idx: u64) -> u64 {
         }
     }
     best_idx
+}
+
+/// Owner roots that can claim a path under `base`: any root unrelated to
+/// `base` cannot be an ancestor or descendant of `base/child`, so the
+/// per-entry ownership check only walks this subset.
+fn owner_roots_under(roots: Vec<OwnerRoot>, base: str) -> Vec<OwnerRoot> {
+    let out = Vec.new<OwnerRoot>()
+    for o in roots {
+        if path_related(base, o.root) { out.push(o.clone()) }
+    }
+    out
+}
+
+fn blocked_roots_under(roots: Vec<BlockedRoot>, base: str) -> Vec<BlockedRoot> {
+    let out = Vec.new<BlockedRoot>()
+    for b in roots {
+        if path_related(base, b.root) { out.push(b.clone()) }
+    }
+    out
 }
 
 fn collect_guard_names(p: app.platform.Platform) -> Vec<str> {
@@ -2572,14 +2591,14 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
         if !path_exists(root.clone()) { continue }
         let root_st = try { std.sys.Fs.lstat(root.clone())? } catch { std.sys.IoError { .. } => continue }
         if root_st.kind == .File {
-            if owner_of(owner_roots.clone(), root.clone(), self_idx) != self_idx { continue }
-            let blocked = blocked_reason(blocked_roots.clone(), root.clone())
+            if owner_of(owner_roots, root.clone(), self_idx) != self_idx { continue }
+            let blocked = blocked_reason(blocked_roots, root.clone())
             if !blocked.is_empty() {
                 if blocked_seen.is_empty() { blocked_seen = blocked.clone() }
                 whitelisted.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "skipped", reason: blocked })
                 continue
             }
-            if app.safety.is_whitelisted(root.clone(), whitelist.clone()) {
+            if app.safety.is_whitelisted(root.clone(), whitelist) {
                 whitelisted.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "skipped", reason: "whitelisted".clone() })
                 continue
             }
@@ -2615,6 +2634,8 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
             }
         }
         let entries = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => continue }
+        let local_owners = owner_roots_under(owner_roots, root.clone())
+        let local_blocked = blocked_roots_under(blocked_roots, root.clone())
         for e in entries {
             if p == .MacOs && cat.id == "cache.user" {
                 if is_protected_bundle(e.name.clone()) {
@@ -2624,8 +2645,8 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
                 }
             }
             let path = app.platform.join(p, root.clone(), e.name.clone())
-            if owner_of(owner_roots.clone(), path.clone(), self_idx) != self_idx { continue }
-            let blocked = blocked_reason(blocked_roots.clone(), path.clone())
+            if owner_of(local_owners, path.clone(), self_idx) != self_idx { continue }
+            let blocked = blocked_reason(local_blocked, path.clone())
             if !blocked.is_empty() {
                 if blocked_seen.is_empty() { blocked_seen = blocked.clone() }
                 whitelisted.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "skipped", reason: blocked })
@@ -2668,7 +2689,7 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
                     if !path_exists(corresponding_file(path.clone())) { continue }
                 }
             }
-            if app.safety.is_whitelisted(path.clone(), whitelist.clone()) {
+            if app.safety.is_whitelisted(path.clone(), whitelist) {
                 whitelisted.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "skipped", reason: "whitelisted".clone() })
                 continue
             }
