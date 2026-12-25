@@ -139,7 +139,7 @@ pub fn select_categories(opts: CleanOpts, cats: Vec<app.catalog.Category>) -> Se
         }
     }
     let final = Vec.new<app.catalog.Category>()
-    for c in app.catalog.categories() {
+    for c in cats {
         let wanted = false
         for s in selected {
             if s.id == c.id { wanted = true }

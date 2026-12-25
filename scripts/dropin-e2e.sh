@@ -123,16 +123,31 @@ else
   HOME_FS="$(readlink -f "$(win_unix "$WINPROFILE")")"
   TEMP_FS="$(readlink -f "$(win_unix "$WINTEMP")")"
 
-  ALIASES="$TMP/winbin"
-  mkdir -p "$ALIASES"
-  cp "$BIN" "$ALIASES/dialysis.exe"
-  for a in mo mole bleachbit; do cp "$BIN" "$ALIASES/$a.exe"; done
+  step "windows release zip ships alias copies"
+  WINZIP="$TMP/winzip"
+  mkdir -p "$WINZIP"
+  bash "$ROOT/scripts/package-windows-zip.sh" "$BIN" "$TMP/dialysis-windows-x64.zip" > "$TMP/winzip.log"
+  python3 - "$TMP/dialysis-windows-x64.zip" "$WINZIP" "$BIN" <<'PY'
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = set(z.namelist())
+want = {"dialysis.exe", "mo.exe", "mole.exe", "bleachbit.exe"}
+assert names == want, names
+data = open(sys.argv[3], "rb").read()
+for n in sorted(names):
+    assert z.read(n) == data, f"{n} is not a copy of dialysis.exe"
+z.extractall(sys.argv[2])
+PY
+  chmod +x "$WINZIP"/*.exe
   python3 - "$ROOT/packaging/scoop/dialysis.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))
-names = {entry[1] for entry in m["bin"]}
-assert {"dialysis", "mo", "mole", "bleachbit"} <= names, names
+entries = m["bin"]
+names = {entry[1] for entry in entries}
+assert {"dialysis", "mo", "mole", "bleachbit"} <= names, entries
+assert all(entry[0] == "dialysis.exe" for entry in entries), entries
 PY
+  ALIASES="$WINZIP"
   MO_CMD=(wine "$ALIASES/mo.exe")
   MOLE_CMD=(wine "$ALIASES/mole.exe")
   BB_CMD=(wine "$ALIASES/bleachbit.exe")
@@ -190,6 +205,8 @@ write(home, "Downloads/keep.txt", b"keep")
 write(home, ".local/share/applications/example-app.desktop",
       "[Desktop Entry]\nName=Example App\nExec=/opt/example\n")
 write(home, ".local/share/applications/keep.desktop", "[Desktop Entry]\nName=Keep\nExec=/opt/keep\n")
+write(home, ".local/share/applications/firefox.desktop",
+      "[Desktop Entry]\nName=Firefox\nExec=/usr/bin/firefox\n")
 write(home, ".cache/example-app/cache.bin", b"y" * 500)
 write(home, ".config/example-app/settings.json", b"{}")
 write(home, "Projects/proj/node_modules/pkg/a.js", b"a" * 1000, old)
@@ -401,6 +418,31 @@ assert any(i["path"].endswith("example-app.desktop") for i in d["items"] if i["s
 PY
   [ -d "$HOME_FS/.config/example-app" ] || fail "mo uninstall dry run removed leftovers"
 fi
+step "uninstall reference-list preview"
+"${MO_CMD[@]}" uninstall --references > "$TMP/mo-uninstall-refs.out" || fail "mo uninstall --references"
+grep -q "uninstall references (read-only preview)" "$TMP/mo-uninstall-refs.out" || fail "mo uninstall --references text header"
+grep -q "nothing is removed" "$TMP/mo-uninstall-refs.out" || fail "mo uninstall --references preview note"
+"${MO_CMD[@]}" uninstall --references --json > "$TMP/mo-uninstall-refs.json" || fail "mo uninstall --references --json"
+"${DIA_CMD[@]}" uninstall --references --json > "$TMP/dialysis-uninstall-refs.json" || fail "dialysis uninstall --references --json"
+python3 - "$TMP/mo-uninstall-refs.json" "$TMP/dialysis-uninstall-refs.json" "$MODE" "$HOME_FS" <<'PY'
+import json, sys
+for path in sys.argv[1:3]:
+    d = json.load(open(path))
+    assert d["command"] == "uninstall" and d["mode"] == "references" and d["read_only"] is True, d
+    lists = {l["name"]: l for l in d["lists"]}
+    assert lists["win11debloat"]["entries"] == 164, lists
+    assert lists["winutil"]["entries"] == 242, lists
+    assert lists["winutil-appx"]["entries"] == 34, lists
+    assert all(l["license"] == "MIT" for l in d["lists"]), d["lists"]
+    if sys.argv[3] == "native":
+        m = [x for x in d["matches"] if x["installed_name"] == "Firefox" and x["installed_path"].endswith("/firefox.desktop") and x["installed_path"].startswith(sys.argv[4])]
+        assert len(m) == 1 and m[0]["id"] == "Mozilla.Firefox" and m[0]["list"] == "winutil", d["matches"]
+PY
+if [ "$MODE" = "native" ]; then
+  grep -q "firefox" "$TMP/mo-uninstall-refs.out" || fail "uninstall --references did not report the installed fixture app"
+  [ -f "$HOME_FS/.local/share/applications/firefox.desktop" ] || fail "uninstall --references mutated fixture apps"
+fi
+expect_exit 1 "mo uninstall --references with app" -- "${MO_CMD[@]}" uninstall --references firefox
 "${MO_CMD[@]}" completion bash | grep -q "mo mole" || fail "mo completion bash"
 "${MO_CMD[@]}" completion zsh | grep -q "mo mole" || fail "mo completion zsh"
 "${MO_CMD[@]}" completion fish | grep -q "mole" || fail "mo completion fish"

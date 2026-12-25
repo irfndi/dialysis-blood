@@ -1,7 +1,7 @@
-Headline actionable coverage: overall **100.0%**; mole-macOS **100.0%**; mole-Linux **100.0%**; mole-Windows **100.0%**; BleachBit **100.0%**; BCUninstaller / Revo leftover rules **100.0%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **100.0%**; Stacer **100.0%**; gdu / dust / dua-cli **100.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **100.0%**; CLI compatibility — mole **100.0%**; CLI compatibility — BleachBit **100.0%**; CLI compatibility — Czkawka **100.0%**.
+Headline actionable coverage: overall **100.0%**; mole-macOS **100.0%**; mole-Linux **100.0%**; mole-Windows **100.0%**; BleachBit **100.0%**; BCUninstaller / Revo leftover rules **100.0%**; cleanmgr / Storage Sense **100.0%**; CCleaner / winapp2.ini **100.0%**; Czkawka / Krokiet **100.0%**; Stacer **100.0%**; gdu / dust / dua-cli **100.0%**; Package managers **100.0%**; Pearcleaner / AppCleaner **100.0%**; Win11Debloat / WinUtil reference lists **100.0%**; CLI compatibility — mole **100.0%**; CLI compatibility — BleachBit **100.0%**; CLI compatibility — Czkawka **100.0%**.
 # Dialysis coverage matrix
 
-Snapshot: 2026-12-24, measured against `main` after the wave-1 PRs, the read-only `find` family, the wave-2 macOS residuals and the wave-3 BleachBit parity pass. Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note).
+Snapshot: 2026-12-25, measured against `main` after the wave-1 PRs, the read-only `find` family, the wave-2 macOS residuals, the wave-3 BleachBit parity pass and the Windows zip aliases / reference-list bundle (DD-15, DD-18). Rows are cleanable categories/paths/commands from each upstream corpus; status is what `main` implements today. `Covered` = implemented and tested; `Partial` = some paths or opt-in only; `Missing` = not implemented (milestone in note); `Excluded` = intentionally not implemented (reason in note).
 
 Coverage metrics (computed by `python3 scripts/measure-coverage.py`):
 
@@ -50,10 +50,11 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | gdu / dust / dua-cli | 8 | 5 | 3 | 0 | 0 | 100.0% | 81.2% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
 | Pearcleaner / AppCleaner | 6 | 3 | 1 | 0 | 2 | 100.0% | 87.5% |
+| Win11Debloat / WinUtil reference lists | 5 | 3 | 0 | 0 | 2 | 100.0% | 100.0% |
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 18 | 1 | 0 | 2 | 100.0% | 97.4% |
-| **Overall** | **346** | **261** | **42** | **0** | **43** | **100.0%** | **93.1%** |
+| **Overall** | **351** | **264** | **42** | **0** | **45** | **100.0%** | **93.1%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -103,7 +104,7 @@ Windows-only; the count is the Windows-host funnel result.
 | Homebrew cache | Covered | cache.devtools | M4 |
 | Xcode DerivedData / Archives / Simulator / DeviceSupport | Covered | cache.devtools, xcode_archives, device_support | Archives/DeviceSupport opt-in |
 | AI coding CLI old versions | Partial | cache.ai_versions | Claude Code/Cursor Agent opt-in |
-| ~/.bun/install/cache, ~/.cache allow-list, ms-playwright-mcp, Caches/deno | Covered | cache.devtools | added after macOS dogfooding |
+| ~/.bun/install/cache, ~/.cache per-app allow-list (matching Linux), ms-playwright-mcp, Caches/deno | Covered | cache.devtools | added after macOS dogfooding (#20) |
 | Old rustup toolchains | Covered | rustup_toolchains | opt-in tier B; keeps active default and newest |
 | Trash ~/.Trash | Covered | trash | M4 |
 | User temp /private/tmp + per-user temp | Covered | tmp.user | M4 |
@@ -186,7 +187,7 @@ Windows-only; the count is the Windows-host funnel result.
 | uninstall + leftovers | Covered | windows inventory, windows uninstall, windows leftovers, windows undo, uninstall | WIN-08/09 |
 | status / history / config (read-only) | Covered | status, history, config | read-only commands |
 | schedule (UX + AX) | Covered | schedule, agent-doc | portable rules, systemd/launchd/schtasks + cron emit, plan/apply JSON |
-| analyze | Covered | analyze | directory breakdown + largest |
+| analyze | Covered | analyze | directory breakdown + largest; whole-tree total with top N of M note; --no-color |
 | optimize | Partial | optimize | bounded refresh + report-only checks |
 
 ## BleachBit (109 cleaners)
@@ -406,7 +407,7 @@ Windows-only; the count is the Windows-host funnel result.
 |---|---|---|---|
 | Interactive tree + tree navigation | Covered | analyze --interactive | line-driven tree browser with apparent/disk sizes |
 | Treemap | Covered | analyze --treemap | proportional text treemap bars |
-| Parallel scan / apparent vs disk size | Partial | analyze | apparent, allocated disk blocks and hardlink-deduped totals; single-threaded walk |
+| Parallel scan / apparent vs disk size | Partial | analyze | apparent, allocated disk blocks and hardlink-deduped totals; single-pass single-threaded walk (remaining minutes on huge homes recorded in TODO #21) |
 | Mark-for-delete then execute (dua) | Covered | analyze --interactive | `m N` marks, `u N` unmarks, `d` moves marked entries through the validator to Trash |
 | Cross-filesystem guard | Covered | safety model | same-device check |
 | JSON output | Covered | analyze --json | M1 |
@@ -440,6 +441,22 @@ Windows-only; the count is the Windows-host funnel result.
 | Undo history / restore | Partial | uninstall (Trash) | removals are routed to ~/.Trash by default; no dedicated in-app undo journal |
 | Sensitive path skip list | Covered | uninstall, safety | keychains, cookies, messages, mail, Safari, accounts, address book, .ssh and .gnupg are never candidates |
 
+## Win11Debloat / WinUtil reference lists
+
+Bundled read-only references for `uninstall --references` (DD-15): MIT-licensed
+normalized TSV lists under `corpora/win11debloat/` and `corpora/winutil/` with
+license files and provenance headers, embedded into the binary by
+`scripts/sync-reference-lists.py`. Matching reports installed apps only and
+never deletes.
+
+| Upstream item | Our status | Our category / path | Milestone / note |
+|---|---|---|---|
+| Win11Debloat app list (164 App entries) | Covered | uninstall --references | DD-15: `corpora/win11debloat/apps.tsv` (MIT, Apps.json v2.0) matched against Store/WinGet/registry inventory; preview-only |
+| Win11Debloat presets (2 selection groups) | Excluded | — | UI selection presets; the individual app ids are covered by the bundled list and nothing is removed automatically |
+| WinUtil application list (242 winget/choco entries) | Covered | uninstall --references | DD-15: `corpora/winutil/apps.tsv` (MIT, applications.json) matched by winget/name/installed app |
+| WinUtil Microsoft Store list (34 package ids) | Covered | uninstall --references | DD-15: `corpora/winutil/appx.tsv` (MIT, appx.json) matched by package id/name |
+| Automatic debloat removal from reference lists | Excluded | — | explicit non-goal: reference lists only power the read-only `uninstall --references` preview; no automatic deletion |
+
 ## CLI compatibility — mole (mo / mole)
 
 Verified by `scripts/dropin-e2e.sh` on Linux and under Wine (`--wine`): `install.sh`
@@ -449,7 +466,7 @@ codes.
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
 | clean | Covered | clean | dry-run/-n, whitelist applied, MO_DEBUG; `--external PATH` is an honest refusal (DD-06) |
-| uninstall | Covered | uninstall | --list, dry-run, trash/--permanent, --with-data leftovers; system app removal refused |
+| uninstall | Covered | uninstall | --list, dry-run, trash/--permanent, --with-data leftovers; system app removal refused; --references previews installed matches from the bundled MIT Win11Debloat/WinUtil lists (DD-15) |
 | optimize | Covered | optimize | bounded cache refresh + report-only checks; --whitelist |
 | analyze / analyse | Covered | analyze | read-only breakdown |
 | status | Covered | status | read-only snapshot |
@@ -525,5 +542,5 @@ Verified by `scripts/dropin-e2e.sh` on Linux and under Wine (`--wine`).
 - **Registry cleaning** is out of scope. BCUninstaller/Revo/CCleaner registry junk is reported only under a future `uninstall` flow with backup/undo.
 - **Model stores** (`~/.ollama`, `~/.cache/huggingface`, `~/.cache/lm-studio`) are not caches and are excluded.
 - **Admin/root categories** (system package caches, `/var/log`, Windows Update, Windows.old, driver installers) are opt-in or report-only; never run a blanket `sudo rm` or `-y`/`--noconfirm`.
-- **Licensing**: mole/BleachBit/Stacer are GPL (behavior only); winapp2.ini is CC-BY-SA-4.0 (opt-in runtime corpus with attribution, never embedded in MIT source); Pearcleaner is source-available with Commons Clause (ideas only); BCUninstaller Apache-2.0 and Czkawka MIT are reusable references.
+- **Licensing**: mole/BleachBit/Stacer are GPL (behavior only); winapp2.ini is CC-BY-SA-4.0 (opt-in runtime corpus with attribution, never embedded in MIT source); Pearcleaner is source-available with Commons Clause (ideas only); BCUninstaller Apache-2.0 and Czkawka MIT are reusable references; Win11Debloat and WinUtil are MIT reference lists bundled with their licenses and attribution under `corpora/` (read-only `uninstall --references` preview only).
 

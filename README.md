@@ -143,6 +143,13 @@ The Windows binary ships the same CLI, TUI, and tier-A Windows catalog
 (`clean`, `analyze`, `status`, `history`, `config`), with admin-only system
 categories intentionally out of scope.
 
+For a manual install without Scoop, download `dialysis-windows-x64.zip`,
+unzip it anywhere and run `dialysis.exe`. The archive ships `mo.exe`, `mole.exe`
+and `bleachbit.exe` as copies of `dialysis.exe` next to it, so `argv[0]`
+dispatch works from the unzipped folder too. Package managers (Homebrew, AUR,
+Scoop) keep installing only `dialysis` and create their own symlinks/shims;
+they do not install the copies.
+
 ### AUR (Arch Linux)
 
 Once the AUR package is published (maintainer step below):
@@ -233,8 +240,8 @@ install `mo`, `mole` and `bleachbit` next to `dialysis`; the binary checks
 
 | Replaces | Invoke as | Installed by | Notes |
 |---|---|---|---|
-| mole (`mo` / `mole`) | `mo clean --dry-run`, `mole status` | `install.sh` symlinks; Scoop shims | reads `~/.config/mole/whitelist` and `purge_paths` read-only; honours `MO_DEBUG` and `MO_NO_OPLOG` |
-| BleachBit CLI (`bleachbit`) | `bleachbit --preview firefox.cache` | `install.sh` symlink; Scoop shim | accepts BleachBit cleaner names (`firefox.cache`, `system.tmp`, ...) and native category ids |
+| mole (`mo` / `mole`) | `mo clean --dry-run`, `mole status` | `install.sh` symlinks; Scoop shims; Windows zip copies | reads `~/.config/mole/whitelist` and `purge_paths` read-only; honours `MO_DEBUG` and `MO_NO_OPLOG` |
+| BleachBit CLI (`bleachbit`) | `bleachbit --preview firefox.cache` | `install.sh` symlink; Scoop shim; Windows zip copy | accepts BleachBit cleaner names (`firefox.cache`, `system.tmp`, ...) and native category ids |
 | Czkawka CLI (`czkawka_cli`) | `dialysis find dup -d ~/Downloads` | `dialysis find` subcommand | Czkawka flag names (`-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `-s`); `find image`/`music`/`video` map to the media finders |
 
 ```sh
@@ -310,7 +317,7 @@ dialysis audit gargantua --rules-dir DIR       # Gargantua macOS cross-check
 | `agent-doc` | Print the agent-facing plan/apply flow and safety caps | — | No |
 | `installers` | macOS installer files (`.dmg/.pkg/.mpkg/.iso/.xip`) with header validation | `--dry-run/-n`, `--yes/-y`, `--permanent`, `--path DIR`, `--json` | Yes, to Trash by default |
 | `purge [DIR ...]` | Project build artifacts with age, nested-repo, empty and deploy-key guards | `--paths`, `--dry-run/-n`, `--yes/-y`, `--include-empty`, `--permanent`, `--min-age-days N`, `--json` | Yes, to Trash by default |
-| `uninstall <APP>` | User `.app` bundle plus Pearcleaner-style leftovers (sensitive paths skipped); `--orphans` reverse-path scan | `--list`, `--orphans`, `--dry-run/-n`, `--with-data`, `--keep-data`, `--permanent`, `--yes/-y`, `--json` | Yes, to Trash by default |
+| `uninstall <APP>` | User `.app` bundle plus Pearcleaner-style leftovers (sensitive paths skipped); `--orphans` reverse-path scan; `--references` read-only preview against bundled MIT reference lists | `--list`, `--references`, `--orphans`, `--dry-run/-n`, `--with-data`, `--keep-data`, `--permanent`, `--yes/-y`, `--json` | Yes, to Trash by default (`--references` never removes) |
 | `optimize` | QuickLook refresh, DNS/SQLite/package reports, opt-in `/Library/Caches` | `--dry-run/-n`, `--system`, `--vacuum PATH`, `--whitelist`, `--json` | Only QuickLook refresh and explicit `--vacuum` |
 | `audit gargantua` | Read-only macOS catalog cross-check against user-supplied Gargantua YAML | `--rules-dir DIR`, `--json` | No |
 
@@ -395,11 +402,13 @@ safety whitelist, mole whitelist and protected paths are always honoured.
 ### Drop-in aliases (`mo`, `mole`, `bleachbit`)
 
 `install.sh` and the Homebrew, AUR and Scoop templates install symlinks/copies
-named `mo`, `mole` and `bleachbit` next to `dialysis`. The same binary inspects
-`argv[0]` (or `DIALYSIS_FRONTEND=mo|bleachbit`) and switches front-end.
+named `mo`, `mole` and `bleachbit` next to `dialysis`; the Windows release zip
+ships `mo.exe`, `mole.exe` and `bleachbit.exe` copies for manual unzip installs,
+while the package manifests still install only `dialysis`. The same binary
+inspects `argv[0]` (or `DIALYSIS_FRONTEND=mo|bleachbit`) and switches front-end.
 
 **mole (`mo` / `mole`)**: `clean [--dry-run|-n] [--debug] [--whitelist]`,
-`uninstall --list|--orphans|<app> [--dry-run] [--with-data|--keep-data] [--permanent]`,
+`uninstall --list|--references|--orphans|<app> [--dry-run] [--with-data|--keep-data] [--permanent]`,
 `optimize [--dry-run] [--whitelist]`, `purge [DIR ...] [--paths] [--dry-run]
 [--include-empty] [--permanent] [--min-age-days N]`, `installer [--dry-run]
 [--permanent]`, report-only `slim`, `analyze`/`analyse [PATH] [--json]`,
@@ -412,7 +421,10 @@ disables the operations log. `purge` enforces age, nested-repo and deploy-key
 guards; `installer` validates file headers before selection; `uninstall`
 removes user-scoped app entries plus validated leftover data and honest-refuses
 system/vendor uninstallers; all removals go to the trash unless `--permanent`
-is given. On macOS these four commands route to the macOS implementations
+is given. `uninstall --references [--json]` previews installed apps that match
+the bundled MIT Win11Debloat and WinUtil reference lists (Store/WinGet ids,
+registry names and, where applicable on macOS/Linux, installed app names) and
+never deletes anything. On macOS these four commands route to the macOS implementations
 (installer header validation for `.dmg/.pkg/.mpkg/.iso/.xip`, bundle-id
 leftover map with sensitive skips, QuickLook/DNS/SQLite optimize, and the
 opt-in `system.caches` category). Unsupported commands (`touchid`, `update`,
@@ -666,7 +678,7 @@ The weight is on deep and adversarial checks rather than shallow unit coverage.
 | End-to-end (Linux) | `./scripts/e2e.sh` | Builds the real binary and drives it against a temp fixture HOME: dry-run deletes nothing, real clean removes only allow-listed paths, history/analyze/status/config JSON, exit codes, unreadable whitelist, a TUI smoke under a real PTY, symlinked `mo`/`mole`/`bleachbit` alias dispatch with mole whitelist protection and honest refusals, BleachBit cleaner scoping and per-browser guarding, Arch-style fontconfig symlink skips, history/last-cleanup totals, malicious-rule rejection, and the 124/143 exit codes |
 | End-to-end (macOS) | `./scripts/e2e-macos.sh` | Runs on the macOS CI runner against a fixture HOME: `~/Library/Caches` allow-list with protected bundle skipping, `~/Library/Logs`, Xcode DerivedData, Homebrew cache, `~/.Trash`, saved state, history/status/config |
 | End-to-end (Windows) | `./scripts/e2e-windows.sh` | Cross-builds `dialysis.exe` on Ubuntu and smoke-runs it under Wine against a `C:\fixture` tree: `%TEMP%`, INetCache, dev-tool/Scoop caches, browser/Electron caches, Recycle Bin dry-run, history/status/config |
-| Drop-in e2e | `./scripts/dropin-e2e.sh` (and `--wine` for `dialysis.exe`) | Installs the built binary through `install.sh` into a temp prefix (local release tarball, no network), asserts the `mo`/`mole`/`bleachbit` aliases and `argv[0]` dispatch, and exercises the mole command surface (`clean --dry-run`, `analyze`/`analyse`, `status`, `history`, `uninstall --list`, `optimize`, `purge`, `installer`, `slim`, `completion`, refusals and exit codes), the BleachBit flags (`--clean`, `--preview`, `--list-cleaners`, `--preset`, `--except`, `--sysinfo`, `--debug-log`, refusals) and the Czkawka-compatible `find` tools and flags against a fixture home |
+| Drop-in e2e | `./scripts/dropin-e2e.sh` (and `--wine` for `dialysis.exe`) | Installs the built binary through `install.sh` into a temp prefix (local release tarball, no network), asserts the `mo`/`mole`/`bleachbit` aliases and `argv[0]` dispatch, packages and extracts the Windows release zip to verify the `mo.exe`/`mole.exe`/`bleachbit.exe` copies (and that the Scoop manifest still installs only `dialysis.exe`), and exercises the mole command surface (`clean --dry-run`, `analyze`/`analyse`, `status`, `history`, `uninstall --list`, `uninstall --references`, `optimize`, `purge`, `installer`, `slim`, `completion`, refusals and exit codes), the BleachBit flags (`--clean`, `--preview`, `--list-cleaners`, `--preset`, `--except`, `--sysinfo`, `--debug-log`, refusals) and the Czkawka-compatible `find` tools and flags against a fixture home |
 | TLA+ model | `./scripts/check-tla.sh` | `specs/cleaner.tla` state machine (`SCAN → PLAN → CONFIRM → DELETE`, plus dry-run/cancel) checked with [everystate](https://github.com/mattzcarey/everystate); invariants: only allow-listed paths deleted, roots never deleted, dry-run and unconfirmed plans never delete. `cleaner_broken.tla` proves the check can fail |
 | Lean 4 proofs | `./scripts/check-lean.sh` | `formal/Cleaner.lean` models root containment and normalization: accepted paths are strictly under a declared root, accepted paths stay under that root after normalization, parent escapes are rejected, and the root itself is never accepted |
 

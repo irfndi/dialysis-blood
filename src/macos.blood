@@ -1067,8 +1067,30 @@ fn print_apps(apps: Vec<AppEntry>) needs { std.sys.Stdio } {
     }
 }
 
+fn reference_installed(home: str) -> Vec<app.reference_lists.InstalledRef> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let out = Vec.new<app.reference_lists.InstalledRef>()
+    if app.platform.host() == .Windows {
+        let inv = app.windows_ops.collect_inventory(home.clone())
+        for a in inv.apps {
+            out.push(app.reference_lists.InstalledRef { id: a.id.clone(), name: a.name.clone(), source: a.source.clone(), path: a.install_location.clone() })
+        }
+        if out.len() > 0u64 { return out }
+    }
+    if app.platform.host() == .MacOs {
+        for a in list_apps(home.clone()) {
+            out.push(app.reference_lists.InstalledRef { id: a.id.clone(), name: a.name.clone(), source: a.source.clone(), path: a.path.clone() })
+        }
+        return out
+    }
+    for a in app.mole_ops.list_apps(home.clone()) {
+        out.push(app.reference_lists.InstalledRef { id: a.id.clone(), name: a.name.clone(), source: a.source.clone(), path: a.path.clone() })
+    }
+    out
+}
+
 pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let list = false
+    let references = false
     let dry = false
     let with_data = false
     let keep_data = false
@@ -1082,6 +1104,8 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         let a = args[i].clone()
         if a == "--list" {
             list = true
+        } else if a == "--references" {
+            references = true
         } else if a == "--dry-run" || a == "-n" {
             dry = true
         } else if a == "--with-data" {
@@ -1097,7 +1121,7 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         } else if a == "--orphans" {
             orphans = true
         } else if a == "--help" || a == "-h" {
-            out("Usage: dialysis uninstall --list [--json]\n       dialysis uninstall --orphans [--dry-run] [--permanent] [--yes] [--json]\n       dialysis uninstall <APP|APP_PATH> [--dry-run|-n] [--with-data|--keep-data] [--permanent] [--yes] [--json]\n\nLists installed application bundles and removes a user-scoped .app bundle plus (with --with-data) validated Pearcleaner-style leftovers (Application Support, Caches, Containers, Group Containers, Preferences, Logs, Saved State, WebKit, HTTPStorages, LaunchAgents). Sensitive locations (Keychains, Cookies, Messages, Mail, Safari, Accounts, AddressBook) are always skipped. System apps are refused and need their vendor uninstaller.\n".clone())
+            out("Usage: dialysis uninstall --list [--json]\n       dialysis uninstall --references [--json]\n       dialysis uninstall --orphans [--dry-run] [--permanent] [--yes] [--json]\n       dialysis uninstall <APP|APP_PATH> [--dry-run|-n] [--with-data|--keep-data] [--permanent] [--yes] [--json]\n\nLists installed application bundles and removes a user-scoped .app bundle plus (with --with-data) validated Pearcleaner-style leftovers (Application Support, Caches, Containers, Group Containers, Preferences, Logs, Saved State, WebKit, HTTPStorages, LaunchAgents). Sensitive locations (Keychains, Cookies, Messages, Mail, Safari, Accounts, AddressBook) are always skipped. System apps are refused and need their vendor uninstaller.\n\n--references previews installed apps that appear in the bundled MIT reference lists (Win11Debloat, WinUtil). It is read-only: reference entries are never removed automatically.\n".clone())
             return 0u8
         } else if a.starts_with("-") {
             let m = "uninstall: unknown option: ".clone()
@@ -1160,6 +1184,21 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         if json { out("\n".clone()) }
         if final_report.refusals > 0u64 { return 3u8 }
         if failed { return 4u8 }
+        return 0u8
+    }
+    if references {
+        if !target.is_empty() {
+            eprint("uninstall: --references is a read-only preview and cannot be combined with an app name\n".clone())
+            return 1u8
+        }
+        let installed = reference_installed(home.clone())
+        let rep = app.reference_lists.build_report(app.platform.name(app.platform.host()).clone(), installed)
+        if json {
+            out(std.json.encode(rep.clone()))
+            out("\n".clone())
+        } else {
+            app.reference_lists.print_report(rep.clone())
+        }
         return 0u8
     }
     if list {
