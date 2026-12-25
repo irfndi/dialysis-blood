@@ -155,7 +155,8 @@ jobs:
         uses: awalsh128/cache-apt-pkgs-action@v2
         with:
           packages: lld wine
-          version: 1.0
+          version: 2.0
+          execute_install_scripts: true
 
       - name: Install xwin
         shell: bash
