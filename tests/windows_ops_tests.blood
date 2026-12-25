@@ -123,6 +123,31 @@ test "windows inventory parser fuzz" (seed: u64) {
     }
 }
 
+test "windows backup prefix boundary and manifest write failure are detected" {
+    provide { std.sys.Host } {
+        assert app.windows_ops.stored_under_backup("C:\\s\\backups\\winleft-1\\item0\\a".clone(), "C:\\s\\backups\\winleft-1".clone())
+        assert !app.windows_ops.stored_under_backup("C:\\s\\backups\\winleft-10\\item0\\a".clone(), "C:\\s\\backups\\winleft-1".clone())
+        let t = std.r#test.TempDir.with_prefix("dialysis-win-manifest")?
+        defer t.close()?
+        let entry = app.windows_ops.BackupEntry { backup_id: "winleft-1".clone(), original: "C:\\x".clone(), root: "C:\\".clone(), stored: "C:\\s".clone(), bytes: 1u64, ts: "t".clone() }
+        assert !app.windows_ops.append_manifest(t.path().clone(), entry)
+    }
+}
+
+test "windows leftovers refuses unreadable whitelist and missing option values" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let home = "/home/tester".clone()
+        std.sys.Env.Test.set("DIALYSIS_TEST_ROOT", home.clone())
+        std.sys.Env.Test.set("DIALYSIS_STATE_DIR", "/home/tester/state".clone())
+        let wl = app.catalog.join2(home.clone(), ".config/dialysis/whitelist".clone())
+        std.sys.Fs.make_dir_all(wl.clone())?
+        let refused = app.windows_ops.run(["leftovers".clone(), "DemoApp".clone(), "--yes".clone(), "--json".clone()])
+        assert refused == 3u8
+        let missing = app.windows_ops.run(["undo".clone(), "--id".clone()])
+        assert missing == 1u8
+    }
+}
+
 test "BCUninstaller registry leftover scanners are report-only keys" {
     let keys = app.windows_ops.BCU_LEFTOVER_KEYS.clone()
     assert keys.contains("FirewallRules".clone())

@@ -71,25 +71,21 @@ fn round_block(apparent: u64) -> u64 {
     ((apparent + 4095u64) / 4096u64) * 4096u64
 }
 
-// Allocated disk blocks come from the host `struct stat` when available; other
-// platforms fall back to a 4 KiB allocation estimate of the apparent size.
-fn allocated_bytes(path: str, apparent: u64) -> u64 needs { std.os.Libc } {
+// One lstat per entry: on Linux/macOS the host `struct stat` carries both the
+// metadata and the allocated block count; other platforms report no blocks and
+// fall back to a 4 KiB allocation estimate of the apparent size.
+fn lstat_blocks(path: str) -> Option<(std.sys.Stat, i64)> needs { std.sys.Fs, std.os.Libc } {
     let host = app.platform.host()
-    if host == .Linux {
-        let st = try { std.os.lstat(path.clone())? } catch { _ => return round_block(apparent) }
-        if st.words.len() > 8u64 {
-            let blocks = st.words[8]
-            if blocks >= 0i64 { return blocks.to_u64() * 512u64 }
-        }
-        return round_block(apparent)
+    if host == .Linux || host == .MacOs {
+        let cs = try { std.os.lstat(path)? } catch { _ => return .None }
+        return .Some((std.sys.stat_meta(cs), std.sys.stat_blocks(cs)))
     }
-    if host == .MacOs {
-        let st = try { std.os.lstat(path.clone())? } catch { _ => return round_block(apparent) }
-        if st.words.len() > 14u64 {
-            let blocks = st.words[14]
-            if blocks >= 0i64 { return blocks.to_u64() * 512u64 }
-        }
-    }
+    let st = try { std.sys.Fs.lstat(path)? } catch { _ => return .None }
+    .Some((st, -1i64))
+}
+
+fn allocated_from_blocks(blocks: i64, apparent: u64) -> u64 {
+    if blocks >= 0i64 { return blocks.to_u64() * 512u64 }
     round_block(apparent)
 }
 
@@ -129,11 +125,11 @@ fn push_tree(mut tree: Vec<TreeEntry>, path: str, name: str, depth: u64, kind: s
 fn walk_stats(path: str, depth: u64, max_depth: u64, tree_depth: u64, want_tree: bool, mut seen: std.Map<str, bool>, mut largest: Vec<AnalyzeEntry>, mut tree: Vec<TreeEntry>) -> WalkTotals needs { std.sys.Fs, std.os.Libc } {
     let zero = WalkTotals { apparent: 0u64, disk: 0u64, unique: 0u64, hardlinks: 0u64 }
     if depth > 64u64 { return zero }
-    let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => return zero }
+    let (st, blocks) = match lstat_blocks(path.clone()) { .Some(x) => x, .None => return zero }
     let name = app.commands.base_name(path.clone())
     if st.kind == .Symlink { return zero }
     if st.kind == .File {
-        let allocated = allocated_bytes(path.clone(), st.len)
+        let allocated = allocated_from_blocks(blocks, st.len)
         let link = st.nlink > 1u64 && count_hardlink(mut seen, st.clone())
         if depth <= max_depth {
             largest.push(AnalyzeEntry { path: path.clone(), bytes: st.len, disk_bytes: allocated, kind: "file".clone() })
@@ -159,7 +155,7 @@ fn walk_stats(path: str, depth: u64, max_depth: u64, tree_depth: u64, want_tree:
         totals.unique += sub.unique
         totals.hardlinks += sub.hardlinks
     }
-    let dir_disk = allocated_bytes(path.clone(), 4096u64)
+    let dir_disk = allocated_from_blocks(blocks, 4096u64)
     if want_tree && depth <= tree_depth {
         push_tree(mut tree, path.clone(), name, depth, "dir".clone(), totals.apparent, totals.disk)
     }
@@ -205,7 +201,7 @@ pub fn analyze_dir_full(path: str, max_depth: u64, top: u64, largest_n: u64, wan
     let hardlinks: u64 = 0
     for e in listing {
         let child = app.catalog.join2(path.clone(), e.name.clone())
-        let st = try { std.sys.Fs.lstat(child.clone())? } catch { std.sys.IoError { .. } => { status = "partial".clone(); continue } }
+        let (st, blocks) = match lstat_blocks(child.clone()) { .Some(x) => x, .None => { status = "partial".clone(); continue } }
         let kind = match st.kind { .Dir => "dir", .File => "file", .Symlink => "symlink", .Other => "other" }
         if st.kind == .Dir {
             let sub = walk_stats(child.clone(), 1u64, max_depth, max_depth, want_tree, mut seen, mut largest, mut tree)
@@ -216,7 +212,7 @@ pub fn analyze_dir_full(path: str, max_depth: u64, top: u64, largest_n: u64, wan
             entries.push(AnalyzeEntry { path: child.clone(), bytes: sub.apparent, disk_bytes: sub.disk, kind: kind.clone() })
             if want_tree { push_tree(mut tree, child.clone(), e.name.clone(), 1u64, kind.clone(), sub.apparent, sub.disk) }
         } else if st.kind == .File {
-            let allocated = allocated_bytes(child.clone(), st.len)
+            let allocated = allocated_from_blocks(blocks, st.len)
             let link = st.nlink > 1u64 && count_hardlink(mut seen, st.clone())
             let counted_disk = if link { 0u64 } else { allocated }
             if max_depth >= 1u64 {
