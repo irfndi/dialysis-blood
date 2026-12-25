@@ -4,7 +4,7 @@ namespace app.find
 // reports what it found and never deletes anything; delete flags are refused.
 // `dialysis find <tool> -d DIR [flags]` mirrors `czkawka_cli <tool> -d DIR`.
 
-const HELP_TEXT: str = "Dialysis find — read-only, Czkawka-compatible finders\n\nUsage: dialysis find <tool> -d DIR [DIR ...] [options]\n\nTools:\n  dup             Duplicate files (size, partial hash, BLAKE3 content hash)\n  empty-folders   Directories with no entries\n  big             Files at or above --minimal-file-size\n  disk-usage      Recursive directory sizes\n  empty-files     Zero-byte files\n  temp            Temporary/backup/swap files\n  symlinks        All symbolic links\n  broken          Dangling or cyclic symbolic links\n  ext             Files grouped by extension\n  bad-names       Names with unsafe or problematic characters\n  similar         Files with similar (digit-insensitive) names\n  recent          Files modified within --days (default 7)\n\nCommon options (Czkawka flag names):\n  -d, --directories DIR ...          Directories to scan (required, repeatable)\n  -e, --excluded-directories DIR ... Excluded directory subtrees\n  -E, --excluded-items GLOB ...      Excluded globs (DEFAULT, $$TRASH macros)\n  -x, --allowed-extensions EXT ...   Only these file extensions\n  -P, --excluded-extensions EXT ...  Skip these file extensions\n  -T, --thread-number N              Accepted for compatibility (scan is sequential)\n  -R, --not-recursive                Do not descend into subdirectories\n  -f, --file-to-save FILE            Write the JSON report to FILE\n      --json                         Print the JSON report to stdout\n  -m, --minimal-file-size BYTES      Minimum size (K/M/G suffix accepted)\n  -n, --number-of-files N            Limit results (0 = all)\n  -A, --allow-hardlinks              Count hardlinks as duplicates\n  -J, --smallest                     big: smallest files first (default biggest)\n      --days N                       Recent-file window in days (default 7)\n      --depth N                      Disk-usage directory depth (default 2)\n  -h, --help                         This help\n\nRead-only guarantee: -D/--delete-files is refused (exit 1) and nothing is\nremoved. Exit codes: 0 ok, 1 refused/runtime error, 2 usage error.\n"
+const HELP_TEXT: str = "Dialysis find — read-only, Czkawka-compatible finders\n\nUsage: dialysis find <tool> -d DIR [DIR ...] [options]\n\nTools:\n  dup             Duplicate files (size, partial hash, BLAKE3 content hash)\n  empty-folders   Directories with no entries\n  big             Files at or above --minimal-file-size\n  disk-usage      Recursive directory sizes\n  empty-files     Zero-byte files\n  temp            Temporary/backup/swap files\n  symlinks        All symbolic links\n  broken          Dangling symlinks and truncated/mislabelled files\n  ext             Files grouped by extension\n  bad-names       Names with unsafe or problematic characters\n  similar         Files with similar (digit-insensitive) names\n  recent          Files modified within --days (default 7)\n\nCommon options (Czkawka flag names):\n  -d, --directories DIR ...          Directories to scan (required, repeatable)\n  -e, --excluded-directories DIR ... Excluded directory subtrees\n  -E, --excluded-items GLOB ...      Excluded globs (DEFAULT, $$TRASH macros)\n  -x, --allowed-extensions EXT ...   Only these file extensions\n  -P, --excluded-extensions EXT ...  Skip these file extensions\n  -T, --thread-number N              Accepted for compatibility (scan is sequential)\n  -R, --not-recursive                Do not descend into subdirectories\n  -f, --file-to-save FILE            Write the JSON report to FILE\n      --json                         Print the JSON report to stdout\n  -m, --minimal-file-size BYTES      Minimum size (K/M/G suffix accepted)\n  -n, --number-of-files N            Limit results (0 = all)\n  -A, --allow-hardlinks              Count hardlinks as duplicates\n  -J, --smallest                     big: smallest files first (default biggest)\n      --days N                       Recent-file window in days (default 7)\n      --depth N                      Disk-usage directory depth (default 2)\n  -h, --help                         This help\n\nRead-only guarantee: -D/--delete-files is refused (exit 1) and nothing is\nremoved. Exit codes: 0 ok, 1 refused/runtime error, 2 usage error.\n"
 
 const TOOL_HELP: str = "Supported tools: dup, empty-folders, big, disk-usage, empty-files, temp, symlinks, broken, ext, bad-names, similar, recent, similar-images, similar-videos, same-music, bad-extensions, video-optimizer, exif-remover\n"
 
@@ -1303,6 +1303,107 @@ pub fn bad_extension_reason(ext: str, d: Vec<u8>) -> str {
     r
 }
 
+pub fn header_checked_ext(ext: str) -> bool {
+    if ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "gif" || ext == "pdf" { return true }
+    if ext == "zip" || ext == "gz" || ext == "xz" || ext == "7z" { return true }
+    if ext == "dmg" || ext == "pkg" || ext == "mpkg" || ext == "iso" || ext == "xip" { return true }
+    ext == "exe" || ext == "msi" || ext == "deb" || ext == "rpm"
+}
+
+fn header_mismatch(ext: str, kind: str) -> str {
+    let r = "content header does not match .".clone()
+    r.push(ext.clone())
+    if kind.is_empty() {
+        r.push(" (unrecognised header)".clone())
+    } else {
+        r.push(" (found ".clone())
+        r.push(kind.clone())
+        r.push(")".clone())
+    }
+    r
+}
+
+fn header_truncated(ext: str) -> str {
+    let r = "truncated or incomplete .".clone()
+    r.push(ext.clone())
+    r.push(" header".clone())
+    r
+}
+
+pub fn format_header_issue(path: str, ext: str, d: Vec<u8>, size: u64) -> str needs { std.sys.Fs } {
+    if !header_checked_ext(ext.clone()) { return "".clone() }
+    if ext == "dmg" {
+        if !app.macos.installer_header_ok(path, "dmg".clone(), size) { return header_truncated(ext) }
+        return "".clone()
+    }
+    if ext == "iso" {
+        if !app.macos.installer_header_ok(path, "iso".clone(), size) { return header_truncated(ext) }
+        return "".clone()
+    }
+    if ext == "pkg" || ext == "mpkg" || ext == "xip" {
+        let kind = if ext == "xip" { "xip".clone() } else { "pkg".clone() }
+        if !app.macos.installer_header_ok(path, kind, size) { return header_truncated(ext) }
+        return "".clone()
+    }
+    if ext == "exe" || ext == "msi" || ext == "deb" || ext == "rpm" {
+        if !app.mole_ops.header_matches(path, ext.clone(), size) { return header_truncated(ext) }
+        return "".clone()
+    }
+    let expected = if ext == "jpg" || ext == "jpeg" {
+        "jpg".clone()
+    } else {
+        ext.clone()
+    }
+    let kind = content_kind(d.clone())
+    if kind != expected { return header_mismatch(ext, kind) }
+    if ext == "png" {
+        if d.len() < 33u64 || !bytes_match(d.clone(), 12u64, "IHDR".clone()) { return header_truncated(ext) }
+        let tail = read_tail(path, 64u64, size)
+        if find_sub_bytes(tail, seq_bytes("IEND".clone()), 0u64) == std.u64.MAX { return header_truncated(ext) }
+        return "".clone()
+    }
+    if ext == "jpg" || ext == "jpeg" {
+        let tail = read_tail(path, 32u64, size)
+        let needle = Vec.new<u8>()
+        needle.push(255u8)
+        needle.push(217u8)
+        if find_sub_bytes(tail, needle, 0u64) == std.u64.MAX { return header_truncated(ext) }
+        return "".clone()
+    }
+    if ext == "gif" {
+        let tail = read_tail(path, 2u64, size)
+        if tail.len() == 0u64 || tail[tail.len() - 1u64] != 59u8 { return header_truncated(ext) }
+        return "".clone()
+    }
+    if ext == "pdf" {
+        let tail = read_tail(path, 2048u64, size)
+        if find_sub_bytes(tail, seq_bytes("%%EOF".clone()), 0u64) == std.u64.MAX { return header_truncated(ext) }
+        return "".clone()
+    }
+    if ext == "zip" {
+        let tail = read_tail(path, 65536u64, size)
+        let needle = seq_bytes("PK".clone())
+        needle.push(5u8)
+        needle.push(6u8)
+        if find_sub_bytes(tail, needle, 0u64) == std.u64.MAX { return header_truncated(ext) }
+        return "".clone()
+    }
+    if ext == "gz" {
+        if size < 18u64 || d.len() < 4u64 || d[2] != 8u8 || (d[3].to_u64() / 32u64) % 8u64 != 0u64 { return header_truncated(ext) }
+        return "".clone()
+    }
+    if ext == "xz" {
+        let tail = read_tail(path, 2u64, size)
+        if size < 32u64 || tail.len() < 2u64 || tail[0] != 89u8 || tail[1] != 90u8 { return header_truncated(ext) }
+        return "".clone()
+    }
+    if ext == "7z" {
+        if size < 32u64 { return header_truncated(ext) }
+        return "".clone()
+    }
+    "".clone()
+}
+
 fn image_ext(ext: str) -> bool {
     ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "bmp" || ext == "gif" || ext == "webp" || ext == "tif" || ext == "tiff"
 }
@@ -1362,28 +1463,63 @@ fn hex16(x: u64) -> str {
     s
 }
 
-fn media_groups(files: Vec<RawFile>, media_kind: str, label: str, mut groups: Vec<FindGroup>) needs { std.sys.Fs } {
-    let reps = Vec.new<u64>()
-    let buckets = Vec.new<Vec<FindItem>>()
-    for f in files {
-        let ok = if media_kind == "image" { image_ext(f.ext.clone()) } else { video_ext(f.ext.clone()) }
-        if !ok { continue }
-        let fp = fingerprint_from(read_prefix(f.path.clone(), 65536u64))
-        let at: u64 = std.u64.MAX
-        let bi: u64 = 0
-        while bi < reps.len() {
-            if hamming_distance(reps[bi], fp) <= 4u64 { at = bi }
-            bi += 1u64
+fn read_whole(path: str, max: u64) -> Vec<u8> needs { std.sys.Fs } {
+    let outb = Vec.new<u8>()
+    let fd = try { std.sys.Fs.open(path.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => return outb }
+    defer std.sys.Fs.close_quiet(move fd)
+    let off: u64 = 0
+    while off < max {
+        let want = if max - off >= 65536u64 { 65536u64 } else { max - off }
+        let buf = std.bytes.Bytes.with_capacity(want)
+        let got = try { std.sys.Fs.read_at(fd, off, want, mut buf)? } catch { std.sys.IoError { .. } => 0u64 }
+        if got == 0u64 { break }
+        let view = buf.view_of()
+        let i: u64 = 0
+        while i < got && i < view.len() {
+            outb.push(view[i])
+            i += 1u64
         }
-        if at == std.u64.MAX {
-            reps.push(fp)
-            let v = Vec.new<FindItem>()
-            v.push(item_for(f, "fingerprint ".clone()))
-            buckets.push(v)
-        } else {
-            buckets[at].push(item_for(f, "fingerprint ".clone()))
-        }
+        off += got
+        if got < want { break }
     }
+    outb
+}
+
+fn read_tail(path: str, max: u64, size: u64) -> Vec<u8> needs { std.sys.Fs } {
+    let outb = Vec.new<u8>()
+    let start = if size > max { size - max } else { 0u64 }
+    let fd = try { std.sys.Fs.open(path.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => return outb }
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.with_capacity(max)
+    let got = try { std.sys.Fs.read_at(fd, start, max, mut buf)? } catch { std.sys.IoError { .. } => 0u64 }
+    if got == 0u64 { return outb }
+    let view = buf.view_of()
+    let i: u64 = 0
+    while i < got && i < view.len() {
+        outb.push(view[i])
+        i += 1u64
+    }
+    outb
+}
+
+fn bucket_hash(mut reps: Vec<u64>, mut buckets: Vec<Vec<FindItem>>, fp: u64, item: FindItem) {
+    let at: u64 = std.u64.MAX
+    let bi: u64 = 0
+    while bi < reps.len() {
+        if hamming_distance(reps[bi], fp) <= 4u64 { at = bi }
+        bi += 1u64
+    }
+    if at == std.u64.MAX {
+        reps.push(fp)
+        let v = Vec.new<FindItem>()
+        v.push(item.clone())
+        buckets.push(v)
+    } else {
+        buckets[at].push(item.clone())
+    }
+}
+
+fn emit_hash_groups(reps: Vec<u64>, buckets: Vec<Vec<FindItem>>, label: str, mut groups: Vec<FindGroup>) {
     let gi: u64 = 0
     while gi < reps.len() {
         if buckets[gi].len() >= 2u64 {
@@ -1394,11 +1530,57 @@ fn media_groups(files: Vec<RawFile>, media_kind: str, label: str, mut groups: Ve
         }
         gi += 1u64
     }
+}
+
+fn sort_hash_groups(mut groups: Vec<FindGroup>) -> Vec<FindGroup> {
+    groups.sort_by { (a, b) -> std.Ordering => {
+        let c = b.files.len().cmp(a.files.len())
+        if c == .Equal {
+            let kc = std.text.cmp(a.key.clone(), b.key.clone())
+            if kc == .Equal { return std.text.cmp(a.hash.clone(), b.hash.clone()) }
+            return kc
+        }
+        c
+    } }
+    groups.clone()
+}
+
+fn media_groups(files: Vec<RawFile>, media_kind: str, label: str, mut groups: Vec<FindGroup>) needs { std.sys.Fs } {
+    let reps = Vec.new<u64>()
+    let buckets = Vec.new<Vec<FindItem>>()
+    for f in files {
+        let ok = if media_kind == "image" { image_ext(f.ext.clone()) } else { video_ext(f.ext.clone()) }
+        if !ok { continue }
+        let fp = fingerprint_from(read_prefix(f.path.clone(), 65536u64))
+        bucket_hash(mut reps, mut buckets, fp, item_for(f, "fingerprint ".clone()))
+    }
+    emit_hash_groups(reps, buckets, label.clone(), mut groups)
     groups.sort_by { (a, b) -> std.Ordering => {
         let c = b.files.len().cmp(a.files.len())
         if c == .Equal { return std.text.cmp(a.hash.clone(), b.hash.clone()) }
         c
     } }
+}
+
+fn image_groups(files: Vec<RawFile>, mut groups: Vec<FindGroup>) needs { std.sys.Fs } {
+    let preps = Vec.new<u64>()
+    let pbuckets = Vec.new<Vec<FindItem>>()
+    let sreps = Vec.new<u64>()
+    let sbuckets = Vec.new<Vec<FindItem>>()
+    for f in files {
+        if !image_ext(f.ext.clone()) { continue }
+        let d = read_whole(f.path.clone(), 67108864u64)
+        let ph = app.imagehash.perceptual_hash(d.clone())
+        if ph is .Some(h) {
+            bucket_hash(mut preps, mut pbuckets, h, item_for(f, "perceptual hash".clone()))
+        } else {
+            let fp = fingerprint_from(read_prefix(f.path.clone(), 65536u64))
+            bucket_hash(mut sreps, mut sbuckets, fp, item_for(f, "sampled fingerprint".clone()))
+        }
+    }
+    emit_hash_groups(preps, pbuckets, "perceptual image hash".clone(), mut groups)
+    emit_hash_groups(sreps, sbuckets, "sampled image fingerprint".clone(), mut groups)
+    groups = sort_hash_groups(mut groups)
 }
 
 fn clean_text(raw: str) -> str {
@@ -1599,6 +1781,12 @@ pub fn run_report(opts: Opts) -> FindReport needs { std.sys.Fs, std.sys.Clock } 
                 items.push(FindItem { path: l.path.clone(), name: l.name.clone(), size: 0u64, modified_ns: 0i64, kind: "symlink".clone(), ext: "".clone(), reason: l.reason.clone() })
             }
         }
+        for f in data.files.clone() {
+            if !header_checked_ext(f.ext.clone()) { continue }
+            let d = read_prefix(f.path.clone(), 64u64)
+            let r = format_header_issue(f.path.clone(), f.ext.clone(), d, f.size)
+            if !r.is_empty() { items.push(item_for(f, r)) }
+        }
         item_sort_path(mut items)
     } else if tool == "ext" {
         let exts = Vec.new<str>()
@@ -1693,7 +1881,7 @@ pub fn run_report(opts: Opts) -> FindReport needs { std.sys.Fs, std.sys.Clock } 
         let sorted = sort_items_by_modified(mut items)
         items = limit_items(sorted, opts.number_of_files)
     } else if tool == "similar-images" {
-        media_groups(data.files.clone(), "image".clone(), "sampled image fingerprint".clone(), mut groups)
+        image_groups(data.files.clone(), mut groups)
     } else if tool == "similar-videos" {
         media_groups(data.files.clone(), "video".clone(), "sampled video fingerprint".clone(), mut groups)
     } else if tool == "same-music" {

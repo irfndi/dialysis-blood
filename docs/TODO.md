@@ -180,13 +180,21 @@ engine. Checkbox items are independent unless marked "depends on".
       `similar`, `recent`, `similar-images`, `similar-videos`, `same-music`,
       `bad-extensions`, `video-optimizer`, `exif-remover` with Czkawka flags
       (`-d/-e/-E/-x/-P/-T/-R/-f`) and JSON output; delete flags refused.
-- [ ] **AN-04** Duplicate finder algorithms beyond size+BLAKE3 (rmlint/fclones/jdupes)
-      and format-header checks for `find broken`. Progress: `find dup -s
+- [x] **AN-04** Duplicate finder algorithms beyond size+BLAKE3 (rmlint/fclones/jdupes)
+      and format-header checks for `find broken`. Covered: `find dup -s
       size|partial|hash`, `--partial-bytes`, `--same-basename`, `--max-size`;
-      media similarity tools added (`similar-images`, `similar-videos`,
-      `same-music`, `bad-extensions`, `video-optimizer`, `exif-remover`) using
-      sampled fingerprints, ID3 tags and magic-byte signatures; full image
-      pixel decoding / perceptual hashes remain open.
+      media similarity tools (`similar-images`, `similar-videos`, `same-music`,
+      `bad-extensions`, `video-optimizer`, `exif-remover`) using ID3 tags and
+      magic-byte signatures; `find similar-images` now computes a 64-bit
+      difference hash from decoded grayscale pixels for PNG (std-only inflate),
+      uncompressed 24/32-bit BMP and PPM/PGM with Hamming clustering, and keeps
+      the sampled-content fingerprint as a labelled fallback for formats it
+      cannot decode; `find broken` validates content headers for
+      dmg/pkg/mpkg/iso/xip, exe/msi, deb/rpm, zip/gz/xz/7z, pdf and
+      png/jpeg/gif (reusing the installer header validators) and reports
+      truncated or mislabelled files. Excluded: JPEG/WebP/HEIF pixel decoding
+      (sampled fallback), audio/video decoding, and rmlint/fclones/jdupes
+      external algorithms (staged size/partial/BLAKE3 matching only).
 - [x] **AN-05** `purge` age/nested-repo/deploy-key guards (plus `--include-empty`,
       `--paths`, `--min-age-days`); `installer` header validation for
       `.dmg/.pkg/.exe/.msi/.deb/.rpm`. (mole)
