@@ -9,6 +9,10 @@ permissions:
   contents: read
   issues: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   coverage-matrix:
     runs-on: ubuntu-latest
@@ -112,6 +116,9 @@ jobs:
             --seed "${DIALYSIS_FUZZ_SEEDS:-0:16}" || true
 
   macos:
+    # macOS runner capacity is the scarce GitHub-hosted pool; every merged PR
+    # already ran this job at its PR head, so skip the duplicate main push run.
+    if: github.event_name == 'pull_request'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
