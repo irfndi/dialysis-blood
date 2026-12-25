@@ -57,6 +57,8 @@ pub struct AnalyzeCmd {
     pub interactive: bool,
     @cli.Command(long: "csv", help: "Write CSV rows of entries")
     pub csv: bool,
+    @cli.Command(long: "archives", help: "Read-only scan of zip/tar/tgz archives under the path")
+    pub archives: bool,
     @cli.Command(positional: true, help: "Directory to analyze (default: home)")
     paths: Vec<str>,
 }
@@ -249,7 +251,7 @@ pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
     if c.interactive {
         return app.commands.run_interactive_tree(path, c.depth, c.largest)
     }
-    let report = app.commands.analyze_dir_ext(path, c.depth, c.top, c.largest, c.tree)
+    let report = app.commands.analyze_dir_full(path, c.depth, c.top, c.largest, c.tree, c.archives)
     if c.json {
         out_text(std.json.encode(report))
         out_text("\n")
@@ -261,6 +263,9 @@ pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
         app.commands.print_analyze_treemap(report)
     } else {
         app.commands.print_analyze(report)
+    }
+    if c.archives && !c.json && !c.csv {
+        app.commands.print_analyze_archives(report)
     }
     if report.scan_status == "unavailable" { 1u8 } else if report.scan_status == "partial" { 4u8 } else { 0u8 }
 }

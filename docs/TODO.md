@@ -167,10 +167,13 @@ engine. Checkbox items are independent unless marked "depends on".
 
 ## P3 — cross-platform analyze / find / uninstall (M5)
 
-- [ ] **AN-01** Interactive tree, treemap, apparent vs disk size, hardlink
-      dedupe, archive browsing, JSON/CSV export. Progress: `analyze
-      --interactive/--tree/--treemap/--csv` with apparent vs allocated disk
-      bytes and hardlink-deduplicated totals; archive browsing remains.
+- [x] **AN-01** Interactive tree, treemap, apparent vs disk size, hardlink
+      dedupe, archive browsing, JSON/CSV export. Covered: `analyze
+      --interactive/--tree/--treemap/--csv/--json` with apparent vs allocated
+      disk bytes and hardlink-deduplicated totals, plus read-only `--archives`
+      browsing of zip/tar/tar.gz/tgz archives (uncompressed totals, largest
+      members, corrupt/truncated notes, 32 MiB read / 5000-member / 64 MiB
+      inflate caps; reported in text, JSON and CSV).
 - [x] **AN-02** Scan-result cache for fast rescans: `find --use-cache` /
       `--cache-file FILE` stores per-directory JSON entries keyed by mtime;
       `--refresh-cache` rebuilds and `--no-cache` disables. (Czkawka)
