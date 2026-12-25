@@ -151,14 +151,27 @@ jobs:
           sh /tmp/blood-install.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
+      - name: Cache xwin toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/xwin
+            ~/.cargo/registry
+            ${{ runner.temp }}/xwin
+          key: xwin-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}
+
       - name: Prepare Windows cross-link toolchain and Wine
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y lld wine
-          cargo install xwin --locked
-          printf 'yes\n' | xwin splat --output "$RUNNER_TEMP/xwin"
+          if ! command -v xwin >/dev/null 2>&1; then
+            cargo install xwin --locked
+          fi
+          if [ ! -d "$RUNNER_TEMP/xwin/crt/lib/x86_64" ]; then
+            printf 'yes\n' | xwin splat --output "$RUNNER_TEMP/xwin"
+          fi
           cat > "$RUNNER_TEMP/win-clang" <<'EOF'
           #!/bin/bash
           is_compile=0
