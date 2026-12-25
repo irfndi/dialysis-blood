@@ -1743,13 +1743,6 @@ pub fn find_category(cats: Vec<Category>, id: str) -> Option<Category> {
     .None
 }
 
-fn push_unique(mut out: Vec<str>, path: str) {
-    for e in out {
-        if e == path { return }
-    }
-    out.push(path.clone())
-}
-
 fn env_dir(name: str) -> str needs { std.sys.Env } {
     if name.is_empty() { return "" }
     if std.sys.Env.var(name) is .Some(v) {
@@ -1768,7 +1761,7 @@ fn darwin_cache_dir() -> str needs { std.sys.Process } {
     let cmd = std.sys.command("getconf")
     std.sys.arg(mut cmd, "DARWIN_USER_CACHE_DIR")
     let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return "" }
-    if !exit_ok(out.status) { return "" }
+    if !app.compat.exit_ok(out.status) { return "" }
     let t = trim_trailing_slash(out.stdout.trim().clone())
     if t.is_empty() { return "" }
     if t.starts_with("/var/") {
@@ -1782,14 +1775,14 @@ fn darwin_cache_dir() -> str needs { std.sys.Process } {
 fn append_cache_suffixes(mut out: Vec<str>, child: str) {
     let suffixes = ["Cache", "Code Cache", "GPUCache"]
     for suf in suffixes {
-        push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), suf))
+        app.compat.push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), suf))
     }
 }
 
 fn append_profile_suffixes(mut out: Vec<str>, child: str) {
     let suffixes = ["Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache", "GraphiteDawnCache"]
     for suf in suffixes {
-        push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), suf))
+        app.compat.push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), suf))
     }
 }
 
@@ -1799,9 +1792,9 @@ fn expand_children(mut out: Vec<str>, base: str, kind: u8) needs { std.sys.Fs } 
         if e.kind != .Dir { continue }
         let child = app.platform.join(app.platform.host(), base.clone(), e.name.clone())
         if kind == 3u8 || kind == 12u8 {
-            push_unique(mut out, app.platform.join(app.platform.host(), child, "cache2"))
+            app.compat.push_unique(mut out, app.platform.join(app.platform.host(), child, "cache2"))
         } else if kind == 5u8 {
-            push_unique(mut out, app.platform.join(app.platform.host(), child, "cache"))
+            app.compat.push_unique(mut out, app.platform.join(app.platform.host(), child, "cache"))
         } else {
             append_profile_suffixes(mut out, child)
         }
@@ -1811,7 +1804,7 @@ fn expand_children(mut out: Vec<str>, base: str, kind: u8) needs { std.sys.Fs } 
 fn expand_browser_leaves(mut out: Vec<str>, base: str) {
     let leaves = ["ShaderCache", "GrShaderCache", "GraphiteDawnCache", "GPUPersistentCache", "component_crx_cache", "OptGuideOnDeviceModel", "OptGuideOnDeviceClassifierModel", "optimization_guide_model_store", "Crashpad/completed", "Crash Reports/completed"]
     for leaf in leaves {
-        push_unique(mut out, app.platform.join(app.platform.host(), base.clone(), leaf))
+        app.compat.push_unique(mut out, app.platform.join(app.platform.host(), base.clone(), leaf))
     }
 }
 
@@ -1821,8 +1814,8 @@ fn expand_prefix_cache(mut out: Vec<str>, base: str, prefix: str) needs { std.sy
         if e.kind != .Dir { continue }
         if !e.name.starts_with(prefix.clone()) { continue }
         let child = app.platform.join(app.platform.host(), base.clone(), e.name.clone())
-        push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), "cache"))
-        push_unique(mut out, app.platform.join(app.platform.host(), child, "media_cache"))
+        app.compat.push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), "cache"))
+        app.compat.push_unique(mut out, app.platform.join(app.platform.host(), child, "media_cache"))
     }
 }
 
@@ -1835,7 +1828,7 @@ fn expand_deep_cache(mut out: Vec<str>, base: str) needs { std.sys.Fs } {
         for b in inner {
             if b.kind != .Dir { continue }
             let leaf = app.platform.join(app.platform.host(), mid.clone(), b.name.clone())
-            push_unique(mut out, app.platform.join(app.platform.host(), leaf, ".cache"))
+            app.compat.push_unique(mut out, app.platform.join(app.platform.host(), leaf, ".cache"))
         }
     }
 }
@@ -1851,7 +1844,7 @@ fn glob_parts(rel: str) -> Vec<str> {
 fn expand_glob_parts(mut out: Vec<str>, p: app.platform.Platform, cur: str, parts: Vec<str>, idx: u64) needs { std.sys.Fs } {
     if out.len() >= 1024u64 { return }
     if idx >= parts.len() {
-        if path_exists(cur.clone()) { push_unique(mut out, cur.clone()) }
+        if path_exists(cur.clone()) { app.compat.push_unique(mut out, cur.clone()) }
         return
     }
     let part = parts[idx].clone()
@@ -1892,7 +1885,7 @@ fn expand_app_support_caches(mut out: Vec<str>, base: str) needs { std.sys.Fs } 
         let child = app.platform.join(app.platform.host(), base.clone(), e.name.clone())
         let suffixes = ["Cache", "Code Cache", "GPUCache"]
         for suf in suffixes {
-            push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), suf))
+            app.compat.push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), suf))
         }
     }
 }
@@ -1903,7 +1896,7 @@ fn expand_container_caches(mut out: Vec<str>, base: str) needs { std.sys.Fs } {
         if e.kind != .Dir { continue }
         if is_protected_app_dir(e.name.clone()) { continue }
         let child = app.platform.join(app.platform.host(), base.clone(), e.name.clone())
-        push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), "Data/Library/Caches"))
+        app.compat.push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), "Data/Library/Caches"))
     }
 }
 
@@ -1913,7 +1906,7 @@ fn expand_group_container_caches(mut out: Vec<str>, base: str) needs { std.sys.F
         if e.kind != .Dir { continue }
         if is_protected_app_dir(e.name.clone()) { continue }
         let child = app.platform.join(app.platform.host(), base.clone(), e.name.clone())
-        push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), "Library/Caches"))
+        app.compat.push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), "Library/Caches"))
     }
 }
 
@@ -1949,10 +1942,10 @@ pub fn expand_roots_in(cat: Category, home: str, p: app.platform.Platform) -> Ve
     for s in cat.roots {
         match s.base {
             0u8 => {
-                push_unique(mut out, app.platform.join(p, home.clone(), s.rel.clone()))
+                app.compat.push_unique(mut out, app.platform.join(p, home.clone(), s.rel.clone()))
             },
             1u8 => {
-                push_unique(mut out, app.platform.native_rel(p, s.rel.clone()))
+                app.compat.push_unique(mut out, app.platform.native_rel(p, s.rel.clone()))
             },
             2u8 => {
                 let base = app.platform.join(p, home.clone(), s.rel.clone())
@@ -1974,9 +1967,9 @@ pub fn expand_roots_in(cat: Category, home: str, p: app.platform.Platform) -> Ve
                 let d = env_dir(s.env.clone())
                 if d.is_empty() { continue }
                 if s.rel.is_empty() {
-                    push_unique(mut out, d.clone())
+                    app.compat.push_unique(mut out, d.clone())
                 } else {
-                    push_unique(mut out, app.platform.join(p, d.clone(), s.rel.clone()))
+                    app.compat.push_unique(mut out, app.platform.join(p, d.clone(), s.rel.clone()))
                 }
             },
             11u8 => {
@@ -1993,7 +1986,7 @@ pub fn expand_roots_in(cat: Category, home: str, p: app.platform.Platform) -> Ve
             },
             13u8 => {
                 let d = darwin_cache_dir()
-                if !d.is_empty() { push_unique(mut out, d) }
+                if !d.is_empty() { app.compat.push_unique(mut out, d) }
             },
             6u8 => {
                 let base = app.platform.join(p, home.clone(), s.rel.clone())
@@ -2031,13 +2024,6 @@ pub fn expand_roots_in(cat: Category, home: str, p: app.platform.Platform) -> Ve
 
 pub fn expand_roots(cat: Category, home: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     expand_roots_in(cat, home, app.platform.host())
-}
-
-fn exit_ok(status: std.sys.Exit) -> bool {
-    match status {
-        .Code { code } => code == 0u8,
-        _ => false,
-    }
 }
 
 pub fn process_running(name: str) -> bool needs { std.sys.Fs, std.sys.Process } {
@@ -2085,16 +2071,8 @@ pub fn join2(a: str, b: str) -> str {
     app.platform.join(app.platform.host(), a, b)
 }
 
-fn parent_of(path: str) -> str {
-    try { std.path.parent_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "" }
-}
-
-fn basename(path: str) -> str {
-    try { std.path.file_name_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "" }
-}
-
 fn info_for(files_path: str, name: str) -> str {
-    let trash_root = parent_of(files_path)
+    let trash_root = app.compat.parent_of(files_path)
     let p = app.platform.join(app.platform.host(), trash_root, "info")
     p = app.platform.join(app.platform.host(), p, name)
     p.push(".trashinfo")
@@ -2102,14 +2080,14 @@ fn info_for(files_path: str, name: str) -> str {
 }
 
 fn corresponding_file(info_path: str) -> str {
-    let name = basename(info_path)
+    let name = app.compat.file_name(info_path)
     let trimmed = if name.ends_with(".trashinfo") {
         name[0u64..name.len() - 10u64].clone()
     } else {
         name.clone()
     }
-    let info_parent = parent_of(info_path)
-    let trash_root = parent_of(info_parent)
+    let info_parent = app.compat.parent_of(info_path)
+    let trash_root = app.compat.parent_of(info_parent)
     let p = app.platform.join(app.platform.host(), trash_root, "files")
     app.platform.join(app.platform.host(), p, trimmed)
 }
@@ -2137,7 +2115,7 @@ fn windows_is_admin() -> bool needs { std.sys.Process } {
     std.sys.arg(mut cmd, "-Command")
     std.sys.arg(mut cmd, "(New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)")
     let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return false }
-    if !exit_ok(out.status) { return false }
+    if !app.compat.exit_ok(out.status) { return false }
     std.text.lower(out.stdout.trim().clone()) == "true"
 }
 
@@ -2145,7 +2123,7 @@ fn current_uid() -> Option<str> needs { std.sys.Process } {
     let cmd = std.sys.command("id")
     std.sys.arg(mut cmd, "-u")
     let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return .None }
-    if !exit_ok(out.status) { return .None }
+    if !app.compat.exit_ok(out.status) { return .None }
     .Some(out.stdout.trim().clone())
 }
 
@@ -2161,7 +2139,7 @@ fn file_uid(path: str) -> Option<str> needs { std.sys.Process } {
     std.sys.arg(mut cmd, "--")
     std.sys.arg(mut cmd, path)
     let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return .None }
-    if !exit_ok(out.status) { return .None }
+    if !app.compat.exit_ok(out.status) { return .None }
     .Some(out.stdout.trim().clone())
 }
 
@@ -2556,7 +2534,7 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
     let all_roots = expand_roots(cat.clone(), home.clone())
     let roots = Vec.new<str>()
     for r in all_roots {
-        if root_matches_scope(r.clone(), scope.clone()) { push_unique(mut roots, r.clone()) }
+        if root_matches_scope(r.clone(), scope.clone()) { app.compat.push_unique(mut roots, r.clone()) }
     }
     let self_idx = category_idx(cat.id.clone())
     let owner_roots = ctx.owner_roots.clone()
@@ -2583,7 +2561,7 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
                 whitelisted.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "skipped", reason: "whitelisted".clone() })
                 continue
             }
-            let parent = parent_of(root.clone())
+            let parent = app.compat.parent_of(root.clone())
             let verdict = app.safety.validate_candidate(root.clone(), parent.clone(), home.clone())
             if !verdict.allowed {
                 refused.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "refused", reason: verdict.reason.clone() })
@@ -2727,7 +2705,7 @@ pub fn move_to_trash(path: str, home: str) -> (bool, str) needs { std.sys.Fs, st
     try { std.sys.Fs.make_dir_all(trash_files.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot create trash") }
     try { std.sys.Fs.make_dir_all(trash_info.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot create trash info") }
     let now_ns = std.sys.Clock.wall().ns
-    let base0 = basename(path.clone())
+    let base0 = app.compat.file_name(path.clone())
     let base = base0.clone()
     if path_exists(join2(trash_files.clone(), base.clone())) {
         base = base0.clone()
@@ -2750,7 +2728,7 @@ pub fn move_to_trash(path: str, home: str) -> (bool, str) needs { std.sys.Fs, st
 fn move_to_trash_macos(path: str, home: str) -> (bool, str) needs { std.sys.Fs, std.sys.Clock } {
     let trash = join2(home, ".Trash")
     try { std.sys.Fs.make_dir_all(trash.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot create trash") }
-    let base = basename(path.clone())
+    let base = app.compat.file_name(path.clone())
     let dest = join2(trash.clone(), base.clone())
     if path_exists(dest.clone()) {
         let stamped = base.clone()
@@ -2777,5 +2755,5 @@ fn move_to_trash_windows(path: str) -> (bool, str) needs { std.sys.Fs, std.sys.P
     std.sys.arg(mut cmd, "-Command")
     std.sys.arg(mut cmd, script)
     let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return (false, "powershell not available") }
-    if exit_ok(out.status) { (true, "") } else { (false, "cannot move to trash") }
+    if app.compat.exit_ok(out.status) { (true, "") } else { (false, "cannot move to trash") }
 }

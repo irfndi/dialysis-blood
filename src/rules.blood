@@ -109,39 +109,46 @@ pub fn slug(s: str) -> str {
     std.text.lower(out)
 }
 
+@derive(Copy)
+struct QuoteFlags {
+    dq: bool,
+    sq: bool,
+    quoted: bool,
+}
+
+fn quote_step(flags: QuoteFlags, b: u8) -> QuoteFlags {
+    if b == 34u8 && !flags.sq { return QuoteFlags { dq: !flags.dq, sq: flags.sq, quoted: true } }
+    if b == 39u8 && !flags.dq { return QuoteFlags { dq: flags.dq, sq: !flags.sq, quoted: true } }
+    QuoteFlags { dq: flags.dq, sq: flags.sq, quoted: false }
+}
+
 fn strip_comment(line: str) -> str {
-    let in_dq = false
-    let in_sq = false
+    let q = QuoteFlags { dq: false, sq: false, quoted: false }
     let i: u64 = 0
     while i < line.len() {
         let b = line.byte(i)
-        if b == 34u8 && !in_sq {
-            in_dq = !in_dq
-        } else if b == 39u8 && !in_dq {
-            in_sq = !in_sq
-        } else if b == 35u8 && !in_dq && !in_sq {
+        let step = quote_step(q, b)
+        if !step.quoted && !step.dq && !step.sq && b == 35u8 {
             return line[0u64..i].clone()
         }
+        q = step
         i += 1u64
     }
     line.clone()
 }
 
 fn bracket_delta(line: str) -> i64 {
-    let in_dq = false
-    let in_sq = false
+    let q = QuoteFlags { dq: false, sq: false, quoted: false }
     let d: i64 = 0i64
     let i: u64 = 0
     while i < line.len() {
         let b = line.byte(i)
-        if b == 34u8 && !in_sq {
-            in_dq = !in_dq
-        } else if b == 39u8 && !in_dq {
-            in_sq = !in_sq
-        } else if !in_dq && !in_sq {
+        let step = quote_step(q, b)
+        if !step.quoted && !step.dq && !step.sq {
             if b == 91u8 || b == 123u8 { d += 1i64 }
             else if b == 93u8 || b == 125u8 { d -= 1i64 }
         }
+        q = step
         i += 1u64
     }
     d
@@ -188,18 +195,15 @@ fn unquote(v: str) -> str {
 }
 
 fn split_kv(line: str) -> Option<(str, str)> {
-    let in_dq = false
-    let in_sq = false
+    let q = QuoteFlags { dq: false, sq: false, quoted: false }
     let i: u64 = 0
     while i < line.len() {
         let b = line.byte(i)
-        if b == 34u8 && !in_sq {
-            in_dq = !in_dq
-        } else if b == 39u8 && !in_dq {
-            in_sq = !in_sq
-        } else if b == 61u8 && !in_dq && !in_sq {
+        let step = quote_step(q, b)
+        if !step.quoted && !step.dq && !step.sq && b == 61u8 {
             return .Some((line[0u64..i].trim().clone(), line[i + 1u64..line.len()].trim().clone()))
         }
+        q = step
         i += 1u64
     }
     .None
@@ -207,8 +211,7 @@ fn split_kv(line: str) -> Option<(str, str)> {
 
 fn split_top(s: str) -> Vec<str> {
     let out = Vec.new<str>()
-    let in_dq = false
-    let in_sq = false
+    let q = QuoteFlags { dq: false, sq: false, quoted: false }
     let depth: i64 = 0i64
     let start: u64 = 0
     let i: u64 = 0
@@ -216,15 +219,13 @@ fn split_top(s: str) -> Vec<str> {
         let sep = i == s.len()
         if !sep {
             let b = s.byte(i)
-            if b == 34u8 && !in_sq {
-                in_dq = !in_dq
-            } else if b == 39u8 && !in_dq {
-                in_sq = !in_sq
-            } else if !in_dq && !in_sq {
+            let step = quote_step(q, b)
+            if !step.quoted && !step.dq && !step.sq {
                 if b == 91u8 || b == 123u8 { depth += 1i64 }
                 else if b == 93u8 || b == 125u8 { depth -= 1i64 }
                 else if b == 44u8 && depth == 0i64 { sep = true }
             }
+            q = step
         }
         if sep {
             if i > start {
@@ -294,11 +295,16 @@ pub fn detect_format(path: str, text: str) -> RuleFormat {
     .Mcdu
 }
 
-fn finish_mcdu(r: Rule, mut out: Vec<Rule>, raw_path: str, raw_pattern: str, raw_match: str) {
+fn normalize_rule(r: Rule, fallback_id: str, fallback_name: str, default_risk: str) -> Rule {
     let final = r.clone()
-    if final.id.is_empty() { final.id = final.name.clone() }
-    if final.name.is_empty() { final.name = final.id.clone() }
-    if final.risk.is_empty() { final.risk = "safe".clone() }
+    if final.id.is_empty() { final.id = fallback_id.clone() }
+    if final.name.is_empty() { final.name = fallback_name.clone() }
+    if final.risk.is_empty() { final.risk = default_risk.clone() }
+    final
+}
+
+fn finish_mcdu(r: Rule, mut out: Vec<Rule>, raw_path: str, raw_pattern: str, raw_match: str) {
+    let final = normalize_rule(r.clone(), r.name.clone(), r.id.clone(), "safe".clone())
     let matcher = if raw_match.is_empty() { "both".clone() } else { std.text.lower(raw_match.clone()) }
     if !raw_path.is_empty() {
         final.targets.push(RuleTarget { path: raw_path.clone(), pattern: raw_pattern.clone(), matcher })
@@ -375,10 +381,7 @@ fn parse_mcdu(text: str, source: str) -> Vec<Rule> {
 }
 
 fn finish_freemydisk(r: Rule, mut out: Vec<Rule>) {
-    let final = r.clone()
-    if final.id.is_empty() { final.id = final.name.clone() }
-    if final.name.is_empty() { final.name = final.id.clone() }
-    if final.risk.is_empty() { final.risk = "ask".clone() }
+    let final = normalize_rule(r.clone(), r.name.clone(), r.id.clone(), "ask".clone())
     if !final.id.is_empty() || !final.name.is_empty() { out.push(final) }
 }
 
@@ -463,11 +466,7 @@ fn parse_winapp2(text: str, source: str) -> Vec<Rule> {
         if t.is_empty() || t.starts_with(";") || t.starts_with("#") { continue }
         if t.starts_with("[") && t.ends_with("]") && !t.starts_with("[[") {
             if in_section {
-                let finished = cur.clone()
-                if finished.id.is_empty() { finished.id = section_name.clone() }
-                if finished.name.is_empty() { finished.name = section_name.clone() }
-                if finished.risk.is_empty() { finished.risk = "safe".clone() }
-                out.push(finished)
+                out.push(normalize_rule(cur.clone(), section_name.clone(), section_name.clone(), "safe".clone()))
             }
             cur = empty_rule(.Winapp2, source.clone())
             cur.platform = "windows".clone()
@@ -507,11 +506,7 @@ fn parse_winapp2(text: str, source: str) -> Vec<Rule> {
         }
     }
     if in_section {
-        let finished = cur.clone()
-        if finished.id.is_empty() { finished.id = section_name.clone() }
-        if finished.name.is_empty() { finished.name = section_name.clone() }
-        if finished.risk.is_empty() { finished.risk = "safe".clone() }
-        out.push(finished)
+        out.push(normalize_rule(cur.clone(), section_name.clone(), section_name.clone(), "safe".clone()))
     }
     out
 }

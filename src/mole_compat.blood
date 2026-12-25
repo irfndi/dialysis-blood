@@ -10,13 +10,6 @@ const HELP_TEXT: str = "Mole-compatible front-end (Dialysis)\n\nUsage: mo <comma
 
 const CLEAN_HELP: str = "Usage: mo clean [--dry-run|-n] [--debug] [--whitelist] [--help|-h]\n\n  --dry-run, -n   Preview the plan; remove nothing\n  --debug         Debug output (or MO_DEBUG=1)\n  --whitelist     List the mole-compatible whitelist (read-only)\n\nReads ~/.config/mole/whitelist (never writes it).\n"
 
-pub fn env_true(name: str) -> bool needs { std.sys.Env } {
-    if std.sys.Env.var(name) is .Some(v) {
-        if v == "1" || v == "true" { return true }
-    }
-    false
-}
-
 fn eprint(line: str) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln(line)
 }
@@ -127,7 +120,7 @@ fn refuse(name: str, milestone: str) -> u8 needs { std.sys.Stdio } {
 }
 
 pub fn run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
-    let debug_env = env_true("MO_DEBUG".clone())
+    let debug_env = app.compat.env_true("MO_DEBUG".clone())
     if args.len() == 0u64 {
         if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) {
             return app.tui_view.run_tui()

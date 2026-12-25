@@ -53,14 +53,6 @@ fn home_path(home: str, rel: str) -> str {
     join(home.clone(), rel.clone())
 }
 
-fn parent_of(path: str) -> str {
-    try { std.path.parent_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "".clone() }
-}
-
-fn basename(path: str) -> str {
-    try { std.path.file_name_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "".clone() }
-}
-
 fn path_exists(path: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
 }
@@ -420,7 +412,7 @@ pub fn installers_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
             final_items.push(it.clone())
             continue
         }
-        let root = parent_of(it.path.clone())
+        let root = app.compat.parent_of(it.path.clone())
         let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
         if ok {
             let how = if permanent { "permanent" } else { "trash" }
@@ -531,7 +523,7 @@ fn scan_purge_dir(dir: str, root: str, home: str, depth: u64, max_depth: u64, mi
                 items.push(MacItem { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "deploy key guard".clone() })
                 continue
             }
-            let parent = parent_of(path.clone())
+            let parent = app.compat.parent_of(path.clone())
             if !parent.is_empty() && tree_has_deploy_key(parent, 0u64, 1u64, 200u64) {
                 items.push(MacItem { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "deploy key guard".clone() })
                 continue
@@ -715,7 +707,7 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
             final_items.push(it.clone())
             continue
         }
-        let root = parent_of(it.path.clone())
+        let root = app.compat.parent_of(it.path.clone())
         let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
         if ok {
             let how = if permanent { "permanent" } else { "trash" }
@@ -859,7 +851,7 @@ pub fn bundle_info(app_path: str, home: str) -> (str, str) needs { std.sys.Fs, s
         std.sys.arg(mut cmd, "-")
         std.sys.arg(mut cmd, plist_path.clone())
         let res = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return (bid.clone(), exec.clone()) }
-        if exit_ok(res.status) {
+        if app.compat.exit_ok(res.status) {
             let v = res.stdout.trim()
             if !v.is_empty() { return (v, exec.clone()) }
         }
@@ -868,15 +860,8 @@ pub fn bundle_info(app_path: str, home: str) -> (str, str) needs { std.sys.Fs, s
     (bid, exec)
 }
 
-fn exit_ok(status: std.sys.Exit) -> bool {
-    match status {
-        .Code { code } => code == 0u8,
-        _ => false,
-    }
-}
-
 fn app_display_name(path: str) -> str {
-    let base = basename(path.clone())
+    let base = app.compat.file_name(path.clone())
     if base.ends_with(".app") { return base[0u64..base.len() - 4u64].clone() }
     base
 }
@@ -934,7 +919,7 @@ pub fn collect_leftovers(entry: AppEntry, home: str, entries: Vec<str>, mut item
             items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: "skipped".clone(), reason: "sensitive path skip".clone() })
             continue
         }
-        let root = parent_of(p.clone())
+        let root = app.compat.parent_of(p.clone())
         if root.is_empty() { continue }
         let check = validate_target(p.clone(), root.clone(), home.clone(), entries.clone())
         if !check.0 {
@@ -951,7 +936,7 @@ pub fn collect_leftovers(entry: AppEntry, home: str, entries: Vec<str>, mut item
             items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: "skipped".clone(), reason: "sensitive path skip".clone() })
             continue
         }
-        let root = parent_of(p.clone())
+        let root = app.compat.parent_of(p.clone())
         let check = validate_target(p.clone(), root.clone(), home.clone(), entries.clone())
         if !check.0 {
             let status = if check.1 == "whitelisted" { "skipped".clone() } else { "refused".clone() }
@@ -1035,7 +1020,7 @@ pub fn scan_orphan_leftovers(home: str, entries: Vec<str>) -> Vec<MacItem> needs
             if identity_matches(low.clone(), ids.clone()) { continue }
             let p = join(root.clone(), e.name.clone())
             if is_sensitive_leftover(p.clone(), home.clone()) { continue }
-            let pr = parent_of(p.clone())
+            let pr = app.compat.parent_of(p.clone())
             if pr.is_empty() { continue }
             let check = validate_target(p.clone(), pr.clone(), home.clone(), entries.clone())
             if !check.0 {
@@ -1165,7 +1150,7 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
                 final_items.push(it.clone())
                 continue
             }
-            let root = parent_of(it.path.clone())
+            let root = app.compat.parent_of(it.path.clone())
             let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
             if ok {
                 let how = if permanent { "permanent" } else { "trash" }
@@ -1244,7 +1229,7 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         if running {
             items.push(MacItem { category: "uninstall".clone(), path: selected.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "app is running".clone() })
         } else {
-            let root = parent_of(selected.path.clone())
+            let root = app.compat.parent_of(selected.path.clone())
             let check = validate_target(selected.path.clone(), root.clone(), home.clone(), wl.entries.clone())
             if !check.0 {
                 let status = if check.1 == "whitelisted" { "skipped".clone() } else { "refused".clone() }
@@ -1292,7 +1277,7 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
             final_items.push(it.clone())
             continue
         }
-        let root = parent_of(it.path.clone())
+        let root = app.compat.parent_of(it.path.clone())
         let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
         if ok {
             let how = if permanent { "permanent" } else { "trash" }
@@ -1406,7 +1391,7 @@ fn run_vacuum(path: str) -> (bool, str) needs { std.sys.Process } {
     cmd.timeout_ns = 60000000000u64
     let res = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return (false, "sqlite3 not available".clone()) }
     if res.timed_out { return (false, "sqlite3 timed out".clone()) }
-    if exit_ok(res.status) { return (true, "".clone()) }
+    if app.compat.exit_ok(res.status) { return (true, "".clone()) }
     (false, "sqlite3 failed (database may be locked)".clone())
 }
 

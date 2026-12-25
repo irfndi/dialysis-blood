@@ -53,22 +53,6 @@ pub fn format_of(name: str) -> str {
     "".clone()
 }
 
-fn base_name(path: str) -> str {
-    let p = path.clone()
-    while p.len() > 1u64 && (p.byte(p.len() - 1u64) == 47u8 || p.byte(p.len() - 1u64) == 92u8) {
-        p = p[0u64..p.len() - 1u64].clone()
-    }
-    let i: u64 = 0
-    let cut: u64 = std.u64.MAX
-    while i < p.len() {
-        let b = p.byte(i)
-        if b == 47u8 || b == 92u8 { cut = i }
-        i += 1u64
-    }
-    if cut == std.u64.MAX { return p }
-    p[cut + 1u64..p.len()].clone()
-}
-
 fn le16(d: Vec<u8>, off: u64) -> u64 {
     if off + 2u64 > d.len() { return 0u64 }
     d[off].to_u64() | (d[off + 1u64].to_u64() << 8u64)
@@ -808,7 +792,7 @@ fn parse_tar_gz(data: Vec<u8>) -> ParseState {
 }
 
 pub fn inspect(path: str, largest_n: u64) -> ArchiveInfo needs { std.sys.Fs } {
-    let name = base_name(path.clone())
+    let name = app.compat.path_base(path.clone())
     let format = format_of(name.clone())
     let meta = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => {
         return simple_info(path, format, 0u64, "skipped".clone(), "cannot stat archive".clone())

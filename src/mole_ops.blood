@@ -71,14 +71,6 @@ fn is_abs_root(p: str) -> bool {
     app.safety.is_absolute_on(app.platform.host(), p)
 }
 
-fn parent_of(path: str) -> str {
-    try { std.path.parent_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "".clone() }
-}
-
-fn basename(path: str) -> str {
-    try { std.path.file_name_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "".clone() }
-}
-
 fn path_exists(path: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
 }
@@ -349,13 +341,6 @@ complete -c dialysis -n "__fish_use_subcommand" -a completion -d "Print shell co
 complete -c dialysis -n "__fish_seen_subcommand_from completion" -a "bash zsh fish"
 "#
 
-fn env_true(name: str) -> bool needs { std.sys.Env } {
-    if std.sys.Env.var(name.clone()) is .Some(v) {
-        if v == "1" || v == "true" { return true }
-    }
-    false
-}
-
 pub fn expand_home(raw: str, home: str) -> str {
     let s = raw.clone()
     if s.starts_with("~/") {
@@ -544,7 +529,7 @@ pub fn installer_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         eprint("mo installer: HOME is not set\n".clone())
         return 1u8
     }
-    let debug_env = env_true("MO_DEBUG".clone())
+    let debug_env = app.compat.env_true("MO_DEBUG".clone())
     if debug_env || debug {
         eprint("mo[debug]: installer scan\n".clone())
     }
@@ -596,7 +581,7 @@ pub fn installer_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
             final_items.push(it.clone())
             continue
         }
-        let root = parent_of(it.path.clone())
+        let root = app.compat.parent_of(it.path.clone())
         let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
         if ok {
             final_items.push(OpItem { category: "installer".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: if permanent { "permanent".clone() } else { "trash".clone() } })
@@ -711,7 +696,7 @@ fn scan_purge_dir(dir: str, root: str, home: str, depth: u64, max_depth: u64, mi
             let mut_budget = budget
             let guard_hit = tree_has_deploy_key(path.clone(), 0u64, 4u64, mut mut_budget)
             if !guard_hit {
-                let parent = parent_of(path.clone())
+                let parent = app.compat.parent_of(path.clone())
                 let parent_budget: u64 = 200u64
                 let mut_pb = parent_budget
                 if !parent.is_empty() && tree_has_deploy_key(parent, 0u64, 1u64, mut mut_pb) {
@@ -853,7 +838,7 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
         out(rl) }
         return 0u8
     }
-    let debug_env = env_true("MO_DEBUG".clone())
+    let debug_env = app.compat.env_true("MO_DEBUG".clone())
     if debug_env || debug {
         eprint("mo[debug]: purge scan\n".clone())
     }
@@ -912,7 +897,7 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
         for r in roots.clone() {
             if it.path.starts_with(r.clone()) { root = r.clone() }
         }
-        if root.is_empty() { root = parent_of(it.path.clone()) }
+        if root.is_empty() { root = app.compat.parent_of(it.path.clone()) }
         let (ok, reason) = delete_candidate(it.path.clone(), root.clone(), home.clone(), permanent, wl.entries.clone())
         if ok {
             final_items.push(OpItem { category: "purge".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: if permanent { "permanent".clone() } else { "trash".clone() } })
@@ -1115,7 +1100,7 @@ pub fn app_slugs(entry: AppEntry) -> Vec<str> {
     let raw = Vec.new<str>()
     raw.push(entry.id.clone())
     raw.push(entry.name.clone())
-    let base = basename(entry.path.clone())
+    let base = app.compat.file_name(entry.path.clone())
     if !base.is_empty() { raw.push(base.clone()) }
     for item in raw {
         let sl = slugify(item.clone())
@@ -1166,7 +1151,7 @@ fn find_app(apps: Vec<AppEntry>, target: str, home: str) -> Option<AppEntry> nee
         let id_low = std.text.lower(a.id.clone())
         let name_low = std.text.lower(a.name.clone())
         let path_low = std.text.lower(a.path.clone())
-        let base_low = std.text.lower(basename(a.path.clone()))
+        let base_low = std.text.lower(app.compat.file_name(a.path.clone()))
         let stem_low = if base_low.ends_with(".desktop") {
             base_low[0u64..base_low.len() - 8u64].clone()
         } else if base_low.ends_with(".app") {
@@ -1179,7 +1164,7 @@ fn find_app(apps: Vec<AppEntry>, target: str, home: str) -> Option<AppEntry> nee
         }
     }
     if app.safety.is_absolute(target.clone()) && path_exists(target.clone()) {
-        let base = basename(target.clone())
+        let base = app.compat.file_name(target.clone())
         let stem = if base.ends_with(".desktop") {
             base[0u64..base.len() - 8u64].clone()
         } else if base.ends_with(".app") {
@@ -1194,7 +1179,7 @@ fn find_app(apps: Vec<AppEntry>, target: str, home: str) -> Option<AppEntry> nee
 }
 
 fn root_for_path(path: str, home: str, entries: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env } {
-    let parent = parent_of(path.clone())
+    let parent = app.compat.parent_of(path.clone())
     if !parent.is_empty() && validate_target(path.clone(), parent.clone(), home.clone(), entries.clone()).0 {
         return parent
     }
@@ -1317,7 +1302,7 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         eprint("mo uninstall: --with-data and --keep-data are mutually exclusive\n".clone())
         return 1u8
     }
-    let debug_env = env_true("MO_DEBUG".clone())
+    let debug_env = app.compat.env_true("MO_DEBUG".clone())
     if debug_env || debug {
         eprint("mo[debug]: uninstall plan\n".clone())
     }
@@ -1338,7 +1323,7 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
     let selected = found.unwrap_or(AppEntry { id: "".clone(), name: "".clone(), source: "".clone(), path: "".clone(), uninstall: "".clone() })
     let items = Vec.new<OpItem>()
     if !selected.path.is_empty() && path_exists(selected.path.clone()) {
-        let parent = parent_of(selected.path.clone())
+        let parent = app.compat.parent_of(selected.path.clone())
         let check = validate_target(selected.path.clone(), parent.clone(), home.clone(), wl.entries.clone())
         if check.0 {
             let bytes = app.catalog.measure_path(selected.path.clone())
@@ -1512,7 +1497,7 @@ pub fn optimize_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std
         eprint("mo optimize: HOME is not set\n".clone())
         return 1u8
     }
-    let debug_env = env_true("MO_DEBUG".clone())
+    let debug_env = app.compat.env_true("MO_DEBUG".clone())
     if debug_env || debug {
         eprint("mo[debug]: optimize maintenance\n".clone())
     }
@@ -1620,7 +1605,7 @@ pub fn slim_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
         eprint("mo slim: HOME is not set\n".clone())
         return 1u8
     }
-    let debug_env = env_true("MO_DEBUG".clone())
+    let debug_env = app.compat.env_true("MO_DEBUG".clone())
     if debug_env || debug {
         eprint("mo[debug]: slim report-only scan\n".clone())
     }

@@ -64,3 +64,62 @@ pub fn compat_exit(code: u8) -> u8 {
     if code == 124u8 { return 124u8 }
     1u8
 }
+
+pub fn env_true(name: str) -> bool needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(v) {
+        if v == "1" || v == "true" { return true }
+    }
+    false
+}
+
+pub fn exit_ok(status: std.sys.Exit) -> bool {
+    match status {
+        .Code { code } => code == 0u8,
+        _ => false,
+    }
+}
+
+pub fn push_unique(mut out: Vec<str>, item: str) {
+    if item.is_empty() { return }
+    for e in out {
+        if e == item { return }
+    }
+    out.push(item.clone())
+}
+
+pub fn bytes_at(d: Vec<u8>, off: u64, s: str) -> bool {
+    if off + s.len() > d.len() { return false }
+    let i: u64 = 0
+    while i < s.len() {
+        if d[off + i] != s.byte(i) { return false }
+        i += 1u64
+    }
+    true
+}
+
+pub fn last_segment(path: str) -> str {
+    let cut: u64 = 0
+    let i: u64 = 0
+    while i < path.len() {
+        let b = path.byte(i)
+        if b == 47u8 || b == 92u8 { cut = i + 1u64 }
+        i += 1u64
+    }
+    path[cut..path.len()].clone()
+}
+
+pub fn path_base(path: str) -> str {
+    let p = path.clone()
+    while p.len() > 1u64 && (p.byte(p.len() - 1u64) == 47u8 || p.byte(p.len() - 1u64) == 92u8) {
+        p = p[0u64..p.len() - 1u64].clone()
+    }
+    last_segment(p)
+}
+
+pub fn parent_of(path: str) -> str {
+    try { std.path.parent_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "".clone() }
+}
+
+pub fn file_name(path: str) -> str {
+    try { std.path.file_name_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "".clone() }
+}

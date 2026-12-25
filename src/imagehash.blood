@@ -297,16 +297,6 @@ fn u32be(d: Vec<u8>, off: u64) -> u64 {
     d[off].to_u64() * 16777216u64 + d[off + 1u64].to_u64() * 65536u64 + d[off + 2u64].to_u64() * 256u64 + d[off + 3u64].to_u64()
 }
 
-fn bytes_at(d: Vec<u8>, off: u64, s: str) -> bool {
-    if off + s.len() > d.len() { return false }
-    let i: u64 = 0
-    while i < s.len() {
-        if d[off + i] != s.byte(i) { return false }
-        i += 1u64
-    }
-    true
-}
-
 fn luma(r: u64, g: u64, b: u64) -> u8 {
     ((r * 77u64 + g * 150u64 + b * 29u64) / 256u64).to_u8()
 }
@@ -352,7 +342,7 @@ fn decode_png(d: Vec<u8>) -> Option<GrayImage> {
         let len = u32be(d.clone(), pos)
         let ts = pos + 4u64
         if ts + 4u64 + len + 4u64 > d.len() { return .None }
-        if bytes_at(d.clone(), ts, "IHDR") {
+        if app.compat.bytes_at(d.clone(), ts, "IHDR") {
             if len < 13u64 { return .None }
             w = u32be(d.clone(), ts + 4u64)
             h = u32be(d.clone(), ts + 8u64)
@@ -361,19 +351,19 @@ fn decode_png(d: Vec<u8>) -> Option<GrayImage> {
             interlace = d[ts + 16u64].to_u64()
             if w == 0u64 || h == 0u64 { return .None }
             saw_ihdr = true
-        } else if bytes_at(d.clone(), ts, "PLTE") {
+        } else if app.compat.bytes_at(d.clone(), ts, "PLTE") {
             let i: u64 = 0
             while i < len {
                 plte.push(d[ts + 4u64 + i])
                 i += 1u64
             }
-        } else if bytes_at(d.clone(), ts, "IDAT") {
+        } else if app.compat.bytes_at(d.clone(), ts, "IDAT") {
             let i: u64 = 0
             while i < len {
                 idat.push(d[ts + 4u64 + i])
                 i += 1u64
             }
-        } else if bytes_at(d.clone(), ts, "IEND") {
+        } else if app.compat.bytes_at(d.clone(), ts, "IEND") {
             saw_iend = true
         }
         pos = ts + 4u64 + len + 4u64
