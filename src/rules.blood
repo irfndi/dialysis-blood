@@ -62,7 +62,6 @@ pub fn make_rule(id: str, target_path: str, pattern: str, matcher: str, platform
 }
 
 pub struct RuleFile {
-    pub path: str,
     pub format: RuleFormat,
     pub rules: Vec<Rule>,
     pub error: str,
@@ -327,8 +326,6 @@ fn parse_mcdu(text: str, source: str) -> Vec<Rule> {
     let out = Vec.new<Rule>()
     let cur = empty_rule(.Mcdu, source.clone())
     let name = "".clone()
-    let category = "".clone()
-    let desc = "".clone()
     let raw_path = "".clone()
     let raw_pattern = "".clone()
     let raw_match = "".clone()
@@ -337,8 +334,6 @@ fn parse_mcdu(text: str, source: str) -> Vec<Rule> {
             finish_mcdu(cur.clone(), mut out, raw_path.clone(), raw_pattern.clone(), raw_match.clone())
             cur = empty_rule(.Mcdu, source.clone())
             name = "".clone()
-            category = "".clone()
-            desc = "".clone()
             raw_path = "".clone()
             raw_pattern = "".clone()
             raw_match = "".clone()
@@ -353,10 +348,7 @@ fn parse_mcdu(text: str, source: str) -> Vec<Rule> {
                 cur.name = name.clone()
                 cur.id = name.clone()
             } else if k == "category" {
-                category = unquote(v.clone())
-                cur.category = category.clone()
-            } else if k == "description" {
-                desc = unquote(v.clone())
+                cur.category = unquote(v.clone())
             } else if k == "path" {
                 raw_path = unquote(v.clone())
             } else if k == "pattern" {
@@ -865,18 +857,18 @@ pub fn load_file(path: str) -> RuleFile needs { std.sys.Fs } {
     if !exists {
         let e = "rules file not found: ".clone()
         e.push(path.clone())
-        return RuleFile { path: path.clone(), format: .Mcdu, rules: [], error: e }
+        return RuleFile { format: .Mcdu, rules: [], error: e }
     }
     let text = try { std.sys.Fs.read_text(path.clone())? } catch {
         std.sys.IoError { .. } => {
             let e = "rules file is unreadable: ".clone()
             e.push(path.clone())
-            return RuleFile { path: path.clone(), format: .Mcdu, rules: [], error: e }
+            return RuleFile { format: .Mcdu, rules: [], error: e }
         },
         std.Malformed { .. } => {
             let e = "rules file is not valid UTF-8: ".clone()
             e.push(path.clone())
-            return RuleFile { path: path.clone(), format: .Mcdu, rules: [], error: e }
+            return RuleFile { format: .Mcdu, rules: [], error: e }
         },
     }
     let fmt = detect_format(path.clone(), text.clone())
@@ -886,7 +878,7 @@ pub fn load_file(path: str) -> RuleFile needs { std.sys.Fs } {
         .Winapp2 => parse_winapp2(text.clone(), path.clone()),
         .CleanerMl => parse_cleanerml(text.clone(), path.clone()),
     }
-    RuleFile { path: path.clone(), format: fmt, rules, error: "".clone() }
+    RuleFile { format: fmt, rules, error: "".clone() }
 }
 
 pub fn category_id(rule: Rule) -> str {
@@ -1344,12 +1336,10 @@ pub fn report(paths: Vec<str>, home: str) -> RulesReport needs { std.sys.Fs, std
     let checks = Vec.new<RuleCheck>()
     let accepted: u64 = 0
     let refused: u64 = 0
-    let file_errors: u64 = 0
     for path in paths {
         let f = load_file(path.clone())
         files.push(RuleFileReport { path: path.clone(), format: format_name(f.format).clone(), error: f.error.clone() })
         if !f.error.is_empty() {
-            file_errors += 1u64
             continue
         }
         for r in f.rules {
@@ -1358,7 +1348,6 @@ pub fn report(paths: Vec<str>, home: str) -> RulesReport needs { std.sys.Fs, std
             checks.push(c)
         }
     }
-    let _ = file_errors
     RulesReport {
         command: "rules".clone()
         host: app.platform.name(app.platform.host())
@@ -1623,7 +1612,6 @@ pub fn scan_rule(rule: Rule, home: str, whitelist: Vec<str>) -> RuleScan needs {
     let cands = Vec.new<app.catalog.Candidate>()
     let refused = Vec.new<app.catalog.ItemResult>()
     let whitelisted = Vec.new<app.catalog.ItemResult>()
-    let skipped = ""
     let snap = app.process_registry.snapshot()
     let lock_skip = app.process_registry.locking_skip_reason(snap, rule.locking_processes.clone())
     if !lock_skip.is_empty() {
@@ -1680,5 +1668,5 @@ pub fn scan_rule(rule: Rule, home: str, whitelist: Vec<str>) -> RuleScan needs {
             }
         }
     }
-    RuleScan { rule: rule.clone(), candidates: cands, refused, whitelisted, skipped_reason: skipped }
+    RuleScan { rule: rule.clone(), candidates: cands, refused, whitelisted, skipped_reason: "" }
 }

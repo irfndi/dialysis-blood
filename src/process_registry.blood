@@ -16,7 +16,6 @@ pub enum ProcState {
 pub struct ProcessSnapshot {
     pub known: bool,
     pub source: str,
-    pub reason: str,
     pub names: Vec<str>,
 }
 
@@ -37,8 +36,8 @@ fn push_unique(mut out: Vec<str>, name: str) {
     out.push(name.clone())
 }
 
-fn unknown_snapshot(source: str, reason: str) -> ProcessSnapshot {
-    ProcessSnapshot { known: false, source: source.clone(), reason: reason.clone(), names: [] }
+fn unknown_snapshot(source: str) -> ProcessSnapshot {
+    ProcessSnapshot { known: false, source: source.clone(), names: [] }
 }
 
 fn exit_ok(status: std.sys.Exit) -> bool {
@@ -66,7 +65,7 @@ pub fn parse_ps_output(text: str) -> ProcessSnapshot {
         if t.is_empty() { continue }
         add_name(mut names, t.clone())
     }
-    ProcessSnapshot { known: true, source: "ps".clone(), reason: "".clone(), names }
+    ProcessSnapshot { known: true, source: "ps".clone(), names }
 }
 
 fn first_csv_field(line: str) -> str {
@@ -105,13 +104,13 @@ pub fn parse_tasklist_csv(text: str) -> ProcessSnapshot {
         if field.is_empty() { continue }
         add_name(mut names, field.clone())
     }
-    ProcessSnapshot { known: true, source: "tasklist".clone(), reason: "".clone(), names }
+    ProcessSnapshot { known: true, source: "tasklist".clone(), names }
 }
 
 pub fn snapshot_from_proc_root(root: str) -> ProcessSnapshot needs { std.sys.Fs } {
     let names = Vec.new<str>()
     let listing = try { std.sys.Fs.list(root.clone())? } catch {
-        std.sys.IoError { .. } => return unknown_snapshot("proc", "cannot read proc listing".clone())
+        std.sys.IoError { .. } => return unknown_snapshot("proc")
     }
     let p = app.platform.host()
     for e in listing {
@@ -127,7 +126,7 @@ pub fn snapshot_from_proc_root(root: str) -> ProcessSnapshot needs { std.sys.Fs 
         let target = try { std.sys.Fs.resolve(exe_path)? } catch { std.sys.IoError { .. } => "".clone() }
         if !target.is_empty() { add_name(mut names, target) }
     }
-    ProcessSnapshot { known: true, source: "proc".clone(), reason: "".clone(), names }
+    ProcessSnapshot { known: true, source: "proc".clone(), names }
 }
 
 fn run_capture(program: str, args: Vec<str>) -> (bool, str) needs { std.sys.Process } {
@@ -142,12 +141,12 @@ pub fn snapshot() -> ProcessSnapshot needs { std.sys.Fs, std.sys.Process } {
     let p = app.platform.host()
     if p == .Windows {
         let (ok, text) = run_capture("tasklist".clone(), ["/FO".clone(), "CSV".clone(), "/NH".clone()])
-        if !ok { return unknown_snapshot("tasklist", "tasklist unavailable".clone()) }
+        if !ok { return unknown_snapshot("tasklist") }
         return parse_tasklist_csv(text)
     }
     if p == .MacOs {
         let (ok, text) = run_capture("ps".clone(), ["-axo".clone(), "comm=".clone()])
-        if !ok { return unknown_snapshot("ps", "ps unavailable".clone()) }
+        if !ok { return unknown_snapshot("ps") }
         return parse_ps_output(text)
     }
     snapshot_from_proc_root("/proc".clone())

@@ -129,7 +129,7 @@ pub fn valid_name(name: str) -> bool {
 
 pub fn valid_name_for_file(name: str) -> bool {
     if !valid_name(name.clone()) { return false }
-    name != "." && name != ".." && !name.contains("..")
+    name != "." && !name.contains("..")
 }
 
 fn strip_comment(line: str) -> str {
@@ -668,8 +668,6 @@ pub fn next_run_after(when: str, from_secs: i64) -> i64 {
     while offset < 366i64 * 8i64 {
         let day = start_day + offset
         let d = std.time.civil_from_days(day)
-        let mbit = (spec.month >> d.month.to_u64()) & 1u64
-        let dbit = (spec.dom >> d.day.to_u64()) & 1u64
         let w = cron_weekday(std.time.weekday(d.clone()))
         let wbit = (spec.dow >> w) & 1u64
         let dom_ok = (spec.dom >> d.day.to_u64()) & 1u64 == 1u64
@@ -683,8 +681,6 @@ pub fn next_run_after(when: str, from_secs: i64) -> i64 {
         } else {
             dom_ok || dow_ok
         }
-        let _ = mbit
-        let _ = dbit
         if ((spec.month >> d.month.to_u64()) & 1u64) == 1u64 && day_ok {
             let h: u64 = 0
             while h < 24u64 {
@@ -1357,8 +1353,7 @@ pub fn log_path(home: str) -> str needs { std.sys.Env } {
 
 pub fn append_log(home: str, e: ScheduleLogEntry) needs { std.sys.Fs, std.sys.Env } {
     let path = log_path(home.clone())
-    let parent = app.platform.join(app.platform.host(), schedule_state_dir(home), "".clone())
-    let parent = std.path.parent(path.clone()) catch { _ => parent }
+    let parent = std.path.parent(path.clone()) catch { _ => app.platform.join(app.platform.host(), schedule_state_dir(home), "".clone()) }
     if !parent.is_empty() {
         try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => return }
     }
@@ -1504,19 +1499,19 @@ pub fn execute_rule(rule: Rule, dry_run: bool, home: str, state_dir: str) -> Run
     let resolved = resolve_categories(rule.clone())
     if !resolved.ok {
         errors.push(resolved.error.clone())
-        return finish_run(rule, dry_run, run_id, started, "error".clone(), 2u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home, state_dir)
+        return finish_run(rule, dry_run, run_id, started, "error".clone(), 2u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home)
     }
     let wl = app.safety.load_whitelist(home.clone())
     if !wl.ok {
         errors.push("whitelist file exists but is unreadable; refusing to run".clone())
-        return finish_run(rule, dry_run, run_id, started, "error".clone(), 3u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home, state_dir)
+        return finish_run(rule, dry_run, run_id, started, "error".clone(), 3u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home)
     }
     let entries = Vec.new<str>()
     for e in wl.entries { entries.push(e.clone()) }
     let mwl = app.mole.load_whitelist(home.clone())
     if !mwl.ok {
         errors.push("~/.config/mole/whitelist exists but is unreadable; refusing to run".clone())
-        return finish_run(rule, dry_run, run_id, started, "error".clone(), 3u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home, state_dir)
+        return finish_run(rule, dry_run, run_id, started, "error".clone(), 3u8.to_u64(), 0u64, 0u64, 0u64, items, cats_out, errors, home)
     }
     for e in mwl.entries { entries.push(e.clone()) }
     let all_cats = app.catalog.categories()
@@ -1559,8 +1554,7 @@ pub fn execute_rule(rule: Rule, dry_run: bool, home: str, state_dir: str) -> Run
             continue
         }
         let scope = Vec.new<str>()
-        let gpu = cat.id == "gpu_shaders"
-        let scan = app.catalog.scan_category_with_ctx(cat.clone(), home.clone(), entries.clone(), gpu, scope, ctx.clone())
+        let scan = app.catalog.scan_category_with_ctx(cat.clone(), home.clone(), entries.clone(), scope, ctx.clone())
         if !scan.skipped_reason.is_empty() {
             cats_out.push(CategoryReport { id: cat.id.clone(), bytes: 0u64, items: 0u64, status: "skipped".clone(), reason: scan.skipped_reason.clone() })
             continue
@@ -1636,10 +1630,10 @@ pub fn execute_rule(rule: Rule, dry_run: bool, home: str, state_dir: str) -> Run
     }
     let code: u64 = if safety_refused { 3u64 } else if partial { 4u64 } else { 0u64 }
     let status = if safety_refused { "refused".clone() } else if partial { "partial".clone() } else { "ok".clone() }
-    finish_run(rule, dry_run, run_id, started, status, code, freed, planned, budget_skipped, items, cats_out, errors, home, state_dir)
+    finish_run(rule, dry_run, run_id, started, status, code, freed, planned, budget_skipped, items, cats_out, errors, home)
 }
 
-fn finish_run(rule: Rule, dry_run: bool, run_id: str, started: str, status: str, code: u64, freed: u64, planned: u64, budget_skipped: u64, items: Vec<app.catalog.ItemResult>, cats: Vec<CategoryReport>, errors: Vec<str>, home: str, state_dir: str) -> RunReport needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+fn finish_run(rule: Rule, dry_run: bool, run_id: str, started: str, status: str, code: u64, freed: u64, planned: u64, budget_skipped: u64, items: Vec<app.catalog.ItemResult>, cats: Vec<CategoryReport>, errors: Vec<str>, home: str) -> RunReport needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let finished = now_ts()
     let report = RunReport {
         command: "schedule.run".clone()
@@ -1659,7 +1653,6 @@ fn finish_run(rule: Rule, dry_run: bool, run_id: str, started: str, status: str,
         categories: cats.clone()
         errors: errors.clone()
     }
-    let _ = state_dir
     if app.history.logging_enabled() {
         append_log(home.clone(), ScheduleLogEntry {
             ts: finished.clone()
@@ -1965,7 +1958,7 @@ pub fn plan_report(current: Config, candidate: Config, home: str, exe: str, from
     }
 }
 
-pub fn apply_candidate(candidate: Config, current: Config, home: str, exe: str, from: str, install: bool) -> ApplyReport needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
+pub fn apply_candidate(candidate: Config, current: Config, home: str, exe: str, install: bool) -> ApplyReport needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
     let path = config_path(home.clone())
     let applied = Vec.new<str>()
     for r in candidate.rules.clone() { applied.push(r.name.clone()) }
@@ -2438,7 +2431,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Proc
                 return 0u8
             }
         }
-        let r = apply_candidate(candidate, current_loaded.config.clone(), home.clone(), exe_path(), o.from_file.clone(), !o.no_install)
+        let r = apply_candidate(candidate, current_loaded.config.clone(), home.clone(), exe_path(), !o.no_install)
         if o.json { print_json(r.clone()) } else { print_apply_text(r.clone()) }
         if !r.ok { return 1u8 }
         return 0u8
@@ -2512,20 +2505,8 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Proc
         if !loaded.ok { return cli_fail("schedule.edit".clone(), join_errors(loaded.errors), o.json, 2u8) }
         if find_rule(loaded.config.clone(), name.clone()) is .None { return cli_fail("schedule.edit".clone(), cat("unknown rule: ".clone(), name.clone()), o.json, 2u8) }
         let next_cfg = Config { rules: loaded.config.rules.clone() }
-        let updated = empty_rule()
-        let idx: u64 = 0
-        let pos: u64 = 0
-        let found = false
-        for r in loaded.config.rules.clone() {
-            if r.name == name {
-                pos = idx
-                found = true
-            }
-            idx += 1u64
-        }
-        let _ = found
-        let old = loaded.config.rules[pos].clone()
-        updated = old.clone()
+        let pos = rule_index(loaded.config.rules.clone(), name.clone())
+        let updated = loaded.config.rules[pos].clone()
         if !o.when.is_empty() { updated.when = o.when.clone() }
         if o.has_categories { updated.categories = o.categories.clone() }
         if o.has_exclude { updated.exclude = o.exclude.clone() }
@@ -2683,7 +2664,6 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Proc
         let removed_rules: u64 = 0
         let removed_logs: u64 = 0
         if o.purge {
-            let next_cfg = Config { rules: loaded.config.rules.clone() }
             let kept = Vec.new<Rule>()
             for r in loaded.config.rules.clone() {
                 let drop = name.is_empty() || r.name == name
@@ -2696,7 +2676,6 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Proc
             }
             let final_cfg = Config { rules: kept }
             let _ = store_config(loaded.path.clone(), final_cfg.clone())
-            let _ = next_cfg
         }
         if o.json {
             print_json(UninstallReport { command: "schedule.uninstall".clone(), backend: backend_name(), rules: names, files, commands, warnings, purge: o.purge, removed_rules, removed_logs })

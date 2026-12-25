@@ -347,11 +347,6 @@ test "find media, extension and metadata helpers" {
     let reason = app.find.bad_extension_reason("png".clone(), jpg.clone())
     assert reason.contains("disagrees")
     assert app.find.bad_extension_reason("txt".clone(), test_bytes("plain".clone())).is_empty()
-    let png_bytes = Vec.new<u8>()
-    png_bytes.push(137u8)
-    png_bytes.push(80u8)
-    png_bytes.push(78u8)
-    png_bytes.push(71u8)
     assert app.find.ext_matches_content("png".clone(), "png".clone())
     assert !app.find.ext_matches_content("jpg".clone(), "png".clone())
     assert app.find.hamming_distance(0u64, 1u64) == 1u64

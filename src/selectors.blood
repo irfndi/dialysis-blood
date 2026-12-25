@@ -67,10 +67,6 @@ pub fn parse_selectors(items: Vec<str>) -> Vec<Selector> {
     out
 }
 
-pub fn selector_raw(sel: Selector) -> str {
-    sel.raw.clone()
-}
-
 fn bad_path_arg(arg: str) -> bool {
     if arg.is_empty() { return true }
     if app.safety.has_control(arg.clone()) { return true }
@@ -94,20 +90,6 @@ pub fn selector_valid(sel: Selector) -> bool {
     }
     if sel.kind == "except" { return !bad_name_arg(sel.arg.clone()) }
     if sel.kind == "tool" { return !bad_name_arg(sel.arg.clone()) }
-    false
-}
-
-pub fn all_valid(sels: Vec<Selector>) -> bool {
-    for s in sels {
-        if !selector_valid(s) { return false }
-    }
-    true
-}
-
-pub fn has_tool_selector(sels: Vec<Selector>) -> bool {
-    for s in sels {
-        if s.kind == "tool" { return true }
-    }
     false
 }
 

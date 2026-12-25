@@ -182,10 +182,6 @@ pub fn base_name(path: str) -> str {
     p[cut + 1u64..p.len()].clone()
 }
 
-pub fn analyze_dir(path: str, max_depth: u64, top: u64, largest_n: u64) -> AnalyzeReport needs { std.sys.Fs, std.os.Libc } {
-    analyze_dir_ext(path, max_depth, top, largest_n, false)
-}
-
 pub fn analyze_dir_ext(path: str, max_depth: u64, top: u64, largest_n: u64, want_tree: bool) -> AnalyzeReport needs { std.sys.Fs, std.os.Libc } {
     analyze_dir_full(path, max_depth, top, largest_n, want_tree, false)
 }
@@ -406,7 +402,7 @@ pub fn status_snapshot(home: str, state_dir: str) -> StatusReport needs { std.sy
         if cat.is_command { continue }
         if cat.id == "tmp.user" { continue }
         if app.catalog.is_report_only(cat.clone()) { continue }
-        let scan = app.catalog.scan_category_with_ctx(cat.clone(), home.clone(), none_wl.clone(), false, [], scan_ctx.clone())
+        let scan = app.catalog.scan_category_with_ctx(cat.clone(), home.clone(), none_wl.clone(), [], scan_ctx.clone())
         let bytes: u64 = 0
         for c in scan.candidates { bytes += c.bytes }
         if bytes > 0u64 {
@@ -528,8 +524,7 @@ pub fn config_report(home: str, state_dir: str) -> ConfigReport needs { std.sys.
 }
 
 fn out(s: str) needs { std.sys.Stdio } {
-    let res = try { std.sys.Stdio.write_out(std.bytes.of_str(s))? } catch { std.sys.IoError { .. } => return }
-    let _ = res
+    app.compat.out_text(s)
 }
 
 @derive(std.Json)
@@ -834,7 +829,7 @@ fn read_line() -> str needs { std.sys.Stdio } {
     try { buf.to_str()? } catch { std.Malformed { .. } => "".clone() }
 }
 
-pub fn run_interactive_tree(start: str, depth: u64, largest_n: u64) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc, std.sys.Env, std.sys.Clock, std.sys.Process } {
+pub fn run_interactive_tree(start: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc, std.sys.Env, std.sys.Clock, std.sys.Process } {
     let current = start.clone()
     let stack = Vec.new<str>()
     let pending = Vec.new<str>()
@@ -921,7 +916,6 @@ pub fn run_interactive_tree(start: str, depth: u64, largest_n: u64) -> u8 needs 
                 out("whitelist unreadable; refusing to delete\n".clone())
             } else {
                 for p in marked.clone() {
-                    let root = app.catalog.join2(p.clone(), "..".clone())
                     let pr = base_dir_of(p.clone())
                     let check = app.safety.validate_candidate(p.clone(), pr.clone(), home.clone())
                     if app.safety.is_whitelisted(p.clone(), wl.entries.clone()) || !check.allowed {
@@ -938,7 +932,6 @@ pub fn run_interactive_tree(start: str, depth: u64, largest_n: u64) -> u8 needs 
                     if !ok && !reason.is_empty() { l.push(" ("); l.push(reason.clone()); l.push(")") }
                     l.push("\n")
                     out(l)
-                    let _ = root
                 }
                 let kept = Vec.new<str>()
                 for p in marked.clone() {
@@ -965,8 +958,6 @@ pub fn run_interactive_tree(start: str, depth: u64, largest_n: u64) -> u8 needs 
             }
         }
     }
-    let _ = depth
-    let _ = largest_n
     0u8
 }
 

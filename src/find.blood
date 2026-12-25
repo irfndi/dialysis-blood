@@ -246,8 +246,6 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
         o.number_of_files = 50u64
     } else if tool == "dup" {
         o.minimal_size = 1u64
-    } else if tool == "recent" {
-        o.days = 7u64
     } else if tool == "video-optimizer" {
         o.minimal_size = 100u64 * 1024u64 * 1024u64
         o.number_of_files = 50u64
@@ -397,7 +395,7 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
                 v = args[i].clone()
                 i += 1u64
             }
-            if starts_dash(v.clone()) && !(key == "--excluded-items" || key == "--excluded-directories") {
+            if starts_dash(v.clone()) {
                 r.error = "missing value for ".clone()
                 r.error.push(key.clone())
                 r.error.push("\n".clone())
@@ -660,7 +658,7 @@ pub fn sweep(opts: Opts) -> Sweep needs { std.sys.Fs } {
         ri += 1u64
     }
     while stack.len() > 0u64 {
-        let item = try { stack.pop()? } catch { std.NotFound { .. } => continue }
+        let item = stack.pop() ?? continue
         let path = item.path.clone()
         let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => {
             status = "partial".clone()
@@ -839,11 +837,6 @@ fn item_for(f: RawFile, reason: str) -> FindItem {
         ext: f.ext.clone()
         reason: reason.clone()
     }
-}
-
-fn sort_items_by_path(mut items: Vec<FindItem>) -> Vec<FindItem> {
-    items.sort_by { (a, b) -> std.Ordering => std.text.cmp(a.path.clone(), b.path.clone()) }
-    items.clone()
 }
 
 fn sort_items_by_size(mut items: Vec<FindItem>) -> Vec<FindItem> {

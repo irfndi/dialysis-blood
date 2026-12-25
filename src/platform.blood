@@ -95,8 +95,4 @@ pub fn strip_verbatim(p: str) -> str {
     p.clone()
 }
 
-/// Case-insensitive prefix test for Windows paths.
-pub fn starts_ci(path: str, prefix: str) -> bool {
-    if path.len() < prefix.len() { return false }
-    std.text.eq_ignore_ascii_case(path[0u64..prefix.len()], prefix)
-}
+
