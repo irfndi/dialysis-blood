@@ -639,6 +639,7 @@ pub fn sweep(opts: Opts) -> Sweep needs { std.sys.Fs } {
     let cache_hits: u64 = 0
     let cache_enabled = opts.use_cache && !opts.cache_file.is_empty()
     let cache_map = std.Map.new<str, CacheEntry>()
+    let cache_dirty = true
     if cache_enabled && !opts.refresh_cache {
         let text = try { std.sys.Fs.read_text(opts.cache_file.clone())? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
         if !text.is_empty() {
@@ -647,6 +648,7 @@ pub fn sweep(opts: Opts) -> Sweep needs { std.sys.Fs } {
                 for ce in parsed.entries.clone() {
                     cache_map.insert(ce.path.clone(), ce.clone())
                 }
+                cache_dirty = false
             }
         }
     }
@@ -777,9 +779,10 @@ pub fn sweep(opts: Opts) -> Sweep needs { std.sys.Fs } {
         }
         if cache_enabled {
             cache_map.insert(path.clone(), ce)
+            cache_dirty = true
         }
     }
-    if cache_enabled {
+    if cache_enabled && cache_dirty {
         let ents = Vec.new<CacheEntry>()
         for pair in cache_map.entries() { ents.push(pair.1.clone()) }
         let text = std.json.encode(ScanCache { version: CACHE_VERSION, entries: ents })
