@@ -1193,13 +1193,7 @@ fn read_prefix(path: str, max: u64) -> Vec<u8> needs { std.sys.Fs } {
     let buf = std.bytes.Bytes.with_capacity(max)
     let got = try { std.sys.Fs.read_at(fd, 0u64, max, mut buf)? } catch { std.sys.IoError { .. } => return outb }
     if got == 0u64 { return outb }
-    let view = buf.view_of()
-    let i: u64 = 0
-    while i < view.len() && i < got {
-        outb.push(view[i])
-        i += 1u64
-    }
-    outb
+    std.bytes.Bytes.into_vec(move buf)
 }
 
 fn bytes_match(d: Vec<u8>, off: u64, s: str) -> bool {
@@ -1511,13 +1505,7 @@ fn read_tail(path: str, max: u64, size: u64) -> Vec<u8> needs { std.sys.Fs } {
     let buf = std.bytes.Bytes.with_capacity(max)
     let got = try { std.sys.Fs.read_at(fd, start, max, mut buf)? } catch { std.sys.IoError { .. } => 0u64 }
     if got == 0u64 { return outb }
-    let view = buf.view_of()
-    let i: u64 = 0
-    while i < got && i < view.len() {
-        outb.push(view[i])
-        i += 1u64
-    }
-    outb
+    std.bytes.Bytes.into_vec(move buf)
 }
 
 fn bucket_hash(mut reps: Vec<u64>, mut buckets: Vec<Vec<FindItem>>, fp: u64, item: FindItem) {
