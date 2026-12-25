@@ -1,13 +1,13 @@
 {
   "$schema": "https://raw.githubusercontent.com/ScoopInstaller/Scoop/master/schema.json",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Fast, safe, source-available disk cleaner with a CLI and TUI, written in Blood.",
   "homepage": "https://github.com/irfndi/dialysis-blood",
   "license": "PolyForm-Noncommercial-1.0.0",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/irfndi/dialysis-blood/releases/download/v0.0.1/dialysis-windows-x64.zip",
-      "hash": "75375e7ab3b9753399c3a2f3c6d66d805f730e3a90e50b5d90c2c0bf741411e3"
+      "url": "https://github.com/irfndi/dialysis-blood/releases/download/v0.0.2/dialysis-windows-x64.zip",
+      "hash": "56b9abfafff049a7cb8fdcfa8862514ab837b956d70f8195619804b1582312bc"
     }
   },
   "bin": [
