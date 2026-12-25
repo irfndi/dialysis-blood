@@ -225,7 +225,8 @@ fn on_key(mut s: State, ev: terminal.Event, choice: std.sync.Channel<u8>, mask_c
     let is_y = tui.matches_chord(tui.chord('y', 0), ev) || tui.matches_chord(tui.chord('Y', 0), ev)
 
     if s.automation {
-        if is_quit || is_s {
+        if is_quit { return .Quit }
+        if is_s {
             s.automation = false
             return .Redraw
         }
@@ -578,6 +579,25 @@ test "tui rows mark report-only categories as non-selectable" {
         assert report_rows > 0u64
     }
 }
+test "tui automation screen quits on q and returns on s" {
+    provide { std.sys.Host } {
+        let ch = std.sync.Channel.new<u8>(4)
+        let mch = std.sync.Channel.new<u64>(4)
+        let st = State { cursor: 0u64, selected_mask: 0u64, allowed_mask: 0u64, count: 0u64, dry_run: true, phase: 0u8, typed: 0u64, automation: true, auto_cursor: 0u64, auto_msg: 0u8 }
+        let s_ev = terminal.Event.Key { code: 's', mods: 0u8, kind: terminal.KEY_PRESS }
+        let a1 = on_key(mut st, s_ev, ch, mch)
+        let back = match a1 { .Redraw => true, _ => false }
+        assert back && !st.automation
+        st.automation = true
+        let q_ev = terminal.Event.Key { code: 'q', mods: 0u8, kind: terminal.KEY_PRESS }
+        let a2 = on_key(mut st, q_ev, ch, mch)
+        let quit = match a2 { .Quit => true, _ => false }
+        assert quit && st.automation
+        std.sync.Channel.release(ch)
+        std.sync.Channel.release(mch)
+    }
+}
+
 test "tui automation screen lists rules with next run and last result" {
     let rows = Vec.new<Row>()
     let autos = Vec.new<app.schedule.AutoRow>()

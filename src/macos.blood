@@ -1782,18 +1782,29 @@ pub fn classify_gargantua_path(raw: str, home: str) -> str needs { std.sys.Fs, s
         return "excluded".clone()
     }
     if path_under_mac_roots(core.clone(), home.clone()) { return "covered".clone() }
+    let low_h = std.text.lower(home.clone())
     let has_glob = app.safety.find_glob(p.clone())
     if has_glob {
         let first = p.split("*")
         let prefix = first[0].clone()
         let prefix_exp = expand_home(prefix.clone(), home.clone())
         if !prefix_exp.is_empty() && path_under_mac_roots(prefix_exp.clone(), home.clone()) { return "covered".clone() }
-        if low.starts_with("~/library/application support") || low.starts_with("~/library/caches") || low.starts_with("~/.cache") || low.starts_with("~/.claude") || low.starts_with("~/.codex") || low.starts_with("~/.gemini") {
+        let low_raw = std.text.lower(p.clone())
+        let low_home_prefix = "".clone()
+        low_home_prefix.push(low_h)
+        low_home_prefix.push("/")
+        let rel = if low_raw.starts_with("~/") {
+            low_raw[2u64..low_raw.len()].clone()
+        } else if low.starts_with(low_home_prefix.clone()) {
+            low[low_home_prefix.len()..low.len()].clone()
+        } else {
+            "".clone()
+        }
+        if rel.starts_with("library/application support") || rel.starts_with("library/caches") || rel.starts_with(".cache") || rel.starts_with(".claude") || rel.starts_with(".codex") || rel.starts_with(".gemini") {
             return "partial".clone()
         }
         return "missing".clone()
     }
-    let low_h = std.text.lower(home.clone())
     let home_prefix = "".clone()
     home_prefix.push(low_h.clone())
     home_prefix.push("/")

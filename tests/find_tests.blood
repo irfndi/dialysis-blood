@@ -76,8 +76,57 @@ test "find naming helpers classify temp, similar and bad names" {
     assert app.find.bad_name_reason("ok.txt".clone()) == ""
     assert !app.find.bad_name_reason("a:b.txt".clone()).is_empty()
     assert !app.find.bad_name_reason(r"CON.txt".clone()).is_empty()
+    assert !app.find.bad_name_reason("COM1".clone()).is_empty()
+    assert !app.find.bad_name_reason("LPT9.log".clone()).is_empty()
+    assert app.find.bad_name_reason("COM10".clone()).is_empty()
     assert !app.find.bad_name_reason("trailing.".clone()).is_empty()
     assert !app.find.bad_name_reason("space name.txt".clone()).is_empty()
+    let dir_item = app.find.FindItem { path: "/tmp/a".clone(), name: "a".clone(), size: 10u64, modified_ns: 0i64, kind: "dir".clone(), ext: "".clone(), reason: "files=2".clone() }
+    assert app.find.text_item_line(dir_item).contains("(files=2)")
+}
+
+test "find disk-usage credits nested directory descendants" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-find-usage")?
+        defer t.close()?
+        let root = t.join("root")?
+        let a = app.catalog.join2(root.clone(), "a".clone())
+        let b = app.catalog.join2(a.clone(), "b".clone())
+        std.sys.Fs.make_dir_all(b.clone())?
+        std.sys.write_text(app.catalog.join2(b.clone(), "f.bin".clone()), "12345678")?
+        let parsed = app.find.parse_args(["disk-usage".clone(), "-d".clone(), root.clone(), "--depth".clone(), "2".clone(), "--json".clone()])
+        assert parsed.ok
+        let report = app.find.run_report(parsed.opts.clone())
+        let found_a = false
+        let found_b = false
+        for it in report.items.clone() {
+            if it.path == a { found_a = true; assert it.size == 8u64 }
+            if it.path == b { found_b = true; assert it.size == 8u64 }
+        }
+        assert found_a && found_b
+    }
+}
+
+test "find excluded $$HOME macros expand without a double slash" {
+    provide { std.sys.Host } {
+        let home = app.safety.user_home()
+        let raw = r"$$HOME/skip".clone()
+        assert raw.len() == 11u64
+        let p = app.find.parse_args(["dup".clone(), "-d".clone(), "/tmp".clone(), "-E".clone(), raw.clone()])
+        assert p.ok
+        assert p.opts.excluded_items[0] == app.catalog.join2(home, "skip".clone())
+    }
+}
+
+test "find output file write failure returns an error code" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Stdio.Capture, std.sys.Process.Test } {
+        let home = "/home/tester".clone()
+        std.sys.Env.Test.set("DIALYSIS_TEST_ROOT", home.clone())
+        std.sys.Fs.make_dir_all("/home/tester/root".clone())?
+        std.sys.write_text("/home/tester/root/a.bin".clone(), "aa")?
+        let code = app.find.run(["big".clone(), "-d".clone(), "/home/tester/root".clone(), "-f".clone(), "/missing/dir/out.json".clone(), "--json".clone()])
+        assert code == 1u8
+    }
 }
 
 test "find tools scan a fixture tree read-only" {
