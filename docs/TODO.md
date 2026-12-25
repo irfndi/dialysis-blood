@@ -286,18 +286,28 @@ under `corpora/mcdu/`.
       Scheduler) plus `emit --cron`, dry-run-first rules, per-run `max_bytes`
       and `min_age_days` guards, TUI Automation screen, and agent plan/apply
       with `--json` schemas plus `dialysis agent-doc` / `docs/agent-usage.md`.
-- [ ] **DD-15 (P3)** `uninstall` inventory is implemented (desktop entries,
-      macOS app bundles, Windows uninstall registry); Win11Debloat/WinUtil
-      reference lists are not bundled.
+- [x] **DD-15 (P3)** Bundled the MIT Win11Debloat (`corpora/win11debloat/`,
+      164 App entries) and WinUtil (`corpora/winutil/`, 242 app entries + 34
+      Store packages) reference lists with LICENSE files, provenance headers
+      and attribution in `corpora/README.md`; embedded via
+      `src/reference_data.blood` (`scripts/sync-reference-lists.py`). Added the
+      read-only `uninstall --references [--json]` preview for `mo`/`mole`,
+      `dialysis uninstall` and macOS (Windows inventory, macOS bundles, Linux
+      desktop entries) that reports installed matches and never deletes.
+      Win11Debloat presets are excluded (UI selection groups).
 - [x] **DD-16 (P2)** Czkawka media finders: `similar-images`, `similar-videos`,
       `same-music`, `bad-extensions`, `video-optimizer`, `exif-remover`; the
       Czkawka subcommand names `image`, `music` and `video` are accepted as
       aliases. Verified by `scripts/dropin-e2e.sh`.
 - [x] **DD-17 (P3)** Czkawka `find big` sort/limit mode matched: `-J` /
       `--smallest` orders matches smallest-first; `-n` limit applies.
-- [ ] **DD-18 (P3)** Windows release zip ships only `dialysis.exe`; Scoop shims
-      provide `mo`/`mole`/`bleachbit`, but there are no `mo.exe`/`mole.exe`
-      copies in `dialysis-windows-x64.zip` for a manual unzip install.
+- [x] **DD-18 (P3)** `scripts/package-windows-zip.sh` builds
+      `dialysis-windows-x64.zip` with `dialysis.exe` plus `mo.exe`, `mole.exe`
+      and `bleachbit.exe` copies, so `argv[0]` dispatch works from an unzipped
+      folder. Used by `.github/workflows/release.yml` (with a zip-content
+      guard) and verified by `scripts/dropin-e2e.sh --wine`. Homebrew/AUR/Scoop
+      manifests still install only `dialysis` and create their own
+      symlinks/shims (PR #37 kept; asserted in `packaging.yml` and the e2e).
 - [x] **DD-19 (P3)** `~/.config/mole/whitelist_optimize` is read and merged
       into optimize; `mo optimize --whitelist` lists it. Interactive editors are
       excluded (see DD-02).
