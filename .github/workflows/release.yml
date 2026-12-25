@@ -102,7 +102,16 @@ jobs:
           file "${{ matrix.binary }}"
           if [ "${{ matrix.archive }}" = "zip" ]; then
             file "${{ matrix.binary }}" | grep -q "PE32+"
-            python3 -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); z.write(sys.argv[2], arcname='dialysis.exe'); z.close()" "${{ matrix.asset }}" "${{ matrix.binary }}"
+            bash scripts/package-windows-zip.sh "${{ matrix.binary }}" "${{ matrix.asset }}"
+            python3 - "${{ matrix.asset }}" <<'ZIPCHECK'
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = set(z.namelist())
+want = {"dialysis.exe", "mo.exe", "mole.exe", "bleachbit.exe"}
+assert names == want, names
+base = z.read("dialysis.exe")
+assert all(z.read(n) == base for n in names), "zip aliases are not copies of dialysis.exe"
+ZIPCHECK
           else
             chmod +x "${{ matrix.binary }}"
             "./${{ matrix.binary }}" --version
