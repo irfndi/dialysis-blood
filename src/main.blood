@@ -170,7 +170,7 @@ fn to_clean_opts(c: CleanCmd, dry_run: bool, log: bool, yes: bool, rules: Vec<ap
     }
 }
 
-pub fn run_clean_cmd(c: CleanCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
+pub fn run_clean_cmd(c: CleanCmd) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
     let home = app.safety.user_home()
     if home.is_empty() {
         print_error("clean".clone(), "HOME is not set".clone(), c.json)
@@ -285,7 +285,7 @@ fn parse_interval_ns(s: str) -> i64 {
     n * mult
 }
 
-pub fn run_status_cmd(c: StatusCmd) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+pub fn run_status_cmd(c: StatusCmd) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
     let home = app.safety.user_home()
     if home.is_empty() {
         print_error("status".clone(), "HOME is not set".clone(), c.json)
