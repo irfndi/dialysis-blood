@@ -35,18 +35,28 @@ pub fn logging_enabled() -> bool needs { std.sys.Env } {
     true
 }
 
-pub fn append_entry(state_dir: str, entry: HistoryEntry) needs { std.sys.Fs } {
+pub fn append_entries(state_dir: str, entries: Vec<HistoryEntry>) needs { std.sys.Fs } {
+    if entries.len() == 0u64 { return }
     let path = app.safety.history_path(state_dir)
     try { std.sys.Fs.make_dir_all(state_dir)? } catch { std.sys.IoError { .. } => return }
-    let existed = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
     let content = ""
-    if existed {
-        content = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    for entry in entries {
+        content.push(std.json.encode(entry))
+        content.push("\n")
     }
-    content.push(std.json.encode(entry))
-    content.push("\n")
-    let res = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(content))? } catch { std.sys.IoError { .. } => return }
-    let _ = res
+    let existed = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
+    if !existed {
+        let _ = try { std.sys.Fs.write(path.clone(), b"")? } catch { std.sys.IoError { .. } => return }
+    }
+    let fd = try { std.sys.Fs.open(path, std.sys.OpenHow.Append)? } catch { std.sys.IoError { .. } => return }
+    defer std.sys.Fs.close_quiet(move fd)
+    let _ = try { std.sys.Fs.write_all(fd, content)? } catch { std.sys.IoError { .. } => return }
+}
+
+pub fn append_entry(state_dir: str, entry: HistoryEntry) needs { std.sys.Fs } {
+    let entries = Vec.new<HistoryEntry>()
+    entries.push(entry.clone())
+    append_entries(state_dir, entries)
 }
 
 pub fn read_entries(state_dir: str) -> Vec<HistoryEntry> needs { std.sys.Fs } {
