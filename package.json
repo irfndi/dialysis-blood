@@ -1,6 +1,6 @@
 {
   "name": "dialysis",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "description": "Fast, safe, source-available cross-platform disk cleaner with a CLI and TUI, written in Blood",
   "license": "PolyForm-Noncommercial-1.0.0",

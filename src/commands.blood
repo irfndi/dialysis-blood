@@ -422,7 +422,7 @@ pub fn status_snapshot(home: str, state_dir: str) -> StatusReport needs { std.sy
     StatusReport {
         command: "status".clone(),
         os: app.platform.name(app.platform.host()),
-        version: "0.0.2".clone(),
+        version: "0.0.3".clone(),
         home: home.clone(),
         disk_free_bytes: free,
         disk_total_bytes: total,
@@ -508,7 +508,7 @@ pub fn config_report(home: str, state_dir: str) -> ConfigReport needs { std.sys.
     }
     ConfigReport {
         command: "config".clone(),
-        version: "0.0.2".clone(),
+        version: "0.0.3".clone(),
         os: app.platform.name(app.platform.host()),
         home: home.clone(),
         state_dir: state_dir.clone(),

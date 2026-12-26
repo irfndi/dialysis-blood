@@ -1,6 +1,6 @@
 Package {
     name: "dialysis"
-    version: "0.0.2"
+    version: "0.0.3"
     entry: "app.main"
     ffi: Ffi {}
     deps: [Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }]
