@@ -145,7 +145,7 @@ test "schedule cron emission and category resolution honour safety caps" {
 }
 
 test "schedule run is dry-run by default and applies budget and age guards" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let t = std.r#test.TempDir.with_prefix("dialysis-sched-run")?
         defer t.close()?
         let home = t.path().clone()
@@ -257,7 +257,7 @@ test "schedule generators honour day-of-month and month fields" {
 }
 
 test "schedule edit and enable surface install failures" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.os.Libc } {
         let home = "/home/tester".clone()
         std.sys.Env.Test.set("DIALYSIS_TEST_ROOT", home.clone())
         std.sys.Env.Test.set("DIALYSIS_SCHEDULE_STATE_DIR", "/home/tester/state".clone())

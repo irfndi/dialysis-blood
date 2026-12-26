@@ -1369,6 +1369,167 @@ test "find dup partial scan marks unreadable files partial and excludes them fro
     }
 }
 
+fn make_png_gray_stored_raw(raw: Vec<u8>) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    let sig = [137u8, 80u8, 78u8, 71u8, 13u8, 10u8, 26u8, 10u8]
+    for b in sig {
+        out.push(b)
+    }
+    let ihdr = Vec.new<u8>()
+    push_be32(mut ihdr, 1u64)
+    push_be32(mut ihdr, 1u64)
+    ihdr.push(8u8)
+    ihdr.push(0u8)
+    ihdr.push(0u8)
+    ihdr.push(0u8)
+    ihdr.push(0u8)
+    append_bytes(mut out, png_chunk("IHDR".clone(), ihdr))
+    append_bytes(mut out, png_chunk("IDAT".clone(), zlib_stored(raw)))
+    append_bytes(mut out, png_chunk("IEND".clone(), Vec.new<u8>()))
+    out
+}
+fn fixture_dyn_gray() -> Vec<u8> {
+    let v = Vec.new<u8>()
+    for b in [137u8, 80u8, 78u8, 71u8, 13u8, 10u8, 26u8, 10u8, 0u8, 0u8, 0u8, 13u8, 73u8, 72u8, 68u8, 82u8] { v.push(b) }
+    for b in [0u8, 0u8, 0u8, 24u8, 0u8, 0u8, 0u8, 16u8, 8u8, 0u8, 0u8, 0u8, 0u8, 41u8, 79u8, 224u8] { v.push(b) }
+    for b in [73u8, 0u8, 0u8, 1u8, 119u8, 73u8, 68u8, 65u8, 84u8, 120u8, 218u8, 13u8, 208u8, 59u8, 104u8, 84u8] { v.push(b) }
+    for b in [65u8, 20u8, 128u8, 225u8, 217u8, 153u8, 185u8, 243u8, 60u8, 231u8, 204u8, 153u8, 153u8, 187u8, 55u8, 123u8] { v.push(b) }
+    for b in [83u8, 69u8, 136u8, 1u8, 193u8, 20u8, 10u8, 169u8, 180u8, 72u8, 151u8, 45u8, 108u8, 44u8, 4u8, 17u8] { v.push(b) }
+    for b in [11u8, 81u8, 65u8, 5u8, 3u8, 138u8, 118u8, 106u8, 144u8, 20u8, 145u8, 248u8, 128u8, 164u8, 21u8, 43u8] { v.push(b) }
+    for b in [45u8, 4u8, 33u8, 65u8, 133u8, 88u8, 8u8, 22u8, 66u8, 72u8, 147u8, 198u8, 66u8, 209u8, 74u8, 44u8] { v.push(b) }
+    for b in [181u8, 178u8, 177u8, 9u8, 22u8, 186u8, 245u8, 95u8, 124u8, 240u8, 11u8, 197u8, 253u8, 204u8, 252u8, 177u8] { v.push(b) }
+    for b in [19u8, 75u8, 227u8, 179u8, 151u8, 175u8, 223u8, 190u8, 243u8, 224u8, 209u8, 230u8, 211u8, 23u8, 175u8, 119u8] { v.push(b) }
+    for b in [62u8, 124u8, 250u8, 54u8, 232u8, 28u8, 105u8, 83u8, 188u8, 12u8, 168u8, 16u8, 4u8, 161u8, 100u8, 39u8] { v.push(b) }
+    for b in [217u8, 71u8, 37u8, 43u8, 113u8, 91u8, 44u8, 21u8, 174u8, 163u8, 236u8, 167u8, 40u8, 49u8, 167u8, 17u8] { v.push(b) }
+    for b in [97u8, 32u8, 117u8, 8u8, 115u8, 114u8, 152u8, 115u8, 100u8, 231u8, 82u8, 232u8, 32u8, 217u8, 150u8, 112u8] { v.push(b) }
+    for b in [210u8, 117u8, 103u8, 49u8, 120u8, 111u8, 13u8, 217u8, 224u8, 6u8, 69u8, 144u8, 35u8, 103u8, 155u8, 172u8] { v.push(b) }
+    for b in [134u8, 226u8, 252u8, 213u8, 229u8, 27u8, 247u8, 214u8, 55u8, 158u8, 189u8, 220u8, 122u8, 243u8, 126u8, 111u8] { v.push(b) }
+    for b in [255u8, 235u8, 143u8, 95u8, 127u8, 14u8, 92u8, 233u8, 103u8, 231u8, 6u8, 87u8, 146u8, 194u8, 134u8, 208u8] { v.push(b) }
+    for b in [169u8, 36u8, 179u8, 200u8, 26u8, 192u8, 153u8, 24u8, 27u8, 229u8, 101u8, 77u8, 133u8, 186u8, 2u8, 48u8] { v.push(b) }
+    for b in [114u8, 61u8, 78u8, 1u8, 37u8, 91u8, 82u8, 77u8, 177u8, 78u8, 171u8, 83u8, 113u8, 24u8, 42u8, 33u8] { v.push(b) }
+    for b in [120u8, 70u8, 91u8, 224u8, 9u8, 35u8, 99u8, 162u8, 24u8, 81u8, 119u8, 168u8, 192u8, 217u8, 104u8, 156u8] { v.push(b) }
+    for b in [245u8, 192u8, 173u8, 34u8, 23u8, 173u8, 38u8, 111u8, 181u8, 216u8, 126u8, 183u8, 187u8, 255u8, 229u8, 251u8] { v.push(b) }
+    for b in [207u8, 223u8, 7u8, 127u8, 161u8, 27u8, 29u8, 57u8, 186u8, 176u8, 56u8, 62u8, 125u8, 238u8, 194u8, 181u8] { v.push(b) }
+    for b in [155u8, 43u8, 131u8, 221u8, 198u8, 27u8, 143u8, 193u8, 162u8, 54u8, 73u8, 22u8, 231u8, 52u8, 144u8, 241u8] { v.push(b) }
+    for b in [160u8, 189u8, 140u8, 109u8, 77u8, 61u8, 182u8, 53u8, 112u8, 141u8, 211u8, 192u8, 165u8, 207u8, 185u8, 182u8] { v.push(b) }
+    for b in [9u8, 89u8, 221u8, 111u8, 112u8, 184u8, 246u8, 152u8, 50u8, 91u8, 104u8, 129u8, 38u8, 180u8, 1u8, 178u8] { v.push(b) }
+    for b in [190u8, 99u8, 237u8, 35u8, 96u8, 19u8, 211u8, 63u8, 130u8, 96u8, 52u8, 203u8, 201u8, 132u8, 34u8, 82u8] { v.push(b) }
+    for b in [8u8, 81u8, 136u8, 92u8, 103u8, 15u8, 31u8, 63u8, 57u8, 30u8, 159u8, 185u8, 116u8, 241u8, 214u8, 221u8] { v.push(b) }
+    for b in [213u8, 135u8, 27u8, 207u8, 95u8, 189u8, 221u8, 249u8, 184u8, 247u8, 249u8, 63u8, 154u8, 120u8, 63u8, 211u8] { v.push(b) }
+    for b in [41u8, 164u8, 206u8, 158u8, 0u8, 0u8, 0u8, 0u8, 73u8, 69u8, 78u8, 68u8, 174u8, 66u8, 96u8, 130u8] { v.push(b) }
+    v
+}
+
+fn fixture_dyn_rgb() -> Vec<u8> {
+    let v = Vec.new<u8>()
+    for b in [137u8, 80u8, 78u8, 71u8, 13u8, 10u8, 26u8, 10u8, 0u8, 0u8, 0u8, 13u8, 73u8, 72u8, 68u8, 82u8] { v.push(b) }
+    for b in [0u8, 0u8, 0u8, 32u8, 0u8, 0u8, 0u8, 32u8, 8u8, 2u8, 0u8, 0u8, 0u8, 252u8, 24u8, 237u8] { v.push(b) }
+    for b in [163u8, 0u8, 0u8, 1u8, 145u8, 73u8, 68u8, 65u8, 84u8, 120u8, 218u8, 99u8, 112u8, 80u8, 119u8, 218u8] { v.push(b) }
+    for b in [127u8, 198u8, 69u8, 106u8, 91u8, 201u8, 254u8, 23u8, 140u8, 180u8, 96u8, 131u8, 56u8, 245u8, 75u8, 153u8] { v.push(b) }
+    for b in [162u8, 95u8, 25u8, 44u8, 53u8, 234u8, 109u8, 180u8, 119u8, 164u8, 58u8, 155u8, 233u8, 206u8, 187u8, 41u8] { v.push(b) }
+    for b in [74u8, 39u8, 44u8, 138u8, 149u8, 57u8, 213u8, 125u8, 89u8, 105u8, 193u8, 102u8, 230u8, 227u8, 206u8, 78u8] { v.push(b) }
+    for b in [118u8, 184u8, 124u8, 77u8, 153u8, 81u8, 119u8, 221u8, 209u8, 217u8, 31u8, 50u8, 168u8, 206u8, 102u8, 113u8] { v.push(b) }
+    for b in [41u8, 51u8, 202u8, 10u8, 216u8, 110u8, 242u8, 246u8, 103u8, 251u8, 47u8, 115u8, 90u8, 176u8, 25u8, 18u8] { v.push(b) }
+    for b in [186u8, 57u8, 188u8, 159u8, 236u8, 175u8, 191u8, 184u8, 35u8, 87u8, 223u8, 150u8, 22u8, 108u8, 198u8, 185u8] { v.push(b) }
+    for b in [135u8, 214u8, 111u8, 234u8, 143u8, 86u8, 77u8, 157u8, 56u8, 189u8, 175u8, 109u8, 82u8, 93u8, 31u8, 213u8] { v.push(b) }
+    for b in [217u8, 76u8, 12u8, 52u8, 6u8, 204u8, 133u8, 237u8, 171u8, 118u8, 118u8, 219u8, 166u8, 198u8, 93u8, 219u8] { v.push(b) }
+    for b in [170u8, 231u8, 148u8, 162u8, 83u8, 64u8, 117u8, 54u8, 11u8, 173u8, 125u8, 192u8, 240u8, 204u8, 148u8, 77u8] { v.push(b) }
+    for b in [70u8, 244u8, 218u8, 195u8, 41u8, 53u8, 189u8, 55u8, 107u8, 105u8, 193u8, 102u8, 4u8, 114u8, 204u8, 30u8] { v.push(b) }
+    for b in [92u8, 56u8, 90u8, 191u8, 108u8, 141u8, 43u8, 99u8, 100u8, 76u8, 39u8, 213u8, 217u8, 76u8, 176u8, 100u8] { v.push(b) }
+    for b in [235u8, 252u8, 233u8, 135u8, 53u8, 45u8, 216u8, 204u8, 230u8, 18u8, 242u8, 191u8, 244u8, 158u8, 125u8, 211u8] { v.push(b) }
+    for b in [141u8, 145u8, 250u8, 254u8, 247u8, 251u8, 250u8, 195u8, 84u8, 103u8, 179u8, 204u8, 19u8, 125u8, 50u8, 201u8] { v.push(b) }
+    for b in [124u8, 249u8, 166u8, 92u8, 239u8, 175u8, 169u8, 19u8, 105u8, 193u8, 102u8, 224u8, 118u8, 81u8, 4u8, 230u8] { v.push(b) }
+    for b in [53u8, 255u8, 64u8, 174u8, 146u8, 109u8, 179u8, 105u8, 193u8, 102u8, 4u8, 150u8, 218u8, 52u8, 42u8, 168u8] { v.push(b) }
+    for b in [33u8, 108u8, 218u8, 231u8, 228u8, 134u8, 58u8, 103u8, 135u8, 208u8, 227u8, 157u8, 207u8, 55u8, 149u8, 168u8] { v.push(b) }
+    for b in [188u8, 23u8, 48u8, 97u8, 165u8, 58u8, 155u8, 246u8, 57u8, 153u8, 118u8, 5u8, 53u8, 132u8, 205u8, 8u8] { v.push(b) }
+    for b in [228u8, 188u8, 139u8, 107u8, 253u8, 28u8, 115u8, 250u8, 117u8, 36u8, 168u8, 138u8, 160u8, 58u8, 155u8, 233u8] { v.push(b) }
+    for b in [235u8, 211u8, 199u8, 192u8, 100u8, 107u8, 107u8, 190u8, 156u8, 5u8, 152u8, 108u8, 105u8, 192u8, 102u8, 182u8] { v.push(b) }
+    for b in [138u8, 246u8, 59u8, 115u8, 252u8, 176u8, 167u8, 189u8, 251u8, 205u8, 19u8, 235u8, 132u8, 141u8, 61u8, 169u8] { v.push(b) }
+    for b in [206u8, 102u8, 241u8, 22u8, 91u8, 185u8, 172u8, 40u8, 88u8, 73u8, 45u8, 232u8, 227u8, 53u8, 71u8, 90u8] { v.push(b) }
+    for b in [176u8, 25u8, 104u8, 218u8, 234u8, 2u8, 178u8, 25u8, 129u8, 165u8, 54u8, 141u8, 10u8, 106u8, 8u8, 155u8] { v.push(b) }
+    for b in [246u8, 57u8, 249u8, 246u8, 172u8, 70u8, 225u8, 207u8, 82u8, 187u8, 215u8, 220u8, 147u8, 201u8, 172u8, 95u8] { v.push(b) }
+    for b in [29u8, 90u8, 75u8, 117u8, 54u8, 237u8, 115u8, 50u8, 237u8, 10u8, 106u8, 8u8, 155u8, 17u8, 200u8, 161u8] { v.push(b) }
+    for b in [93u8, 171u8, 11u8, 200u8, 6u8, 0u8, 41u8, 247u8, 180u8, 148u8, 154u8, 96u8, 252u8, 206u8, 0u8, 0u8] { v.push(b) }
+    for b in [0u8, 0u8, 73u8, 69u8, 78u8, 68u8, 174u8, 66u8, 96u8, 130u8] { v.push(b) }
+    v
+}
+
+fn fixture_dyn_pal() -> Vec<u8> {
+    let v = Vec.new<u8>()
+    for b in [137u8, 80u8, 78u8, 71u8, 13u8, 10u8, 26u8, 10u8, 0u8, 0u8, 0u8, 13u8, 73u8, 72u8, 68u8, 82u8] { v.push(b) }
+    for b in [0u8, 0u8, 0u8, 16u8, 0u8, 0u8, 0u8, 16u8, 8u8, 3u8, 0u8, 0u8, 0u8, 40u8, 45u8, 15u8] { v.push(b) }
+    for b in [83u8, 0u8, 0u8, 0u8, 48u8, 80u8, 76u8, 84u8, 69u8, 0u8, 0u8, 0u8, 17u8, 17u8, 17u8, 34u8] { v.push(b) }
+    for b in [34u8, 34u8, 51u8, 51u8, 51u8, 68u8, 68u8, 68u8, 85u8, 85u8, 85u8, 102u8, 102u8, 102u8, 119u8, 119u8] { v.push(b) }
+    for b in [119u8, 136u8, 136u8, 136u8, 153u8, 153u8, 153u8, 170u8, 170u8, 170u8, 187u8, 187u8, 187u8, 204u8, 204u8, 204u8] { v.push(b) }
+    for b in [221u8, 221u8, 221u8, 238u8, 238u8, 238u8, 255u8, 255u8, 255u8, 123u8, 16u8, 24u8, 10u8, 0u8, 0u8, 0u8] { v.push(b) }
+    for b in [92u8, 73u8, 68u8, 65u8, 84u8, 120u8, 218u8, 93u8, 206u8, 89u8, 14u8, 128u8, 32u8, 12u8, 69u8, 209u8] { v.push(b) }
+    for b in [14u8, 56u8, 48u8, 40u8, 251u8, 95u8, 38u8, 233u8, 6u8, 132u8, 136u8, 213u8, 103u8, 255u8, 72u8, 222u8] { v.push(b) }
+    for b in [205u8, 129u8, 136u8, 69u8, 195u8, 178u8, 110u8, 123u8, 76u8, 185u8, 28u8, 103u8, 21u8, 253u8, 158u8, 153u8] { v.push(b) }
+    for b in [5u8, 229u8, 231u8, 26u8, 115u8, 127u8, 208u8, 92u8, 122u8, 41u8, 115u8, 233u8, 85u8, 208u8, 123u8, 233u8] { v.push(b) }
+    for b in [71u8, 104u8, 140u8, 18u8, 140u8, 145u8, 128u8, 209u8, 19u8, 52u8, 98u8, 18u8, 52u8, 122u8, 98u8, 96u8] { v.push(b) }
+    for b in [112u8, 163u8, 191u8, 33u8, 104u8, 184u8, 242u8, 254u8, 142u8, 208u8, 200u8, 229u8, 2u8, 201u8, 140u8, 23u8] { v.push(b) }
+    for b in [243u8, 225u8, 135u8, 44u8, 36u8, 0u8, 0u8, 0u8, 0u8, 73u8, 69u8, 78u8, 68u8, 174u8, 66u8, 96u8] { v.push(b) }
+    for b in [130u8] { v.push(b) }
+    v
+}
+
+fn fixture_filters_gray() -> Vec<u8> {
+    let v = Vec.new<u8>()
+    for b in [137u8, 80u8, 78u8, 71u8, 13u8, 10u8, 26u8, 10u8, 0u8, 0u8, 0u8, 13u8, 73u8, 72u8, 68u8, 82u8] { v.push(b) }
+    for b in [0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 8u8, 8u8, 0u8, 0u8, 0u8, 0u8, 225u8, 100u8, 225u8] { v.push(b) }
+    for b in [87u8, 0u8, 0u8, 0u8, 46u8, 73u8, 68u8, 65u8, 84u8, 120u8, 156u8, 99u8, 96u8, 144u8, 183u8, 139u8] { v.push(b) }
+    for b in [173u8, 153u8, 189u8, 235u8, 38u8, 35u8, 175u8, 60u8, 4u8, 48u8, 241u8, 66u8, 1u8, 179u8, 148u8, 24u8] { v.push(b) }
+    for b in [4u8, 176u8, 192u8, 68u8, 24u8, 28u8, 19u8, 234u8, 231u8, 237u8, 189u8, 243u8, 91u8, 138u8, 209u8, 15u8] { v.push(b) }
+    for b in [93u8, 49u8, 0u8, 199u8, 180u8, 11u8, 215u8, 166u8, 78u8, 215u8, 11u8, 0u8, 0u8, 0u8, 0u8, 73u8] { v.push(b) }
+    for b in [69u8, 78u8, 68u8, 174u8, 66u8, 96u8, 130u8] { v.push(b) }
+    v
+}
+
+fn fixture_depth16_gray() -> Vec<u8> {
+    let v = Vec.new<u8>()
+    for b in [137u8, 80u8, 78u8, 71u8, 13u8, 10u8, 26u8, 10u8, 0u8, 0u8, 0u8, 13u8, 73u8, 72u8, 68u8, 82u8] { v.push(b) }
+    for b in [0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 8u8, 16u8, 0u8, 0u8, 0u8, 0u8, 177u8, 244u8, 61u8] { v.push(b) }
+    for b in [20u8, 0u8, 0u8, 0u8, 79u8, 73u8, 68u8, 65u8, 84u8, 120u8, 218u8, 99u8, 96u8, 15u8, 213u8, 15u8] { v.push(b) }
+    for b in [13u8, 15u8, 173u8, 15u8, 93u8, 30u8, 122u8, 62u8, 244u8, 123u8, 168u8, 124u8, 40u8, 163u8, 92u8, 168u8] { v.push(b) }
+    for b in [6u8, 3u8, 50u8, 100u8, 17u8, 103u8, 64u8, 133u8, 12u8, 62u8, 161u8, 37u8, 161u8, 115u8, 66u8, 143u8] { v.push(b) }
+    for b in [132u8, 190u8, 9u8, 21u8, 9u8, 181u8, 9u8, 77u8, 9u8, 101u8, 76u8, 38u8, 168u8, 101u8, 98u8, 232u8] { v.push(b) }
+    for b in [206u8, 208u8, 135u8, 161u8, 156u8, 161u8, 134u8, 161u8, 145u8, 161u8, 141u8, 161u8, 43u8, 67u8, 25u8, 87u8] { v.push(b) }
+    for b in [160u8, 105u8, 1u8, 0u8, 73u8, 188u8, 26u8, 36u8, 115u8, 36u8, 3u8, 215u8, 0u8, 0u8, 0u8, 0u8] { v.push(b) }
+    for b in [73u8, 69u8, 78u8, 68u8, 174u8, 66u8, 96u8, 130u8] { v.push(b) }
+    v
+}
+
+test "image perceptual hash decodes dynamic deflate fixtures" {
+    let g = app.imagehash.perceptual_hash(fixture_dyn_gray())
+    let r = app.imagehash.perceptual_hash(fixture_dyn_rgb())
+    let p = app.imagehash.perceptual_hash(fixture_dyn_pal())
+    let f = app.imagehash.perceptual_hash(fixture_filters_gray())
+    let d = app.imagehash.perceptual_hash(fixture_depth16_gray())
+    let matched: u64 = 0
+    if g is .Some(v) { matched += 1u64; assert v == 18372702856797978623u64 }
+    if r is .Some(v) { matched += 1u64; assert v == 1392822104957469749u64 }
+    if p is .Some(v) { matched += 1u64; assert v == 17406268434105816895u64 }
+    if f is .Some(v) { matched += 1u64; assert v == 13744562194542952190u64 }
+    if d is .Some(v) { matched += 1u64; assert v == 17795673687307763326u64 }
+    assert matched == 5u64
+    let truncated = Vec.new<u8>()
+    let full = fixture_dyn_gray()
+    let i: u64 = 0
+    while i < full.len() / 2u64 { truncated.push(full[i]); i += 1u64 }
+    let trunc_none = if app.imagehash.perceptual_hash(truncated) is .Some(zz) { false } else { true }
+    assert trunc_none
+    let raw_bad = Vec.new<u8>()
+    raw_bad.push(9u8)
+    raw_bad.push(100u8)
+    let bad_filter = make_png_gray_stored_raw(raw_bad)
+    let bf_none = if app.imagehash.perceptual_hash(bad_filter) is .Some(zz) { false } else { true }
+    assert bf_none
+    let raw_ok = Vec.new<u8>()
+    raw_ok.push(0u8)
+    raw_ok.push(100u8)
+    let ok_some = if app.imagehash.perceptual_hash(make_png_gray_stored_raw(raw_ok)) is .Some(zz) { true } else { false }
+    assert ok_some
+}
 fn unique_stem(n: u64) -> str {
     let letters = "abcdefghijklmnopqrstuvwxyz".clone()
     let v = n

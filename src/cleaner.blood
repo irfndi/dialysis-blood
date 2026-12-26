@@ -412,7 +412,7 @@ fn run_command_category(mut pending: Vec<app.history.HistoryEntry>, cat: app.cat
 /// Builds the plan and (unless dry_run) deletes candidates through the
 /// single removal funnel. The scan used for the preview is the same one
 /// used for execution.
-pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let cats = app.catalog.categories()
     let sel = select_categories(opts, cats)
     if !sel.error.is_empty() {

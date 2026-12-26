@@ -383,7 +383,7 @@ fn collect_processes() -> (Vec<ProcessEntry>, u64) needs { std.sys.Fs } {
     (procs, count)
 }
 
-pub fn status_snapshot(home: str, state_dir: str) -> StatusReport needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+pub fn status_snapshot(home: str, state_dir: str) -> StatusReport needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let (free, total, mount) = disk_usage(home.clone())
     let usages = Vec.new<CacheUsage>()
     let cats = app.catalog.categories()

@@ -1565,7 +1565,7 @@ fn quiet_command_opts(rule: Rule, dry_run: bool, id: str) -> app.cleaner.CleanOp
 
 /// Executes one rule through the same fail-closed funnel as `dialysis clean`,
 /// applying min-age and max-bytes guards before any removal.
-pub fn execute_rule(rule: Rule, dry_run: bool, home: str, state_dir: str) -> RunReport needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+pub fn execute_rule(rule: Rule, dry_run: bool, home: str, state_dir: str) -> RunReport needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let started = now_ts()
     let run_id = schedule_run_id(rule.name.clone())
     let errors = Vec.new<str>()
@@ -2332,7 +2332,7 @@ fn prompt_confirm(question: str) -> bool needs { std.sys.Stdio } {
     t == "y" || t == "Y" || t == "yes"
 }
 
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     let o = parse_opts(args)
     if o.help {
         app.compat.out_text(SCHEDULE_HELP.clone())
@@ -3002,7 +3002,7 @@ pub fn toggle_enabled_quiet(home: str, name: str) -> bool needs { std.sys.Fs, st
     store_config(loaded.path.clone(), next_cfg.clone())
 }
 
-pub fn run_dry_quiet(home: str, name: str) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+pub fn run_dry_quiet(home: str, name: str) -> bool needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let loaded = load_config(home.clone())
     if !loaded.ok { return false }
     match find_rule(loaded.config, name) {

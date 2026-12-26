@@ -2077,9 +2077,9 @@ fn corresponding_file(info_path: str) -> str {
     app.platform.join(app.platform.host(), p, trimmed)
 }
 
-pub fn is_root() -> bool needs { std.sys.Process } {
+pub fn is_root() -> bool needs { std.os.Libc, std.sys.Process } {
     if std.os.windows() { return windows_is_admin() }
-    if current_uid() is .Some(u) { return u == "0" }
+    if std.os.current_euid() is .Some(u) { return u == 0u32 }
     false
 }
 
@@ -2093,41 +2093,17 @@ fn windows_is_admin() -> bool needs { std.sys.Process } {
     std.text.lower(out.stdout.trim().clone()) == "true"
 }
 
-fn current_uid() -> Option<str> needs { std.sys.Process } {
-    let cmd = std.sys.command("id")
-    std.sys.arg(mut cmd, "-u")
-    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return .None }
-    if !app.compat.exit_ok(out.status) { return .None }
-    .Some(out.stdout.trim().clone())
-}
-
-fn file_uid(path: str) -> Option<str> needs { std.sys.Process } {
-    let cmd = std.sys.command("stat")
-    if std.os.macos() {
-        std.sys.arg(mut cmd, "-f")
-        std.sys.arg(mut cmd, "%u")
-    } else {
-        std.sys.arg(mut cmd, "-c")
-        std.sys.arg(mut cmd, "%u")
-    }
-    std.sys.arg(mut cmd, "--")
-    std.sys.arg(mut cmd, path)
-    let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return .None }
-    if !app.compat.exit_ok(out.status) { return .None }
-    .Some(out.stdout.trim().clone())
-}
-
 /// Own files in temp roots older than 7 days.
-fn tmp_candidate_ok(path: str, now_ns: i64) -> bool needs { std.sys.Fs, std.sys.Process } {
+fn tmp_candidate_ok(path: str, now_ns: i64) -> bool needs { std.sys.Fs, std.os.Libc } {
     let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => return false }
     if st.kind == .Symlink { return false }
     let age_ns = now_ns - st.modified.ns
     let seven_days = 7i64 * 24i64 * 3600i64 * 1000000000i64
     if age_ns < seven_days { return false }
     if std.os.windows() { return true }
-    let me = current_uid() ?? return false
-    let owner = file_uid(path) ?? return false
-    owner == me
+    let me = std.os.current_euid() ?? return false
+    let cst = try { std.os.lstat(path.clone())? } catch { std.os.Errno { .. } => return false }
+    std.sys.stat_uid(cst) == me
 }
 
 pub fn is_protected_bundle(name: str) -> bool {
@@ -2438,14 +2414,14 @@ pub fn scan_ctx(home: str) -> ScanCtx needs { std.sys.Fs, std.sys.Env, std.sys.P
 /// Enumerates and validates deletion candidates for one category.
 /// No filesystem mutation happens here: the same scan feeds both the
 /// dry-run preview and the real deletion pass.
-pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>) -> Scan needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Process, std.sys.Env } {
     scan_category_scoped(cat, home, whitelist, Vec.new<str>())
 }
 
 /// Like `scan_category`, but restricted to the declared roots containing one
 /// of `scope`'s path markers (an empty scope scans every root). Used by the
 /// BleachBit cleaner aliases so `npm.cache` only touches npm's cache.
-pub fn scan_category_scoped(cat: Category, home: str, whitelist: Vec<str>, scope: Vec<str>) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+pub fn scan_category_scoped(cat: Category, home: str, whitelist: Vec<str>, scope: Vec<str>) -> Scan needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let ctx = scan_ctx(home.clone())
     scan_category_with_ctx(cat, home, whitelist, scope, ctx)
 }
@@ -2495,7 +2471,7 @@ fn collect_game_media(root: str, cur: str, depth: u64, home: str, now_ns: i64, w
 }
 
 /// Scoped scan reusing prebuilt root-ownership/running-app tables.
-pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, scope: Vec<str>, ctx: ScanCtx) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, scope: Vec<str>, ctx: ScanCtx) -> Scan needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let candidates = Vec.new<Candidate>()
     let refused = Vec.new<ItemResult>()
     let whitelisted = Vec.new<ItemResult>()

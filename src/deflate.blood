@@ -38,7 +38,7 @@ fn bit_fill(mut s: BitState, data: Vec<u8>) {
 
 fn take_bits(mut s: BitState, data: Vec<u8>, n: u64) -> u64 {
     if n == 0u64 { return 0u64 }
-    bit_fill(mut s, data)
+    if s.bitcnt < n { bit_fill(mut s, data) }
     if s.bitcnt < n {
         s.ok = false
         return 0u64
@@ -117,7 +117,7 @@ fn build_huff(lengths: Vec<u64>) -> Huff {
 }
 
 fn huff_decode(mut s: BitState, data: Vec<u8>, h: Huff) -> u64 {
-    bit_fill(mut s, data)
+    if s.bitcnt < HUFF_ROOT_BITS { bit_fill(mut s, data) }
     if s.bitcnt >= HUFF_ROOT_BITS {
         let e = h.table[(s.bitbuf & (HUFF_ROOT_SIZE - 1u64)).to_u32().to_u64()]
         if e != 0u64 {
@@ -311,13 +311,15 @@ pub fn inflate_raw(data: Vec<u8>, start: u64, max_out: u64) -> InflateOut {
                     break
                 }
                 let base = out.len() - distance
+                let room = max_out - out.len()
+                let take = if length < room { length } else { room }
                 let k: u64 = 0
-                while k < length {
-                    if out.len() >= max_out { capped = true; break }
+                while k < take {
                     let b = out[base + k]
                     out.push(b)
                     k += 1u64
                 }
+                if take < length { capped = true; break }
             }
         }
         if !s.ok { break }

@@ -164,7 +164,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitC
     1u8
 }
 
-fn clean_cmd(args: Vec<str>, debug_env: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
+fn clean_cmd(args: Vec<str>, debug_env: bool) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
     let dry = false
     let debug = debug_env
     let wl_mode = false
@@ -255,7 +255,7 @@ fn analyze_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.
     app.compat.compat_exit(app.run_analyze_cmd(ac))
 }
 
-fn status_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+fn status_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
     let json = false
     let i: u64 = 1
     while i < args.len() {
