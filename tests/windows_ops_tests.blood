@@ -156,3 +156,25 @@ test "BCUninstaller registry leftover scanners are report-only keys" {
     assert keys.contains("Tracing".clone())
     assert keys.contains("AppCompatFlags".clone())
 }
+
+test "windows backup manifest appends entries preserving existing lines" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-win-manifest-append")?
+        defer t.close()?
+        let p = app.platform.join(app.platform.host(), t.path().clone(), "manifest.jsonl".clone())
+        let e1 = app.windows_ops.BackupEntry { backup_id: "winleft-1".clone(), original: "C:\\a".clone(), root: "C:\\".clone(), stored: "C:\\s\\a".clone(), bytes: 1u64, ts: "t1".clone() }
+        let e2 = app.windows_ops.BackupEntry { backup_id: "winleft-1".clone(), original: "C:\\b".clone(), root: "C:\\".clone(), stored: "C:\\s\\b".clone(), bytes: 2u64, ts: "t2".clone() }
+        assert app.windows_ops.append_manifest(p.clone(), e1)
+        assert app.windows_ops.append_manifest(p.clone(), e2)
+        let text = std.sys.Fs.read_text(p.clone())?
+        let count: u64 = 0
+        for line in text.lines() {
+            let tline = line.trim()
+            if tline.is_empty() { continue }
+            let e = try { std.json.decode<app.windows_ops.BackupEntry>(tline.clone())? } catch { std.json.Bad { .. } => continue }
+            if count == 0u64 { assert e.original == "C:\\a" && e.bytes == 1u64 } else { assert e.original == "C:\\b" && e.bytes == 2u64 }
+            count += 1u64
+        }
+        assert count == 2u64
+    }
+}

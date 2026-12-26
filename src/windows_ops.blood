@@ -622,15 +622,14 @@ pub fn backup_dir(state_dir: str, backup_id: str) -> str {
 }
 
 pub fn append_manifest(path: str, entry: BackupEntry) -> bool needs { std.sys.Fs } {
-    let content = ""
-    if path_exists_safe(path.clone()) {
-        content = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
-    }
-    content.push(std.json.encode(entry))
-    content.push("\n")
-    let res = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(content))? } catch { std.sys.IoError { .. } => return false }
-    let _ = res
-    true
+    let line = "".clone()
+    line.push(std.json.encode(entry))
+    line.push("\n")
+    let fd = try { std.sys.Fs.open(path, std.sys.OpenHow.Append)? } catch { std.sys.IoError { .. } => return false }
+    let failed = false
+    let _ = try { std.sys.Fs.write_all(fd, std.bytes.of_str(line))? } catch { std.sys.IoError { .. } => { failed = true } }
+    std.sys.Fs.close_quiet(move fd)
+    !failed
 }
 
 fn backup_one(item: LeftoverItem, state_dir: str, backup_id: str, index: u64) -> (bool, str) needs { std.sys.Fs } {
