@@ -1,0 +1,460 @@
+{
+  "run": {
+    "attempt": 1,
+    "conclusion": "failure",
+    "createdAt": "2026-12-25T12:59:11Z",
+    "databaseId": 51788789848,
+    "displayTitle": "fix(packaging): make mo/mole/bleachbit aliases opt-in",
+    "event": "pull_request",
+    "headBranch": "fix/packaging-opt-in-aliases",
+    "headSha": "2c4403fcafc23f14fe2398502138b109cfbdcb908b2b0c690c80f0aa0a411520",
+    "name": "CI",
+    "startedAt": "2026-12-25T12:59:11Z",
+    "status": "completed",
+    "updatedAt": "2026-12-25T13:02:20Z",
+    "url": "https://github.com/irfndi/dialysis-blood/actions/runs/51788789848",
+    "workflowName": "CI"
+  },
+  "jobs": [
+    {
+      "id": 160105066144,
+      "run_id": 51788789848,
+      "workflow_name": "CI",
+      "head_branch": "fix/packaging-opt-in-aliases",
+      "run_url": "https://api.github.com/repos/irfndi/dialysis-blood/actions/runs/51788789848",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOWfrJqc8AAAAlRwFuoA",
+      "head_sha": "2c4403fcafc23f14fe2398502138b109cfbdcb908b2b0c690c80f0aa0a411520",
+      "url": "https://api.github.com/repos/irfndi/dialysis-blood/actions/jobs/160105066144",
+      "html_url": "https://github.com/irfndi/dialysis-blood/actions/runs/51788789848/job/160105066144",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-25T12:59:12Z",
+      "started_at": "2026-12-25T12:59:18Z",
+      "completed_at": "2026-12-25T12:59:27Z",
+      "name": "test",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-25T12:59:19Z",
+          "completed_at": "2026-12-25T12:59:20Z"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-25T12:59:20Z",
+          "completed_at": "2026-12-25T12:59:20Z"
+        },
+        {
+          "name": "Install Blood",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-25T12:59:20Z",
+          "completed_at": "2026-12-25T12:59:24Z"
+        },
+        {
+          "name": "Fetch Blood dependencies",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 4,
+          "started_at": "2026-12-25T12:59:24Z",
+          "completed_at": "2026-12-25T12:59:24Z"
+        },
+        {
+          "name": "Install Lean 4",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 5,
+          "started_at": "2026-12-25T12:59:24Z",
+          "completed_at": "2026-12-25T12:59:24Z"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 6,
+          "started_at": "2026-12-25T12:59:24Z",
+          "completed_at": "2026-12-25T12:59:24Z"
+        },
+        {
+          "name": "Blood unit and property tests",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7,
+          "started_at": "2026-12-25T12:59:24Z",
+          "completed_at": "2026-12-25T12:59:24Z"
+        },
+        {
+          "name": "Build dialysis binary",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8,
+          "started_at": "2026-12-25T12:59:24Z",
+          "completed_at": "2026-12-25T12:59:24Z"
+        },
+        {
+          "name": "Seeded fuzz sweep",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9,
+          "started_at": "2026-12-25T12:59:24Z",
+          "completed_at": "2026-12-25T12:59:24Z"
+        },
+        {
+          "name": "End-to-end tests and PTY TUI smoke",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10,
+          "started_at": "2026-12-25T12:59:24Z",
+          "completed_at": "2026-12-25T12:59:24Z"
+        },
+        {
+          "name": "Drop-in install and CLI parity e2e",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 11,
+          "started_at": "2026-12-25T12:59:24Z",
+          "completed_at": "2026-12-25T12:59:24Z"
+        },
+        {
+          "name": "TLA+ safety model check (everystate)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12,
+          "started_at": "2026-12-25T12:59:24Z",
+          "completed_at": "2026-12-25T12:59:24Z"
+        },
+        {
+          "name": "Lean 4 invariant proofs",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 13,
+          "started_at": "2026-12-25T12:59:24Z",
+          "completed_at": "2026-12-25T12:59:24Z"
+        },
+        {
+          "name": "Upload CI logs",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-12-25T12:59:24Z",
+          "completed_at": "2026-12-25T12:59:24Z"
+        },
+        {
+          "name": "File or update failure issue",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-12-25T12:59:24Z",
+          "completed_at": "2026-12-25T12:59:25Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30,
+          "started_at": "2026-12-25T12:59:25Z",
+          "completed_at": "2026-12-25T12:59:25Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31,
+          "started_at": "2026-12-25T12:59:26Z",
+          "completed_at": "2026-12-25T12:59:26Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/irfndi/dialysis-blood/check-runs/160105066144",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_id": 1000090532,
+      "runner_name": "GitHub Actions 1000090532",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 160105066447,
+      "run_id": 51788789848,
+      "workflow_name": "CI",
+      "head_branch": "fix/packaging-opt-in-aliases",
+      "run_url": "https://api.github.com/repos/irfndi/dialysis-blood/actions/runs/51788789848",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOWfrJqc8AAAAlRwFvzw",
+      "head_sha": "2c4403fcafc23f14fe2398502138b109cfbdcb908b2b0c690c80f0aa0a411520",
+      "url": "https://api.github.com/repos/irfndi/dialysis-blood/actions/jobs/160105066447",
+      "html_url": "https://github.com/irfndi/dialysis-blood/actions/runs/51788789848/job/160105066447",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-25T12:59:12Z",
+      "started_at": "2026-12-25T12:59:15Z",
+      "completed_at": "2026-12-25T12:59:28Z",
+      "name": "macos",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-25T12:59:16Z",
+          "completed_at": "2026-12-25T12:59:17Z"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-25T12:59:17Z",
+          "completed_at": "2026-12-25T12:59:19Z"
+        },
+        {
+          "name": "Install Blood",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-25T12:59:19Z",
+          "completed_at": "2026-12-25T12:59:23Z"
+        },
+        {
+          "name": "Fetch Blood dependencies",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 4,
+          "started_at": "2026-12-25T12:59:23Z",
+          "completed_at": "2026-12-25T12:59:23Z"
+        },
+        {
+          "name": "Blood unit and property tests (macOS)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 5,
+          "started_at": "2026-12-25T12:59:23Z",
+          "completed_at": "2026-12-25T12:59:23Z"
+        },
+        {
+          "name": "Build dialysis binary (macOS arm64)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 6,
+          "started_at": "2026-12-25T12:59:23Z",
+          "completed_at": "2026-12-25T12:59:23Z"
+        },
+        {
+          "name": "macOS end-to-end fixture tests",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7,
+          "started_at": "2026-12-25T12:59:23Z",
+          "completed_at": "2026-12-25T12:59:23Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-12-25T12:59:23Z",
+          "completed_at": "2026-12-25T12:59:24Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-12-25T12:59:24Z",
+          "completed_at": "2026-12-25T12:59:24Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/irfndi/dialysis-blood/check-runs/160105066447",
+      "labels": [
+        "macos-latest"
+      ],
+      "runner_id": 1000090534,
+      "runner_name": "GitHub Actions 1000090534",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 160105066505,
+      "run_id": 51788789848,
+      "workflow_name": "CI",
+      "head_branch": "fix/packaging-opt-in-aliases",
+      "run_url": "https://api.github.com/repos/irfndi/dialysis-blood/actions/runs/51788789848",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOWfrJqc8AAAAlRwFwCQ",
+      "head_sha": "2c4403fcafc23f14fe2398502138b109cfbdcb908b2b0c690c80f0aa0a411520",
+      "url": "https://api.github.com/repos/irfndi/dialysis-blood/actions/jobs/160105066505",
+      "html_url": "https://github.com/irfndi/dialysis-blood/actions/runs/51788789848/job/160105066505",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-25T12:59:12Z",
+      "started_at": "2026-12-25T12:59:19Z",
+      "completed_at": "2026-12-25T12:59:24Z",
+      "name": "coverage-matrix",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-25T12:59:20Z",
+          "completed_at": "2026-12-25T12:59:21Z"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-25T12:59:21Z",
+          "completed_at": "2026-12-25T12:59:22Z"
+        },
+        {
+          "name": "Coverage matrix matches summary",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-25T12:59:22Z",
+          "completed_at": "2026-12-25T12:59:22Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-12-25T12:59:22Z",
+          "completed_at": "2026-12-25T12:59:22Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-12-25T12:59:22Z",
+          "completed_at": "2026-12-25T12:59:22Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/irfndi/dialysis-blood/check-runs/160105066505",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_id": 1000090536,
+      "runner_name": "GitHub Actions 1000090536",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 160105066537,
+      "run_id": 51788789848,
+      "workflow_name": "CI",
+      "head_branch": "fix/packaging-opt-in-aliases",
+      "run_url": "https://api.github.com/repos/irfndi/dialysis-blood/actions/runs/51788789848",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOWfrJqc8AAAAlRwFwKQ",
+      "head_sha": "2c4403fcafc23f14fe2398502138b109cfbdcb908b2b0c690c80f0aa0a411520",
+      "url": "https://api.github.com/repos/irfndi/dialysis-blood/actions/jobs/160105066537",
+      "html_url": "https://github.com/irfndi/dialysis-blood/actions/runs/51788789848/job/160105066537",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-25T12:59:12Z",
+      "started_at": "2026-12-25T12:59:18Z",
+      "completed_at": "2026-12-25T13:02:20Z",
+      "name": "windows-cross",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-25T12:59:19Z",
+          "completed_at": "2026-12-25T12:59:19Z"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-25T12:59:19Z",
+          "completed_at": "2026-12-25T12:59:20Z"
+        },
+        {
+          "name": "Install Blood",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-25T12:59:20Z",
+          "completed_at": "2026-12-25T12:59:25Z"
+        },
+        {
+          "name": "Prepare Windows cross-link toolchain and Wine",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-25T12:59:25Z",
+          "completed_at": "2026-12-25T13:02:18Z"
+        },
+        {
+          "name": "Fetch Blood dependencies",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 5,
+          "started_at": "2026-12-25T13:02:18Z",
+          "completed_at": "2026-12-25T13:02:18Z"
+        },
+        {
+          "name": "Cross-build dialysis.exe (windows-x64)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 6,
+          "started_at": "2026-12-25T13:02:18Z",
+          "completed_at": "2026-12-25T13:02:18Z"
+        },
+        {
+          "name": "Windows end-to-end smoke test under Wine",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7,
+          "started_at": "2026-12-25T13:02:18Z",
+          "completed_at": "2026-12-25T13:02:18Z"
+        },
+        {
+          "name": "Drop-in alias and CLI parity under Wine",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8,
+          "started_at": "2026-12-25T13:02:18Z",
+          "completed_at": "2026-12-25T13:02:18Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-12-25T13:02:18Z",
+          "completed_at": "2026-12-25T13:02:18Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 17,
+          "started_at": "2026-12-25T13:02:18Z",
+          "completed_at": "2026-12-25T13:02:18Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/irfndi/dialysis-blood/check-runs/160105066537",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_id": 1000090537,
+      "runner_name": "GitHub Actions 1000090537",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    }
+  ]
+}

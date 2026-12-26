@@ -206,8 +206,8 @@ fn expand_items(mut p: Opts, home: str) -> Opts {
             continue
         }
         let expanded = raw.clone()
-        if expanded.starts_with("$$HOME/") {
-            expanded = app.catalog.join2(home.clone(), expanded[6u64..expanded.len()].clone())
+        if expanded.starts_with(r"$$HOME/") {
+            expanded = app.catalog.join2(home.clone(), expanded[7u64..expanded.len()].clone())
         }
         out.push(expanded)
     }
@@ -246,8 +246,6 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
         o.number_of_files = 50u64
     } else if tool == "dup" {
         o.minimal_size = 1u64
-    } else if tool == "recent" {
-        o.days = 7u64
     } else if tool == "video-optimizer" {
         o.minimal_size = 100u64 * 1024u64 * 1024u64
         o.number_of_files = 50u64
@@ -397,7 +395,7 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
                 v = args[i].clone()
                 i += 1u64
             }
-            if starts_dash(v.clone()) && !(key == "--excluded-items" || key == "--excluded-directories") {
+            if starts_dash(v.clone()) {
                 r.error = "missing value for ".clone()
                 r.error.push(key.clone())
                 r.error.push("\n".clone())
@@ -641,6 +639,7 @@ pub fn sweep(opts: Opts) -> Sweep needs { std.sys.Fs } {
     let cache_hits: u64 = 0
     let cache_enabled = opts.use_cache && !opts.cache_file.is_empty()
     let cache_map = std.Map.new<str, CacheEntry>()
+    let cache_dirty = true
     if cache_enabled && !opts.refresh_cache {
         let text = try { std.sys.Fs.read_text(opts.cache_file.clone())? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
         if !text.is_empty() {
@@ -649,6 +648,7 @@ pub fn sweep(opts: Opts) -> Sweep needs { std.sys.Fs } {
                 for ce in parsed.entries.clone() {
                     cache_map.insert(ce.path.clone(), ce.clone())
                 }
+                cache_dirty = false
             }
         }
     }
@@ -660,7 +660,7 @@ pub fn sweep(opts: Opts) -> Sweep needs { std.sys.Fs } {
         ri += 1u64
     }
     while stack.len() > 0u64 {
-        let item = try { stack.pop()? } catch { std.NotFound { .. } => continue }
+        let item = stack.pop() ?? continue
         let path = item.path.clone()
         let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => {
             status = "partial".clone()
@@ -779,9 +779,10 @@ pub fn sweep(opts: Opts) -> Sweep needs { std.sys.Fs } {
         }
         if cache_enabled {
             cache_map.insert(path.clone(), ce)
+            cache_dirty = true
         }
     }
-    if cache_enabled {
+    if cache_enabled && cache_dirty {
         let ents = Vec.new<CacheEntry>()
         for pair in cache_map.entries() { ents.push(pair.1.clone()) }
         let text = std.json.encode(ScanCache { version: CACHE_VERSION, entries: ents })
@@ -841,11 +842,6 @@ fn item_for(f: RawFile, reason: str) -> FindItem {
     }
 }
 
-fn sort_items_by_path(mut items: Vec<FindItem>) -> Vec<FindItem> {
-    items.sort_by { (a, b) -> std.Ordering => std.text.cmp(a.path.clone(), b.path.clone()) }
-    items.clone()
-}
-
 fn sort_items_by_size(mut items: Vec<FindItem>) -> Vec<FindItem> {
     items.sort_by { (a, b) -> std.Ordering => b.size.cmp(a.size) }
     items.clone()
@@ -881,24 +877,39 @@ fn hex32(digest: [u8; 32]) -> str {
     s
 }
 
-fn hash_file(path: str) -> str needs { std.sys.Fs } {
-    let data = try { std.sys.Fs.read(path.clone())? } catch { std.sys.IoError { .. } => return "".clone() }
+pub fn hash_file(path: str) -> str needs { std.sys.Fs } {
     let h = std.hash.Blake3.new()
-    h.update(data.clone())
+    let fd = try { std.sys.Fs.open(path.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => return "".clone() }
+    defer std.sys.Fs.close_quiet(move fd)
+    let off: u64 = 0
+    while true {
+        let buf = std.bytes.Bytes.with_capacity(65536u64)
+        let got = try { std.sys.Fs.read_at(fd, off, 65536u64, mut buf)? } catch { std.sys.IoError { .. } => return "".clone() }
+        if got == 0u64 { break }
+        let view = buf.view_of()
+        h.update(view[0u64..got])
+        off += got
+        if got < 65536u64 { break }
+    }
     hex32(std.hash.Blake3.finish(h))
 }
 
-fn partial_hash_file(path: str, limit: u64) -> str needs { std.sys.Fs } {
-    let data = try { std.sys.Fs.read(path.clone())? } catch { std.sys.IoError { .. } => return "".clone() }
-    let end = if data.len() < limit { data.len() } else { limit }
-    let part = Vec.new<u8>()
-    let i: u64 = 0
-    while i < end {
-        part.push(data[i])
-        i += 1u64
-    }
+pub fn partial_hash_file(path: str, limit: u64) -> str needs { std.sys.Fs } {
+    let fd = try { std.sys.Fs.open(path.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => return "".clone() }
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = try { std.sys.Fs.size(fd)? } catch { std.sys.IoError { .. } => return "".clone() }
+    let want = if size < limit { size } else { limit }
     let h = std.hash.Blake3.new()
-    h.update(part)
+    let off: u64 = 0
+    while off < want {
+        let chunk = if want - off >= 65536u64 { 65536u64 } else { want - off }
+        let buf = std.bytes.Bytes.with_capacity(chunk)
+        let got = try { std.sys.Fs.read_at(fd, off, chunk, mut buf)? } catch { std.sys.IoError { .. } => return "".clone() }
+        if got == 0u64 { break }
+        let view = buf.view_of()
+        h.update(view[0u64..got])
+        off += got
+    }
     hex32(std.hash.Blake3.finish(h))
 }
 
@@ -930,8 +941,14 @@ pub fn bad_name_reason(name: str) -> str {
     if last == 32u8 { return "trailing space".clone() }
     if last == 46u8 { return "trailing dot".clone() }
     if name.contains("  ") { return "double space".clone() }
-    let stem = similar_stem(name.clone())
-    let up = std.text.upper(stem)
+    let dot: u64 = std.u64.MAX
+    let di: u64 = 0
+    while di < name.len() {
+        if name.byte(di) == 46u8 { dot = di; break }
+        di += 1u64
+    }
+    let base = if dot != std.u64.MAX && dot > 0u64 { name[0u64..dot].clone() } else { name.clone() }
+    let up = std.text.upper(base)
     if up == "CON" || up == "PRN" || up == "AUX" || up == "NUL" { return "reserved Windows device name".clone() }
     if up.len() == 4u64 {
         let p0 = up[0u64..3u64]
@@ -986,20 +1003,25 @@ fn emit_dup_buckets(hashed: Vec<RawFile>, hashes: Vec<str>, size: u64, label: st
         while p < order.len() && hashes[order[p]] == h && (!opts.same_basename || hashed[order[p]].name == bucket_name) { p += 1u64 }
         if p - start >= 2u64 {
             let files_in = Vec.new<FindItem>()
-            let kept = Vec.new<RawFile>()
+            let seen_inodes = std.Map.new<str, bool>()
             let q = start
             while q < p {
                 let f = hashed[order[q]].clone()
                 let is_hardlink = false
                 if !opts.allow_hardlinks && f.inode != 0u64 {
-                    for kf in kept.clone() {
-                        if kf.dev == f.dev && kf.inode == f.inode && kf.inode_hi == f.inode_hi {
-                            is_hardlink = true
-                        }
+                    let k = "".clone()
+                    std.text.push_u64(mut k, f.dev)
+                    k.push(":")
+                    std.text.push_u64(mut k, f.inode)
+                    k.push(":")
+                    std.text.push_u64(mut k, f.inode_hi)
+                    if seen_inodes.contains(k.clone()) {
+                        is_hardlink = true
+                    } else {
+                        seen_inodes.insert(k, true)
                     }
                 }
                 if !is_hardlink {
-                    kept.push(f.clone())
                     files_in.push(item_for(f, if opts.same_basename { "same basename".clone() } else { "".clone() }))
                 }
                 q += 1u64
@@ -1080,16 +1102,49 @@ fn dup_groups(files: Vec<RawFile>, opts: Opts) -> (Vec<FindGroup>, str) needs { 
                     }
                 }
             } else {
-                let hashes = Vec.new<str>()
+                let partials = Vec.new<str>()
                 let usable = Vec.new<RawFile>()
                 for f in bucket.clone() {
-                    let h = hash_file(f.path.clone())
-                    if h.is_empty() { mut_status = "partial".clone() } else {
+                    let ph = partial_hash_file(f.path.clone(), opts.partial_bytes)
+                    if ph.is_empty() { mut_status = "partial".clone() } else {
                         usable.push(f.clone())
-                        hashes.push(h)
+                        partials.push(ph)
                     }
                 }
-                emit_dup_buckets(usable, hashes, size, "size+hash".clone(), opts.clone(), mut groups)
+                let order = Vec.new<u64>()
+                let oi: u64 = 0
+                while oi < usable.len() { order.push(oi); oi += 1u64 }
+                order.sort_by { (a, b) -> std.Ordering => {
+                    let c = std.text.cmp(partials[a].clone(), partials[b].clone())
+                    if c == .Equal { return std.text.cmp(usable[a].path.clone(), usable[b].path.clone()) }
+                    c
+                } }
+                let hashes = Vec.new<str>()
+                let full = Vec.new<RawFile>()
+                let p: u64 = 0
+                while p < order.len() {
+                    let ph = partials[order[p]].clone()
+                    let start = p
+                    while p < order.len() && partials[order[p]] == ph { p += 1u64 }
+                    if p - start >= 2u64 {
+                        let q = start
+                        while q < p {
+                            let f = usable[order[q]].clone()
+                            if size <= opts.partial_bytes {
+                                full.push(f.clone())
+                                hashes.push(partials[order[q]].clone())
+                            } else {
+                                let h = hash_file(f.path.clone())
+                                if h.is_empty() { mut_status = "partial".clone() } else {
+                                    full.push(f.clone())
+                                    hashes.push(h)
+                                }
+                            }
+                            q += 1u64
+                        }
+                    }
+                }
+                emit_dup_buckets(full, hashes, size, "size+hash".clone(), opts.clone(), mut groups)
             }
         }
         i = mut_end
@@ -1137,7 +1192,6 @@ fn dir_usage_items(sweep_data: Sweep, opts: Opts) -> Vec<FindItem> {
                 sizes.insert(p.clone(), old + f.size)
                 let c = counts.lookup(p.clone()) ?? 0u64
                 counts.insert(p.clone(), c + 1u64)
-                break
             }
             let np = parent_of(p.clone())
             if np == p { break }
@@ -1175,13 +1229,7 @@ fn read_prefix(path: str, max: u64) -> Vec<u8> needs { std.sys.Fs } {
     let buf = std.bytes.Bytes.with_capacity(max)
     let got = try { std.sys.Fs.read_at(fd, 0u64, max, mut buf)? } catch { std.sys.IoError { .. } => return outb }
     if got == 0u64 { return outb }
-    let view = buf.view_of()
-    let i: u64 = 0
-    while i < view.len() && i < got {
-        outb.push(view[i])
-        i += 1u64
-    }
-    outb
+    std.bytes.Bytes.into_vec(move buf)
 }
 
 fn bytes_match(d: Vec<u8>, off: u64, s: str) -> bool {
@@ -1493,13 +1541,7 @@ fn read_tail(path: str, max: u64, size: u64) -> Vec<u8> needs { std.sys.Fs } {
     let buf = std.bytes.Bytes.with_capacity(max)
     let got = try { std.sys.Fs.read_at(fd, start, max, mut buf)? } catch { std.sys.IoError { .. } => 0u64 }
     if got == 0u64 { return outb }
-    let view = buf.view_of()
-    let i: u64 = 0
-    while i < got && i < view.len() {
-        outb.push(view[i])
-        i += 1u64
-    }
-    outb
+    std.bytes.Bytes.into_vec(move buf)
 }
 
 fn bucket_hash(mut reps: Vec<u64>, mut buckets: Vec<Vec<FindItem>>, fp: u64, item: FindItem) {
@@ -1569,12 +1611,15 @@ fn image_groups(files: Vec<RawFile>, mut groups: Vec<FindGroup>) needs { std.sys
     let sbuckets = Vec.new<Vec<FindItem>>()
     for f in files {
         if !image_ext(f.ext.clone()) { continue }
-        let d = read_whole(f.path.clone(), 67108864u64)
-        let ph = app.imagehash.perceptual_hash(d.clone())
+        let prefix = read_prefix(f.path.clone(), 65536u64)
+        let ph: Option<u64> = if app.imagehash.is_png(prefix.clone()) || app.imagehash.is_bmp(prefix.clone()) || app.imagehash.is_ppm(prefix.clone()) {
+            let d = read_whole(f.path.clone(), 67108864u64)
+            app.imagehash.perceptual_hash(d.clone())
+        } else { .None }
         if ph is .Some(h) {
             bucket_hash(mut preps, mut pbuckets, h, item_for(f, "perceptual hash".clone()))
         } else {
-            let fp = fingerprint_from(read_prefix(f.path.clone(), 65536u64))
+            let fp = fingerprint_from(prefix.clone())
             bucket_hash(mut sreps, mut sbuckets, fp, item_for(f, "sampled fingerprint".clone()))
         }
     }
@@ -1641,6 +1686,7 @@ fn music_stem_key(name: str) -> str {
 fn same_music_groups(files: Vec<RawFile>, mut groups: Vec<FindGroup>) needs { std.sys.Fs } {
     let keys = Vec.new<str>()
     let buckets = Vec.new<Vec<FindItem>>()
+    let index = std.Map.new<str, u64>()
     for f in files {
         if !audio_ext(f.ext.clone()) { continue }
         let d = read_prefix(f.path.clone(), 65536u64)
@@ -1655,19 +1701,14 @@ fn same_music_groups(files: Vec<RawFile>, mut groups: Vec<FindGroup>) needs { st
             music_stem_key(f.name.clone())
         }
         if key.is_empty() { continue }
-        let at: u64 = std.u64.MAX
-        let bi: u64 = 0
-        while bi < keys.len() {
-            if keys[bi] == key { at = bi }
-            bi += 1u64
-        }
-        if at == std.u64.MAX {
+        if index.lookup(key.clone()) is .Some(at) {
+            buckets[at].push(item_for(f, "same music".clone()))
+        } else {
+            index.insert(key.clone(), keys.len())
             keys.push(key.clone())
             let v = Vec.new<FindItem>()
             v.push(item_for(f, "same music".clone()))
             buckets.push(v)
-        } else {
-            buckets[at].push(item_for(f, "same music".clone()))
         }
     }
     let gi: u64 = 0
@@ -1791,21 +1832,17 @@ pub fn run_report(opts: Opts) -> FindReport needs { std.sys.Fs, std.sys.Clock } 
     } else if tool == "ext" {
         let exts = Vec.new<str>()
         let buckets = Vec.new<Vec<FindItem>>()
+        let index = std.Map.new<str, u64>()
         for f in data.files {
             let e = f.ext.clone()
-            let at: u64 = std.u64.MAX
-            let bi: u64 = 0
-            while bi < exts.len() {
-                if exts[bi] == e { at = bi }
-                bi += 1u64
-            }
-            if at == std.u64.MAX {
+            if index.lookup(e.clone()) is .Some(at) {
+                buckets[at].push(item_for(f, "".clone()))
+            } else {
+                index.insert(e.clone(), exts.len())
                 exts.push(e.clone())
                 let v = Vec.new<FindItem>()
                 v.push(item_for(f, "".clone()))
                 buckets.push(v)
-            } else {
-                buckets[at].push(item_for(f, "".clone()))
             }
         }
         let gi: u64 = 0
@@ -1834,6 +1871,7 @@ pub fn run_report(opts: Opts) -> FindReport needs { std.sys.Fs, std.sys.Clock } 
     } else if tool == "similar" {
         let keys = Vec.new<str>()
         let buckets = Vec.new<Vec<FindItem>>()
+        let index = std.Map.new<str, u64>()
         for f in data.files {
             let stem = similar_stem(f.name.clone())
             if stem.len() < 3u64 { continue }
@@ -1841,19 +1879,14 @@ pub fn run_report(opts: Opts) -> FindReport needs { std.sys.Fs, std.sys.Clock } 
             key.push(stem.clone())
             key.push(".")
             key.push(f.ext.clone())
-            let at: u64 = std.u64.MAX
-            let bi: u64 = 0
-            while bi < keys.len() {
-                if keys[bi] == key { at = bi }
-                bi += 1u64
-            }
-            if at == std.u64.MAX {
+            if index.lookup(key.clone()) is .Some(at) {
+                buckets[at].push(item_for(f, "".clone()))
+            } else {
+                index.insert(key.clone(), keys.len())
                 keys.push(key.clone())
                 let v = Vec.new<FindItem>()
                 v.push(item_for(f, "".clone()))
                 buckets.push(v)
-            } else {
-                buckets[at].push(item_for(f, "".clone()))
             }
         }
         let gi: u64 = 0
@@ -1956,13 +1989,15 @@ fn item_sort_path(mut items: Vec<FindItem>) -> Vec<FindItem> {
     items.clone()
 }
 
-fn write_out_json(text: str, opts: Opts) needs { std.sys.Fs, std.sys.Stdio } {
+fn write_out_json(text: str, opts: Opts) -> bool needs { std.sys.Fs, std.sys.Stdio } {
     let payload = text.clone()
     payload.push("\n")
+    let wrote = true
     if !opts.output_file.is_empty() {
         let bytes = std.bytes.of_str(payload.clone())
         let res = try { std.sys.Fs.write(opts.output_file.clone(), bytes)? } catch { std.sys.IoError { .. } => {
             std.sys.Stdio.eprintln("dialysis find: cannot write output file\n".clone())
+            return false
         } }
         let _ = res
     }
@@ -1970,6 +2005,20 @@ fn write_out_json(text: str, opts: Opts) needs { std.sys.Fs, std.sys.Stdio } {
         let res2 = try { std.sys.Stdio.write_out(std.bytes.of_str(payload))? } catch { std.sys.IoError { .. } => {} }
         let _ = res2
     }
+    wrote
+}
+
+pub fn text_item_line(it: FindItem) -> str {
+    let l = app.commands.format_bytes(it.size)
+    l.push("  ")
+    l.push(it.path.clone())
+    if !it.reason.is_empty() {
+        l.push("  (")
+        l.push(it.reason.clone())
+        l.push(")")
+    }
+    l.push("\n")
+    l
 }
 
 fn print_text(report: FindReport) needs { std.sys.Stdio } {
@@ -2006,25 +2055,7 @@ fn print_text(report: FindReport) needs { std.sys.Stdio } {
         }
     } else {
         for it in report.items {
-            let line = if it.kind == "dir" {
-                let l = app.commands.format_bytes(it.size)
-                l.push("  ")
-                l.push(it.path.clone())
-                l.push("\n")
-                l
-            } else {
-                let l = app.commands.format_bytes(it.size)
-                l.push("  ")
-                l.push(it.path.clone())
-                if !it.reason.is_empty() {
-                    l.push("  (")
-                    l.push(it.reason.clone())
-                    l.push(")")
-                }
-                l.push("\n")
-                l
-            }
-            app.compat.out_text(line)
+            app.compat.out_text(text_item_line(it))
         }
     }
 }
@@ -2055,7 +2086,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env,
         } else {
             std.json.encode(report.clone())
         }
-        write_out_json(text, parsed.opts.clone())
+        if !write_out_json(text, parsed.opts.clone()) { return 1u8 }
     }
     if !parsed.opts.json {
         print_text(report)

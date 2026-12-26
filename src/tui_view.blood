@@ -47,7 +47,7 @@ fn build_rows(home: str) -> Vec<Row> needs { std.sys.Fs, std.sys.Clock, std.sys.
             rows.push(Row { id: cat.id.clone(), title: cat.title.clone(), bytes: 0u64, items: 0u64, status: "opt-in (needs --system)".clone(), selectable: false, tier: cat.tier, default_on: cat.default_on })
             continue
         }
-        let scan = app.catalog.scan_category_with_ctx(cat.clone(), home.clone(), whitelist.clone(), false, [], scan_ctx.clone())
+        let scan = app.catalog.scan_category_with_ctx(cat.clone(), home.clone(), whitelist.clone(), [], scan_ctx.clone())
         let bytes: u64 = 0
         for c in scan.candidates { bytes += c.bytes }
         let n = scan.candidates.len()
@@ -225,7 +225,8 @@ fn on_key(mut s: State, ev: terminal.Event, choice: std.sync.Channel<u8>, mask_c
     let is_y = tui.matches_chord(tui.chord('y', 0), ev) || tui.matches_chord(tui.chord('Y', 0), ev)
 
     if s.automation {
-        if is_quit || is_s {
+        if is_quit { return .Quit }
+        if is_s {
             s.automation = false
             return .Redraw
         }
@@ -386,13 +387,12 @@ pub fn run_tui() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, te
         let autos = app.schedule.automation_rows(home.clone())
         let rows_draw = rows.clone()
         let autos_draw = autos.clone()
-        let status = tui.run(
+        tui.run(
             mut rt, mut state, config, wake, inbox,
             { mut s, mut v => draw(s, rows_draw.clone(), autos_draw.clone(), mut v) },
             { mut s, move msg => { let _ = s; let _ = msg; tui.Action.Redraw } },
             { mut s, ev, _ => on_key(mut s, ev, choice, mask_ch) },
         )
-        let _ = status
         terminal.WakeChannel.close(move wake)
         std.sync.Channel.release(inbox)
         let picked: u8 = 0
@@ -433,10 +433,6 @@ pub fn run_tui() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, te
             scopes: [],
         }
         let outcome = app.cleaner.perform_clean(opts, home, state_dir)
-        if !outcome.error.is_empty() {
-            app.commands.print_clean(outcome.report, false)
-            return outcome.exit_code
-        }
         app.commands.print_clean(outcome.report, false)
         outcome.exit_code
     }
@@ -556,6 +552,25 @@ test "tui report-only rows are labelled, unselectable and never toggled" {
     assert st.selected_mask == 1u64
     std.sync.Channel.release(ch)
     std.sync.Channel.release(mch)
+    }
+}
+
+test "tui automation screen quits on q and returns on s" {
+    provide { std.sys.Host } {
+        let ch = std.sync.Channel.new<u8>(4)
+        let mch = std.sync.Channel.new<u64>(4)
+        let st = State { cursor: 0u64, selected_mask: 0u64, allowed_mask: 0u64, count: 0u64, dry_run: true, phase: 0u8, typed: 0u64, automation: true, auto_cursor: 0u64, auto_msg: 0u8 }
+        let s_ev = terminal.Event.Key { code: 's', mods: 0u8, kind: terminal.KEY_PRESS }
+        let a1 = on_key(mut st, s_ev, ch, mch)
+        let back = match a1 { .Redraw => true, _ => false }
+        assert back && !st.automation
+        st.automation = true
+        let q_ev = terminal.Event.Key { code: 'q', mods: 0u8, kind: terminal.KEY_PRESS }
+        let a2 = on_key(mut st, q_ev, ch, mch)
+        let quit = match a2 { .Quit => true, _ => false }
+        assert quit && st.automation
+        std.sync.Channel.release(ch)
+        std.sync.Channel.release(mch)
     }
 }
 

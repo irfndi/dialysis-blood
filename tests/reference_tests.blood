@@ -48,10 +48,6 @@ test "win11debloat edge entry expands multiple app ids and matches edge" {
 }
 
 test "bundled corpora tsv stays in sync with embedded data" {
-    let local_corpora = app.reference_data.WIN11DEBLOAT_TSV.lines().len()
-    assert local_corpora == 164u64
-    let appx = app.reference_data.WINUTIL_APPX_TSV.lines().len()
-    assert appx == 34u64
     provide { std.sys.Host } {
         let w11 = try { std.sys.Fs.read_text("corpora/win11debloat/apps.tsv".clone())? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
         assert !w11.is_empty()

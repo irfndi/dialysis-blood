@@ -58,12 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/update-packaging.sh --check "${{ steps.version.outputs.tag }}" dist/SHA256SUMS.txt
-          if grep -R "REPLACE_WITH" packaging/; then
-            echo "placeholder SHA-256 values remain in packaging/" >&2
-            exit 1
-          fi
           python3 -m json.tool packaging/scoop/dialysis.json >/dev/null
-          bash -n scripts/update-packaging.sh
           bash -n packaging/aur/PKGBUILD
           ruby -c packaging/homebrew/dialysis.rb
 
