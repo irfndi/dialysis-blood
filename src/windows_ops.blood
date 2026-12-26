@@ -622,15 +622,14 @@ pub fn backup_dir(state_dir: str, backup_id: str) -> str {
 }
 
 pub fn append_manifest(path: str, entry: BackupEntry) -> bool needs { std.sys.Fs } {
-    let content = ""
-    if path_exists_safe(path.clone()) {
-        content = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
-    }
-    content.push(std.json.encode(entry))
-    content.push("\n")
-    let res = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(content))? } catch { std.sys.IoError { .. } => return false }
-    let _ = res
-    true
+    let line = "".clone()
+    line.push(std.json.encode(entry))
+    line.push("\n")
+    let fd = try { std.sys.Fs.open(path, std.sys.OpenHow.Append)? } catch { std.sys.IoError { .. } => return false }
+    let failed = false
+    let _ = try { std.sys.Fs.write_all(fd, std.bytes.of_str(line))? } catch { std.sys.IoError { .. } => { failed = true } }
+    std.sys.Fs.close_quiet(move fd)
+    !failed
 }
 
 fn backup_one(item: LeftoverItem, state_dir: str, backup_id: str, index: u64) -> (bool, str) needs { std.sys.Fs } {
@@ -776,6 +775,35 @@ fn privacy_file_roots(home: str) -> Vec<str> needs { std.sys.Env } {
     out
 }
 
+pub fn privacy_registry_keys() -> Vec<str> {
+    let keys = REGISTRY_PRIVACY_KEYS.split("|")
+    for k in BCU_LEFTOVER_KEYS.split("|") { keys.push(k.clone()) }
+    keys
+}
+
+pub fn privacy_registry_script() -> str {
+    let script = r#"$keys = @('"#
+    let first = true
+    for k in privacy_registry_keys() {
+        if !first { script.push("','") }
+        script.push(k.clone())
+        first = false
+    }
+    script.push(r#"'); foreach ($k in $keys) { try { if (Test-Path $k) { $p = Get-ItemProperty $k -ErrorAction SilentlyContinue; $n = @($p.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' }).Count; Write-Output ('{0}|{1}' -f $k, $n) } } catch { } }"#)
+    script
+}
+
+pub fn parse_privacy_registry(text: str) -> Vec<PrivacyEntry> {
+    let entries = Vec.new<PrivacyEntry>()
+    for line in text.lines() {
+        let parts = split_pipe(line.clone())
+        if parts.len() < 2u64 { continue }
+        let count = try { std.num.parse_u64(parts[1].clone())? } catch { _ => 0u64 }
+        entries.push(PrivacyEntry { kind: "registry".clone(), path: parts[0].clone(), bytes: 0u64, values: count, note: "privacy trace key (report only; never deleted)".clone() })
+    }
+    entries
+}
+
 pub fn privacy_report(home: str) -> PrivacyReport needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let entries = Vec.new<PrivacyEntry>()
     let total: u64 = 0
@@ -786,24 +814,9 @@ pub fn privacy_report(home: str) -> PrivacyReport needs { std.sys.Fs, std.sys.Pr
         entries.push(PrivacyEntry { kind: "file".clone(), path: p.clone(), bytes, values: 0u64, note: "recent documents / jump lists (report only)".clone() })
     }
     if app.platform.host() == .Windows {
-        let keys = REGISTRY_PRIVACY_KEYS.split("|")
-        for k in BCU_LEFTOVER_KEYS.split("|") { keys.push(k.clone()) }
-        for k in keys {
-            let script = r#"if (Test-Path '"#
-            script.push(k.clone())
-            script.push(r#"') { $p = Get-ItemProperty '"#)
-            script.push(k.clone())
-            script.push(r#"') -ErrorAction SilentlyContinue; $n = @($p.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' }).Count; Write-Output ('{0}|{1}' -f '"#)
-            script.push(k.clone())
-            script.push(r#"', $n) }"#)
-            let (ok, text) = run_ps(script)
-            if !ok { continue }
-            for line in text.lines() {
-                let parts = split_pipe(line.clone())
-                if parts.len() < 2u64 { continue }
-                let count = try { std.num.parse_u64(parts[1].clone())? } catch { _ => 0u64 }
-                entries.push(PrivacyEntry { kind: "registry".clone(), path: parts[0].clone(), bytes: 0u64, values: count, note: "privacy trace key (report only; never deleted)".clone() })
-            }
+        let (_ok, text) = run_ps(privacy_registry_script())
+        for e in parse_privacy_registry(text) {
+            entries.push(e.clone())
         }
     }
     PrivacyReport { command: "privacy".clone(), os: app.platform.name(app.platform.host()), entries, total_bytes: total }

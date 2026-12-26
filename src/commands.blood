@@ -122,13 +122,14 @@ fn push_tree(mut tree: Vec<TreeEntry>, path: str, name: str, depth: u64, kind: s
 
 /// Recursive single-pass measurement of apparent, allocated and hardlink-unique
 /// sizes, collecting large files and an optional depth-limited tree.
-fn walk_stats(path: str, depth: u64, max_depth: u64, tree_depth: u64, want_tree: bool, mut seen: std.Map<str, bool>, mut largest: Vec<AnalyzeEntry>, mut tree: Vec<TreeEntry>) -> WalkTotals needs { std.sys.Fs, std.os.Libc } {
+fn walk_stats(path: str, depth: u64, max_depth: u64, tree_depth: u64, want_tree: bool, want_archives: bool, mut seen: std.Map<str, bool>, mut largest: Vec<AnalyzeEntry>, mut tree: Vec<TreeEntry>, mut archive_paths: Vec<str>) -> WalkTotals needs { std.sys.Fs, std.os.Libc } {
     let zero = WalkTotals { apparent: 0u64, disk: 0u64, unique: 0u64, hardlinks: 0u64 }
     if depth > 64u64 { return zero }
     let (st, blocks) = match lstat_blocks(path.clone()) { .Some(x) => x, .None => return zero }
     let name = app.commands.base_name(path.clone())
     if st.kind == .Symlink { return zero }
     if st.kind == .File {
+        if want_archives && !app.archive.format_of(name.clone()).is_empty() { archive_paths.push(path.clone()) }
         let allocated = allocated_from_blocks(blocks, st.len)
         let link = st.nlink > 1u64 && count_hardlink(mut seen, st.clone())
         if depth <= max_depth {
@@ -149,7 +150,12 @@ fn walk_stats(path: str, depth: u64, max_depth: u64, tree_depth: u64, want_tree:
     let totals = WalkTotals { apparent: 0u64, disk: 0u64, unique: 0u64, hardlinks: 0u64 }
     for e in entries {
         let child = app.catalog.join2(path.clone(), e.name.clone())
-        let sub = walk_stats(child, depth + 1u64, max_depth, tree_depth, want_tree, mut seen, mut largest, mut tree)
+        if want_archives && depth == 64u64 {
+            let cst = try { std.sys.Fs.lstat(child.clone())? } catch { std.sys.IoError { .. } => { continue } }
+            if cst.kind == .File && !app.archive.format_of(e.name.clone()).is_empty() { archive_paths.push(child) }
+            continue
+        }
+        let sub = walk_stats(child, depth + 1u64, max_depth, tree_depth, want_tree, want_archives, mut seen, mut largest, mut tree, mut archive_paths)
         totals.apparent += sub.apparent
         totals.disk += sub.disk
         totals.unique += sub.unique
@@ -195,6 +201,10 @@ pub fn analyze_dir_full(path: str, max_depth: u64, top: u64, largest_n: u64, wan
         return AnalyzeReport { command: "analyze".clone(), path: path.clone(), total_bytes: 0u64, disk_bytes: 0u64, unique_bytes: 0u64, hardlinks: 0u64, total_entries: 0u64, entries, largest, tree, archives: Vec.new<app.archive.ArchiveInfo>(), scan_status: "unavailable".clone() }
     } }
     let seen = std.Map.new<str, bool>()
+    let archive_root = if want_archives {
+        match lstat_blocks(path.clone()) { .Some((st, _)) => st.kind == .Dir, .None => false }
+    } else { false }
+    let archive_paths = Vec.new<str>()
     let total: u64 = 0
     let disk_total: u64 = 0
     let unique_total: u64 = 0
@@ -204,7 +214,7 @@ pub fn analyze_dir_full(path: str, max_depth: u64, top: u64, largest_n: u64, wan
         let (st, blocks) = match lstat_blocks(child.clone()) { .Some(x) => x, .None => { status = "partial".clone(); continue } }
         let kind = match st.kind { .Dir => "dir", .File => "file", .Symlink => "symlink", .Other => "other" }
         if st.kind == .Dir {
-            let sub = walk_stats(child.clone(), 1u64, max_depth, max_depth, want_tree, mut seen, mut largest, mut tree)
+            let sub = walk_stats(child.clone(), 1u64, max_depth, max_depth, want_tree, archive_root, mut seen, mut largest, mut tree, mut archive_paths)
             total += sub.apparent
             disk_total += sub.disk
             unique_total += sub.unique
@@ -212,6 +222,7 @@ pub fn analyze_dir_full(path: str, max_depth: u64, top: u64, largest_n: u64, wan
             entries.push(AnalyzeEntry { path: child.clone(), bytes: sub.apparent, disk_bytes: sub.disk, kind: kind.clone() })
             if want_tree { push_tree(mut tree, child.clone(), e.name.clone(), 1u64, kind.clone(), sub.apparent, sub.disk) }
         } else if st.kind == .File {
+            if archive_root && !app.archive.format_of(e.name.clone()).is_empty() { archive_paths.push(child.clone()) }
             let allocated = allocated_from_blocks(blocks, st.len)
             let link = st.nlink > 1u64 && count_hardlink(mut seen, st.clone())
             let counted_disk = if link { 0u64 } else { allocated }
@@ -244,7 +255,7 @@ pub fn analyze_dir_full(path: str, max_depth: u64, top: u64, largest_n: u64, wan
         top_large.push(e.clone())
         j += 1u64
     }
-    let archives = if want_archives { app.archive.scan_tree(path.clone(), largest_n) } else { Vec.new<app.archive.ArchiveInfo>() }
+    let archives = if archive_root { app.archive.scan_paths(mut archive_paths, largest_n) } else { Vec.new<app.archive.ArchiveInfo>() }
     AnalyzeReport { command: "analyze".clone(), path: path.clone(), total_bytes: total, disk_bytes: disk_total, unique_bytes: unique_total, hardlinks, total_entries, entries: limited, largest: top_large, tree, archives, scan_status: status }
 }
 
@@ -454,6 +465,12 @@ pub struct HistoryReport {
 
 pub fn history_report(state_dir: str) -> HistoryReport needs { std.sys.Fs } {
     let entries = app.history.read_entries(state_dir)
+    let count = entries.len()
+    HistoryReport { command: "history".clone(), log_path: app.safety.history_path(state_dir), count, entries }
+}
+
+pub fn history_report_limited(state_dir: str, limit: u64) -> HistoryReport needs { std.sys.Fs } {
+    let entries = app.history.read_tail_entries(state_dir.clone(), limit)
     let count = entries.len()
     HistoryReport { command: "history".clone(), log_path: app.safety.history_path(state_dir), count, entries }
 }

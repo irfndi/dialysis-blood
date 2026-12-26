@@ -1,0 +1,3 @@
+test	Fetch Blood dependencies	2026-12-25T12:59:24.1076484Z pkg: package.lock: `tui` exceeds its package.blood edge: the ref pin (expected refs/tags/v0.0.23 for toolchain 0.0.23; run blood pkg update)
+macos	Fetch Blood dependencies	2026-12-25T12:59:23.8941060Z pkg: package.lock: `tui` exceeds its package.blood edge: the ref pin (expected refs/tags/v0.0.23 for toolchain 0.0.23; run blood pkg update)
+windows-cross	Fetch Blood dependencies	2026-12-25T13:02:18.0982338Z pkg: package.lock: `tui` exceeds its package.blood edge: the ref pin (expected refs/tags/v0.0.23 for toolchain 0.0.23; run blood pkg update)

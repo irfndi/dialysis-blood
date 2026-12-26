@@ -284,6 +284,60 @@ test "find dup supports size, partial, basename and max-size criteria" {
     }
 }
 
+test "find dup hash prefilter keeps duplicates and rejects same-prefix unique files" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-dup-prefilter")?
+        defer t.close()?
+        let root = t.join("root")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let prefix = "".clone()
+        let pi: u64 = 0
+        while pi < 2048u64 { prefix.push("ab".clone()); pi += 1u64 }
+        let large_a = app.catalog.join2(root.clone(), "large-a.bin".clone())
+        let large_b = app.catalog.join2(root.clone(), "large-b.bin".clone())
+        let prefix_c = app.catalog.join2(root.clone(), "prefix-c.bin".clone())
+        let prefix_d = app.catalog.join2(root.clone(), "prefix-d.bin".clone())
+        let unique = app.catalog.join2(root.clone(), "unique.bin".clone())
+        std.sys.write_text(large_a.clone(), "${prefix}TAIL1")?
+        std.sys.write_text(large_b.clone(), "${prefix}TAIL1")?
+        std.sys.write_text(prefix_c.clone(), "${prefix}TAIL2")?
+        std.sys.write_text(prefix_d.clone(), "${prefix}TAIL3")?
+        let other = "".clone()
+        let oi: u64 = 0
+        while oi < 2048u64 { other.push("cd".clone()); oi += 1u64 }
+        std.sys.write_text(unique.clone(), "${other}TAIL4")?
+        let small_a = app.catalog.join2(root.clone(), "small-a.txt".clone())
+        let small_b = app.catalog.join2(root.clone(), "small-b.txt".clone())
+        std.sys.write_text(small_a.clone(), "small duplicate this")?
+        std.sys.write_text(small_b.clone(), "small duplicate this")?
+
+        let r = app.find.parse_args(["dup".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        assert r.ok
+        let rep = app.find.run_report(r.opts)
+        assert rep.scan_status == "complete"
+        assert rep.groups.len() == 2u64
+        let large_seen = false
+        let small_seen = false
+        for g in rep.groups.clone() {
+            assert g.key == "size+hash"
+            if g.files.len() == 2u64 && g.files[0].name == "large-a.bin" {
+                assert g.files[1].name == "large-b.bin"
+                assert g.size == 4101u64
+                assert g.hash == app.find.hash_file(large_a.clone())
+                large_seen = true
+            }
+            if g.files.len() == 2u64 && g.files[0].name == "small-a.txt" {
+                assert g.files[1].name == "small-b.txt"
+                assert g.size == 20u64
+                assert g.hash == app.find.hash_file(small_a.clone())
+                small_seen = true
+            }
+        }
+        assert large_seen
+        assert small_seen
+    }
+}
+
 test "find dup deduplicates hardlinks across directories and keeps large duplicate groups" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.r#test.TempDir.with_prefix("dialysis-dup-hardlink")?
@@ -326,6 +380,93 @@ test "find dup deduplicates hardlinks across directories and keeps large duplica
         let many_rep = app.find.run_report(many.opts)
         assert many_rep.groups.len() == 1u64
         assert many_rep.groups[0].files.len() == 320u64
+    }
+}
+
+test "find similar groups many distinct keys with equal totals" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-similar-many")?
+        defer t.close()?
+        let root = t.join("root")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let letters = "abcdefghijklmnopqrstuvwxyz".clone()
+        let stems = Vec.new<str>()
+        let a: u64 = 0
+        while a < 26u64 && stems.len() < 200u64 {
+            let b: u64 = 0
+            while b < 26u64 && stems.len() < 200u64 {
+                let st = "q".clone()
+                st.push(letters[a..a + 1u64].clone())
+                st.push(letters[b..b + 1u64].clone())
+                stems.push(st.clone())
+                b += 1u64
+            }
+            a += 1u64
+        }
+        assert stems.len() == 200u64
+        let idx: u64 = 200u64
+        while idx > 0u64 {
+            idx -= 1u64
+            let stem = stems[idx].clone()
+            std.sys.write_text(app.catalog.join2(root.clone(), "${stem}-2.txt".clone()), "abcdefgh")?
+            std.sys.write_text(app.catalog.join2(root.clone(), "${stem}-1.txt".clone()), "abcdefgh")?
+        }
+        let r = app.find.parse_args(["similar".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        assert r.ok
+        let rep = app.find.run_report(r.opts)
+        assert rep.groups.len() == 200u64
+        assert rep.groups[0].key == "qaa.txt"
+        assert rep.groups[1].key == "qab.txt"
+        assert rep.groups[199].key == "qhr.txt"
+        let gi: u64 = 0
+        while gi < rep.groups.len() {
+            assert rep.groups[gi].files.len() == 2u64
+            assert rep.groups[gi].total_bytes == 16u64
+            assert rep.groups[gi].files[0].path.ends_with("-1.txt".clone())
+            assert rep.groups[gi].files[1].path.ends_with("-2.txt".clone())
+            gi += 1u64
+        }
+    }
+}
+
+test "find ext groups many distinct extensions in first-seen order on ties" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-ext-many")?
+        defer t.close()?
+        let root = t.join("root")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let dirs = Vec.new<str>()
+        let idx: u64 = 64u64
+        while idx > 0u64 {
+            idx -= 1u64
+            let d = app.catalog.join2(root.clone(), "d${idx}".clone())
+            std.sys.Fs.make_dir_all(d.clone())?
+            std.sys.write_text(app.catalog.join2(d.clone(), "file-${idx}-two.ext${idx}".clone()), "abcdefgh")?
+            std.sys.write_text(app.catalog.join2(d.clone(), "file-${idx}-one.ext${idx}".clone()), "abcdefgh")?
+            dirs.push(d.clone())
+        }
+        let args = Vec.new<str>()
+        args.push("ext".clone())
+        let di: u64 = 0
+        while di < dirs.len() {
+            args.push("-d".clone())
+            args.push(dirs[di].clone())
+            di += 1u64
+        }
+        args.push("--json".clone())
+        let r = app.find.parse_args(args)
+        assert r.ok
+        let rep = app.find.run_report(r.opts)
+        assert rep.groups.len() == 64u64
+        assert rep.groups[0].key == "ext63"
+        assert rep.groups[1].key == "ext62"
+        assert rep.groups[63].key == "ext0"
+        let gi: u64 = 0
+        while gi < rep.groups.len() {
+            assert rep.groups[gi].files.len() == 2u64
+            assert rep.groups[gi].total_bytes == 16u64
+            gi += 1u64
+        }
     }
 }
 
@@ -373,6 +514,53 @@ test "find scan cache reuses unchanged directories and invalidates on change" {
         let rep4 = app.find.run_report(refresh.opts)
         assert rep4.cache_hits == 0u64
         assert rep4.groups.len() == 1u64 && rep4.groups[0].files.len() == 3u64
+    }
+}
+
+test "find scan cache skips rewriting an unchanged cache" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-cache-dirty")?
+        defer t.close()?
+        let root = t.join("root")?
+        let sub = app.catalog.join2(root.clone(), "sub".clone())
+        std.sys.Fs.make_dir_all(sub.clone())?
+        std.sys.write_text(app.catalog.join2(root.clone(), "one.txt".clone()), "cache same body")?
+        std.sys.write_text(app.catalog.join2(sub.clone(), "two.txt".clone()), "cache same body")?
+        let cache = t.join("find-cache.json")?
+        let args = Vec.new<str>()
+        args.push("dup".clone())
+        args.push("-d".clone())
+        args.push(root.clone())
+        args.push("--cache-file".clone())
+        args.push(cache.clone())
+        args.push("--json".clone())
+
+        let r1 = app.find.parse_args(args.clone())
+        assert r1.ok
+        let rep1 = app.find.run_report(r1.opts)
+        assert rep1.cache_hits == 0u64
+        assert rep1.groups.len() == 1u64 && rep1.groups[0].files.len() == 2u64
+        assert std.sys.Fs.exists(cache.clone())?
+        let before_ns = std.sys.Fs.lstat(cache.clone())?.modified.ns
+        let before_text = std.sys.Fs.read_text(cache.clone())?
+
+        std.sys.Clock.sleep(std.time.Duration { ns: 2000000i64 })
+        let r2 = app.find.parse_args(args.clone())
+        assert r2.ok
+        let rep2 = app.find.run_report(r2.opts)
+        assert rep2.cache_hits >= 1u64
+        assert rep2.groups.len() == 1u64 && rep2.groups[0].files.len() == 2u64
+        assert std.sys.Fs.lstat(cache.clone())?.modified.ns == before_ns
+        assert std.sys.Fs.read_text(cache.clone())? == before_text
+
+        std.sys.Clock.sleep(std.time.Duration { ns: 2000000i64 })
+        std.sys.write_text(app.catalog.join2(root.clone(), "three.txt".clone()), "cache same body")?
+        let r3 = app.find.parse_args(args.clone())
+        assert r3.ok
+        let rep3 = app.find.run_report(r3.opts)
+        assert rep3.groups.len() == 1u64 && rep3.groups[0].files.len() == 3u64
+        assert std.sys.Fs.lstat(cache.clone())?.modified.ns > before_ns
+        assert std.sys.Fs.read_text(cache.clone())? != before_text
     }
 }
 
@@ -812,6 +1000,114 @@ test "find similar-images groups perceptual hashes and labels the method" {
         assert sampled
         assert std.sys.Fs.exists(fa.clone())?
         assert std.sys.Fs.exists(fc.clone())?
+    }
+}
+
+test "find similar-images detects decodable magic and fingerprints only the prefix" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-imgprefix")?
+        defer t.close()?
+        let root = t.join("root")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let w: u64 = 16u64
+        let h: u64 = 16u64
+        let png_bytes = make_png_gray(w, h, pattern_gray(w, h, 0u64))
+        let p1 = app.catalog.join2(root.clone(), "png-as-jpg-1.jpg".clone())
+        let p2 = app.catalog.join2(root.clone(), "png-as-jpg-2.jpg".clone())
+        std.sys.Fs.write(p1.clone(), png_bytes.clone())?
+        std.sys.Fs.write(p2.clone(), png_bytes)?
+
+        let bm = test_bytes("BMshort-bmp-body".clone())
+        let b1 = app.catalog.join2(root.clone(), "short-bm-1.bmp".clone())
+        let b2 = app.catalog.join2(root.clone(), "short-bm-2.bmp".clone())
+        std.sys.Fs.write(b1.clone(), bm.clone())?
+        std.sys.Fs.write(b2.clone(), bm)?
+
+        let bad_a = Vec.new<u8>()
+        bad_a.push(137u8)
+        bad_a.push(80u8)
+        bad_a.push(78u8)
+        bad_a.push(71u8)
+        bad_a.push(13u8)
+        bad_a.push(10u8)
+        bad_a.push(26u8)
+        bad_a.push(10u8)
+        let bi: u64 = 0
+        while bi < 70000u64 {
+            bad_a.push(((bi * 37u64) % 251u64).to_u8())
+            bi += 1u64
+        }
+        let bad_b = bad_a.clone()
+        let ti: u64 = 65536u64
+        while ti < bad_b.len() {
+            bad_b[ti] = 90u8
+            ti += 1u64
+        }
+        let g1 = app.catalog.join2(root.clone(), "big-bad-1.png".clone())
+        let g2 = app.catalog.join2(root.clone(), "big-bad-2.png".clone())
+        std.sys.Fs.write(g1.clone(), bad_a)?
+        std.sys.Fs.write(g2.clone(), bad_b)?
+
+        let jpeg_bytes = jpeg_stub("same-prefix-jpg".clone())
+        let j1 = app.catalog.join2(root.clone(), "same-1.jpg".clone())
+        let j2 = app.catalog.join2(root.clone(), "same-2.jpg".clone())
+        std.sys.Fs.write(j1.clone(), jpeg_bytes.clone())?
+        std.sys.Fs.write(j2.clone(), jpeg_bytes)?
+
+        let r = app.find.parse_args(["similar-images".clone(), "-d".clone(), root.clone(), "--json".clone()])
+        assert r.ok
+        let rep = app.find.run_report(r.opts)
+        let png_in_jpg = false
+        let bm_hash = false
+        let bad_png_hash = false
+        let jpg_hash = false
+        for g in rep.groups.clone() {
+            let has_p1 = false
+            let has_p2 = false
+            let has_b1 = false
+            let has_b2 = false
+            let has_g1 = false
+            let has_g2 = false
+            let has_j1 = false
+            let has_j2 = false
+            for it in g.files.clone() {
+                if it.path == p1 { has_p1 = true }
+                if it.path == p2 { has_p2 = true }
+                if it.path == b1 { has_b1 = true }
+                if it.path == b2 { has_b2 = true }
+                if it.path == g1 { has_g1 = true }
+                if it.path == g2 { has_g2 = true }
+                if it.path == j1 { has_j1 = true }
+                if it.path == j2 { has_j2 = true }
+            }
+            if has_p1 && has_p2 {
+                assert g.key == "perceptual image hash"
+                assert g.files.len() == 2u64
+                png_in_jpg = true
+            }
+            if has_b1 && has_b2 {
+                assert g.key == "sampled image fingerprint"
+                assert g.files.len() == 2u64
+                assert g.hash == "000000000000f77c"
+                bm_hash = true
+            }
+            if has_g1 && has_g2 {
+                assert g.key == "sampled image fingerprint"
+                assert g.files.len() == 2u64
+                assert g.hash == "ff801ff003ff007f"
+                bad_png_hash = true
+            }
+            if has_j1 && has_j2 {
+                assert g.key == "sampled image fingerprint"
+                assert g.files.len() == 2u64
+                assert g.hash == "000000000018000f"
+                jpg_hash = true
+            }
+        }
+        assert png_in_jpg
+        assert bm_hash
+        assert bad_png_hash
+        assert jpg_hash
     }
 }
 

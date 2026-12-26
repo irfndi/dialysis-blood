@@ -718,3 +718,102 @@ test "history append preserves order and existing prefix" {
         }
     }
 }
+
+fn history_sample_line(i: u64, path: str) -> str {
+    let e = app.history.HistoryEntry { ts: "2026-01-01T00:00:00Z".clone(), run_id: "run-1".clone(), command: "clean".clone(), category: "cache.user".clone(), path: path.clone(), bytes: i, result: "removed".clone(), reason: "".clone() }
+    std.json.encode(e)
+}
+
+fn history_test_state(home: str) -> str needs { std.sys.Fs } {
+    let state = app.catalog.join2(home.clone(), ".state".clone())
+    try { std.sys.Fs.make_dir_all(state.clone())? } catch { std.sys.IoError { .. } => () }
+    state
+}
+
+fn history_assert_tail_matches(state: str, limit: u64) needs { std.sys.Fs } {
+    let full = app.history.read_entries(state.clone())
+    let tail = app.history.read_tail_entries(state.clone(), limit)
+    let want = if limit > 0u64 && limit < full.len() { limit } else { full.len() }
+    assert tail.len() == want
+    let start = full.len() - want
+    let i: u64 = 0
+    while i < want {
+        let a = full[start + i]
+        let b = tail[i]
+        assert a.ts == b.ts && a.run_id == b.run_id && a.command == b.command && a.category == b.category && a.path == b.path && a.bytes == b.bytes && a.result == b.result && a.reason == b.reason
+        i += 1u64
+    }
+    let report = app.commands.history_report_limited(state, limit)
+    assert report.count == want && report.entries.len() == want
+}
+
+test "history tail read matches full read on mixed and malformed logs" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-htail")?
+        defer t.close()?
+        let state = history_test_state(t.path())
+        let content = "".clone()
+        content.push(history_sample_line(1u64, "alpha"))
+        content.push("\n\n")
+        content.push("not json\n")
+        content.push(history_sample_line(2u64, "beta-with-unicode-é"))
+        content.push("\n")
+        content.push(history_sample_line(3u64, "gamma"))
+        content.push("\n")
+        let p = app.safety.history_path(state.clone())
+        try { std.sys.write_text(p.clone(), content.clone())? } catch { std.sys.IoError { .. } => return }
+        history_assert_tail_matches(state.clone(), 1u64)
+        history_assert_tail_matches(state.clone(), 2u64)
+        history_assert_tail_matches(state.clone(), 3u64)
+        history_assert_tail_matches(state.clone(), 10u64)
+        history_assert_tail_matches(state.clone(), 0u64)
+        try { std.sys.Fs.remove(p.clone())? } catch { std.sys.IoError { .. } => () }
+        assert app.history.read_tail_entries(state.clone(), 20u64).len() == 0u64
+        assert app.commands.history_report_limited(state, 20u64).count == 0u64
+    }
+}
+
+test "history tail read crosses the tail window boundary" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-htail-big")?
+        defer t.close()?
+        let state = history_test_state(t.path())
+        let content = "".clone()
+        let i: u64 = 0
+        while i < 2000u64 {
+            content.push(history_sample_line(i, "cache/thumbnail-sample-entry-with-enough-text-to-exceed-sixty-four-kilobytes-total"))
+            content.push("\n")
+            i += 1u64
+        }
+        let p = app.safety.history_path(state.clone())
+        try { std.sys.write_text(p.clone(), content)? } catch { std.sys.IoError { .. } => return }
+        let st = try { std.sys.Fs.lstat(p)? } catch { std.sys.IoError { .. } => return }
+        assert st.len > 65536u64
+        history_assert_tail_matches(state.clone(), 1u64)
+        history_assert_tail_matches(state.clone(), 20u64)
+        history_assert_tail_matches(state.clone(), 500u64)
+        history_assert_tail_matches(state, 5000u64)
+    }
+}
+
+test "history tail read falls back when a single line exceeds the window" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-htail-huge")?
+        defer t.close()?
+        let state = history_test_state(t.path())
+        let huge = "x".clone()
+        let i: u64 = 0
+        while i < 70000u64 { huge.push("x"); i += 1u64 }
+        let content = "".clone()
+        content.push(history_sample_line(1u64, "small"))
+        content.push("\n")
+        content.push(history_sample_line(2u64, huge))
+        let p = app.safety.history_path(state.clone())
+        try { std.sys.write_text(p.clone(), content)? } catch { std.sys.IoError { .. } => return }
+        history_assert_tail_matches(state.clone(), 1u64)
+        history_assert_tail_matches(state, 2u64)
+    }
+}

@@ -324,17 +324,7 @@ pub fn run_history_cmd(c: HistoryCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
         return 1u8
     }
     let state_dir = app.safety.user_state_dir(home)
-    let report = app.commands.history_report(state_dir)
-    if c.limit > 0u64 && c.limit < report.count {
-        let start = report.count - c.limit
-        let kept = Vec.new<app.history.HistoryEntry>()
-        let idx: u64 = 0
-        for e in report.entries {
-            if idx >= start { kept.push(e.clone()) }
-            idx += 1u64
-        }
-        report = app.commands.HistoryReport { command: report.command.clone(), log_path: report.log_path.clone(), count: kept.len(), entries: kept }
-    }
+    let report = app.commands.history_report_limited(state_dir, c.limit)
     if c.json {
         out_text(std.json.encode(report))
         out_text("\n")
