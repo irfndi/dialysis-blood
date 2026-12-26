@@ -12,6 +12,9 @@
 #   - changesets.yml installs devDependencies before changesets/action (without
 #     it `npx changeset version` fails with "could not determine executable to
 #     run" on a checkout with no node_modules)
+#   - changesets/action `version:` / `publish:` inputs are a single command
+#     (no shell chaining: the action splits the string into argv and the
+#     changesets CLI rejects extra arguments) and any referenced script exists
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -52,6 +55,23 @@ for f in "${files[@]}"; do
     action_line="$(grep -nE 'changesets/action@' "$f" | head -1 | cut -d: -f1)"
     if [ -z "$install_line" ] || { [ -n "$action_line" ] && [ "$install_line" -gt "$action_line" ]; }; then
       echo "check-workflows: $name must run 'npm install' before changesets/action" >&2
+      fail=1
+      continue
+    fi
+    bad=0
+    while IFS= read -r line; do
+      case "$line" in *"&&"*|*";"*|*"|"*|*">"*)
+        echo "check-workflows: $name changesets/action input must be one command, not shell chaining: $line" >&2
+        bad=1
+        ;;
+      esac
+      script_path="$(printf '%s\n' "$line" | sed -n 's/^[[:space:]]*\(version\|publish\):[[:space:]]*bash[[:space:]]\{1,\}\([^[:space:]]*\).*/\2/p')"
+      if [ -n "$script_path" ] && [ ! -f "$ROOT/$script_path" ]; then
+        echo "check-workflows: $name references missing script $script_path" >&2
+        bad=1
+      fi
+    done < <(grep -E '^[[:space:]]*(version|publish):' "$f")
+    if [ "$bad" -ne 0 ]; then
       fail=1
       continue
     fi
