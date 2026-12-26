@@ -1448,15 +1448,12 @@ pub fn append_log_at(state_dir: str, e: ScheduleLogEntry) needs { std.sys.Fs } {
     if !parent.is_empty() {
         try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => return }
     }
-    let existed = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
-    let content = "".clone()
-    if existed {
-        content = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
-    }
-    content.push(std.json.encode(e))
-    content.push("\n")
-    let res = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(content))? } catch { std.sys.IoError { .. } => return }
-    let _ = res
+    let line = "".clone()
+    line.push(std.json.encode(e))
+    line.push("\n")
+    let fd = try { std.sys.Fs.open(path, std.sys.OpenHow.Append)? } catch { std.sys.IoError { .. } => return }
+    let _ = try { std.sys.Fs.write_all(fd, std.bytes.of_str(line))? } catch { std.sys.IoError { .. } => () }
+    std.sys.Fs.close_quiet(move fd)
 }
 
 pub fn append_log(home: str, e: ScheduleLogEntry) needs { std.sys.Fs, std.sys.Env } {
