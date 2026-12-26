@@ -763,7 +763,7 @@ The weight is on deep and adversarial checks rather than shallow unit coverage.
 | TLA+ model | `./scripts/check-tla.sh` | `specs/cleaner.tla` state machine (`SCAN → PLAN → CONFIRM → DELETE`, plus dry-run/cancel) checked with [everystate](https://github.com/mattzcarey/everystate); invariants: only allow-listed paths deleted, roots never deleted, dry-run and unconfirmed plans never delete. `cleaner_broken.tla` proves the check can fail |
 | Lean 4 proofs | `./scripts/check-lean.sh` | `formal/Cleaner.lean` models root containment and normalization: accepted paths are strictly under a declared root, accepted paths stay under that root after normalization, parent escapes are rejected, and the root itself is never accepted |
 
-CI (`.github/workflows/ci.yml`) runs the Linux layers plus the drop-in install and CLI parity e2e on `ubuntu-latest`, the macOS test + e2e fixture on `macos-latest`, and the Windows cross-build + Wine e2e smoke test and drop-in alias parity (`dropin-e2e.sh --wine`) on `ubuntu-latest` for each PR.
+CI (`.github/workflows/ci.yml`) runs the Linux layers plus the drop-in install and CLI parity e2e on `ubuntu-latest`, the macOS test + e2e fixture on `macos-latest`, and the Windows cross-build + Wine e2e smoke test and drop-in alias parity (`dropin-e2e.sh --wine`) on `ubuntu-latest` for each PR. The macOS job is skipped on PRs unless the PR carries the `macos` label, because GitHub-hosted macOS runners regularly queue for 5–15 minutes and cancel; `main` pushes and `workflow_dispatch` always run it, and a macOS-affecting PR can request it with `gh pr edit <n> --add-label macos`.
 
 ### Failure reports and issues
 
