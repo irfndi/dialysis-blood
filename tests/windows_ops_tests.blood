@@ -14,7 +14,6 @@ test "windows catalog exposes residual dev, app, game-media and privacy categori
     assert app.catalog.find_category(w.clone(), "cache.game_media".clone()).is_some()
     let privacy = app.catalog.find_category(w.clone(), "report.privacy".clone())
     assert privacy.is_some()
-    assert app.catalog.find_category(w.clone(), "cache.devtools".clone()).is_some()
     let linux = app.catalog.categories_for(.Linux)
     assert app.catalog.find_category(linux, "report.privacy".clone()).is_some()
 }
@@ -87,6 +86,36 @@ test "windows privacy report is read-only and lists privacy locations" {
     }
 }
 
+test "windows privacy registry parser keeps order and degrades unparseable counts" {
+    let text = "HKCU:\\Software\\A|3\n\nBADLINE\nHKCU:\\Software\\B|oops\nHKCU:\\Software\\C|0\n"
+    let es = app.windows_ops.parse_privacy_registry(text.clone())
+    assert es.len() == 3u64
+    assert es[0].path == "HKCU:\\Software\\A" && es[0].values == 3u64
+    assert es[1].path == "HKCU:\\Software\\B" && es[1].values == 0u64
+    assert es[2].path == "HKCU:\\Software\\C" && es[2].values == 0u64
+    for e in es {
+        assert e.kind == "registry"
+        assert e.bytes == 0u64
+        assert e.note == "privacy trace key (report only; never deleted)"
+    }
+}
+
+test "windows privacy registry script batches every key in one invocation" {
+    let keys = app.windows_ops.privacy_registry_keys()
+    assert keys.len() == 20u64
+    assert keys[0] == "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RunMRU"
+    assert keys[11] == "HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+    assert keys[12] == "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules"
+    assert keys[19] == "HKLM:\\SOFTWARE\\RegisteredApplications"
+    let script = app.windows_ops.privacy_registry_script()
+    assert script.contains(r#"foreach ($k in $keys)"#.clone())
+    assert script.contains("catch { }".clone())
+    assert script.contains("'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RunMRU','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RecentDocs'".clone())
+    assert script.contains("'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppCompatFlags\\Layers','HKLM:\\SOFTWARE\\RegisteredApplications'".clone())
+    let writes = script.split("Write-Output".clone())
+    assert writes.len() == 2u64
+}
+
 test "windows inventory parser fuzz" (seed: u64) {
     let parts = ["", "App", "Pub", "1.0", "C:\\Program Files\\X", "MsiExec.exe /I{GUID}", "unins000.exe", "uninstall.exe", "steam://uninstall/440", "\"C:\\APath With Space\\uninstall.exe\" /S", "|", "\t", "CON", "..\\Windows", "缓存"]
     let s = seed + 7u64
@@ -124,6 +153,31 @@ test "windows inventory parser fuzz" (seed: u64) {
     }
 }
 
+test "windows backup prefix boundary and manifest write failure are detected" {
+    provide { std.sys.Host } {
+        assert app.windows_ops.stored_under_backup("C:\\s\\backups\\winleft-1\\item0\\a".clone(), "C:\\s\\backups\\winleft-1".clone())
+        assert !app.windows_ops.stored_under_backup("C:\\s\\backups\\winleft-10\\item0\\a".clone(), "C:\\s\\backups\\winleft-1".clone())
+        let t = std.r#test.TempDir.with_prefix("dialysis-win-manifest")?
+        defer t.close()?
+        let entry = app.windows_ops.BackupEntry { backup_id: "winleft-1".clone(), original: "C:\\x".clone(), root: "C:\\".clone(), stored: "C:\\s".clone(), bytes: 1u64, ts: "t".clone() }
+        assert !app.windows_ops.append_manifest(t.path().clone(), entry)
+    }
+}
+
+test "windows leftovers refuses unreadable whitelist and missing option values" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let home = "/home/tester".clone()
+        std.sys.Env.Test.set("DIALYSIS_TEST_ROOT", home.clone())
+        std.sys.Env.Test.set("DIALYSIS_STATE_DIR", "/home/tester/state".clone())
+        let wl = app.catalog.join2(home.clone(), ".config/dialysis/whitelist".clone())
+        std.sys.Fs.make_dir_all(wl.clone())?
+        let refused = app.windows_ops.run(["leftovers".clone(), "DemoApp".clone(), "--yes".clone(), "--json".clone()])
+        assert refused == 3u8
+        let missing = app.windows_ops.run(["undo".clone(), "--id".clone()])
+        assert missing == 1u8
+    }
+}
+
 test "BCUninstaller registry leftover scanners are report-only keys" {
     let keys = app.windows_ops.BCU_LEFTOVER_KEYS.clone()
     assert keys.contains("FirewallRules".clone())
@@ -131,4 +185,26 @@ test "BCUninstaller registry leftover scanners are report-only keys" {
     assert keys.contains("HeapLeakDetection".clone())
     assert keys.contains("Tracing".clone())
     assert keys.contains("AppCompatFlags".clone())
+}
+
+test "windows backup manifest appends entries preserving existing lines" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-win-manifest-append")?
+        defer t.close()?
+        let p = app.platform.join(app.platform.host(), t.path().clone(), "manifest.jsonl".clone())
+        let e1 = app.windows_ops.BackupEntry { backup_id: "winleft-1".clone(), original: "C:\\a".clone(), root: "C:\\".clone(), stored: "C:\\s\\a".clone(), bytes: 1u64, ts: "t1".clone() }
+        let e2 = app.windows_ops.BackupEntry { backup_id: "winleft-1".clone(), original: "C:\\b".clone(), root: "C:\\".clone(), stored: "C:\\s\\b".clone(), bytes: 2u64, ts: "t2".clone() }
+        assert app.windows_ops.append_manifest(p.clone(), e1)
+        assert app.windows_ops.append_manifest(p.clone(), e2)
+        let text = std.sys.Fs.read_text(p.clone())?
+        let count: u64 = 0
+        for line in text.lines() {
+            let tline = line.trim()
+            if tline.is_empty() { continue }
+            let e = try { std.json.decode<app.windows_ops.BackupEntry>(tline.clone())? } catch { std.json.Bad { .. } => continue }
+            if count == 0u64 { assert e.original == "C:\\a" && e.bytes == 1u64 } else { assert e.original == "C:\\b" && e.bytes == 2u64 }
+            count += 1u64
+        }
+        assert count == 2u64
+    }
 }

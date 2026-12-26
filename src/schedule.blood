@@ -129,7 +129,7 @@ pub fn valid_name(name: str) -> bool {
 
 pub fn valid_name_for_file(name: str) -> bool {
     if !valid_name(name.clone()) { return false }
-    name != "." && name != ".." && !name.contains("..")
+    name != "." && !name.contains("..")
 }
 
 fn strip_comment(line: str) -> str {
@@ -668,8 +668,6 @@ pub fn next_run_after(when: str, from_secs: i64) -> i64 {
     while offset < 366i64 * 8i64 {
         let day = start_day + offset
         let d = std.time.civil_from_days(day)
-        let mbit = (spec.month >> d.month.to_u64()) & 1u64
-        let dbit = (spec.dom >> d.day.to_u64()) & 1u64
         let w = cron_weekday(std.time.weekday(d.clone()))
         let wbit = (spec.dow >> w) & 1u64
         let dom_ok = (spec.dom >> d.day.to_u64()) & 1u64 == 1u64
@@ -683,8 +681,6 @@ pub fn next_run_after(when: str, from_secs: i64) -> i64 {
         } else {
             dom_ok || dow_ok
         }
-        let _ = mbit
-        let _ = dbit
         if ((spec.month >> d.month.to_u64()) & 1u64) == 1u64 && day_ok {
             let h: u64 = 0
             while h < 24u64 {
@@ -896,22 +892,56 @@ pub fn launchd_label(name: str) -> str {
     s
 }
 
+fn mask_covers(min: u64, max: u64, mask: u64) -> bool {
+    let v = min
+    while v <= max {
+        if ((mask >> v) & 1u64) == 0u64 { return false }
+        v += 1u64
+    }
+    true
+}
+
+fn mask_csv(min: u64, max: u64, mask: u64) -> str {
+    let s = "".clone()
+    let v = min
+    while v <= max {
+        if ((mask >> v) & 1u64) == 1u64 {
+            if !s.is_empty() { s.push(",") }
+            if v < 10u64 { s.push("0") }
+            std.text.push_u64(mut s, v)
+        }
+        v += 1u64
+    }
+    s
+}
+
+fn dow_csv(mask: u64) -> str {
+    let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    let s = "".clone()
+    let k: u64 = 0
+    while k < 7u64 {
+        if ((mask >> k) & 1u64) == 1u64 {
+            if !s.is_empty() { s.push(",") }
+            s.push(weekdays[k.clone()].clone())
+        }
+        k += 1u64
+    }
+    s
+}
+
 pub fn systemd_calendars(when: str) -> Vec<str> {
     let out = Vec.new<str>()
     let p = parse_cron(when)
     if !p.ok { return out }
     let spec = p.spec.clone()
-    let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     let dow_prefixes = Vec.new<str>()
     if spec.dow_any {
         dow_prefixes.push("".clone())
     } else {
-        let k: u64 = 0
-        while k < 7u64 {
-            if ((spec.dow >> k) & 1u64) == 1u64 { dow_prefixes.push(weekdays[k.clone()].clone()) }
-            k += 1u64
-        }
+        dow_prefixes.push(dow_csv(spec.dow.clone()))
     }
+    let month = if mask_covers(1u64, 12u64, spec.month) { "*".clone() } else { mask_csv(1u64, 12u64, spec.month) }
+    let dom = if spec.dom_any { "*".clone() } else { mask_csv(1u64, 31u64, spec.dom) }
     let count: u64 = 0
     let h: u64 = 0
     while h < 24u64 {
@@ -925,7 +955,11 @@ pub fn systemd_calendars(when: str) -> Vec<str> {
                             line.push(wp.clone())
                             line.push(" ")
                         }
-                        line.push("*-*-* ")
+                        line.push("*-")
+                        line.push(month.clone())
+                        line.push("-")
+                        line.push(dom.clone())
+                        line.push(" ")
                         let hh = "".clone()
                         if h < 10u64 { hh.push("0") }
                         std.text.push_u64(mut hh, h)
@@ -1005,6 +1039,28 @@ pub fn launchd_plist(rule: Rule, exe: str, home: str) -> str needs { std.sys.Env
     out.push("</integer>\n    <key>Hour</key>\n    <integer>")
     std.text.push_u64(mut out, minute)
     out.push("</integer>\n")
+    if !mask_covers(1u64, 12u64, spec.month) {
+        let month: u64 = 0
+        let mi: u64 = 1u64
+        while mi <= 12u64 {
+            if ((spec.month >> mi) & 1u64) == 1u64 && month == 0u64 { month = mi }
+            mi += 1u64
+        }
+        out.push("    <key>Month</key>\n    <integer>")
+        std.text.push_u64(mut out, month)
+        out.push("</integer>\n")
+    }
+    if !spec.dom_any {
+        let day: u64 = 0
+        let di: u64 = 1u64
+        while di <= 31u64 {
+            if ((spec.dom >> di) & 1u64) == 1u64 && day == 0u64 { day = di }
+            di += 1u64
+        }
+        out.push("    <key>Day</key>\n    <integer>")
+        std.text.push_u64(mut out, day)
+        out.push("</integer>\n")
+    }
     if !spec.dow_any {
         let dow: u64 = 0
         let found = false
@@ -1068,7 +1124,34 @@ pub fn schtasks_create_args(rule: Rule, exe: str) -> Vec<str> {
     args.push("/Create".clone())
     args.push("/F".clone())
     let weekly = !spec.dow_any && spec.dom_any
-    if weekly {
+    if !spec.dom_any {
+        args.push("/SC".clone())
+        args.push("MONTHLY".clone())
+        let dom: u64 = 0
+        let found_d = false
+        let d: u64 = 1u64
+        while d <= 31u64 {
+            if ((spec.dom >> d) & 1u64) == 1u64 && !found_d { dom = d; found_d = true }
+            d += 1u64
+        }
+        args.push("/D".clone())
+        let ds = "".clone()
+        std.text.push_u64(mut ds, dom)
+        args.push(ds)
+        if !mask_covers(1u64, 12u64, spec.month) {
+            args.push("/M".clone())
+            let ms = "".clone()
+            let mo: u64 = 1u64
+            while mo <= 12u64 {
+                if ((spec.month >> mo) & 1u64) == 1u64 {
+                    if !ms.is_empty() { ms.push(",") }
+                    std.text.push_u64(mut ms, mo)
+                }
+                mo += 1u64
+            }
+            args.push(ms)
+        }
+    } else if weekly {
         args.push("/SC".clone())
         args.push("WEEKLY".clone())
         let dow: u64 = 0
@@ -1351,31 +1434,35 @@ pub struct LogsReport {
     pub entries: Vec<ScheduleLogEntry>,
 }
 
-pub fn log_path(home: str) -> str needs { std.sys.Env } {
-    app.platform.join(app.platform.host(), schedule_state_dir(home), "schedule-logs.jsonl")
+pub fn log_path_in(state_dir: str) -> str {
+    app.platform.join(app.platform.host(), state_dir, "schedule-logs.jsonl")
 }
 
-pub fn append_log(home: str, e: ScheduleLogEntry) needs { std.sys.Fs, std.sys.Env } {
-    let path = log_path(home.clone())
-    let parent = app.platform.join(app.platform.host(), schedule_state_dir(home), "".clone())
-    let parent = std.path.parent(path.clone()) catch { _ => parent }
+pub fn log_path(home: str) -> str needs { std.sys.Env } {
+    log_path_in(schedule_state_dir(home))
+}
+
+pub fn append_log_at(state_dir: str, e: ScheduleLogEntry) needs { std.sys.Fs } {
+    let path = log_path_in(state_dir.clone())
+    let parent = std.path.parent(path.clone()) catch { _ => app.platform.join(app.platform.host(), state_dir, "".clone()) }
     if !parent.is_empty() {
         try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => return }
     }
-    let existed = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
-    let content = "".clone()
-    if existed {
-        content = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
-    }
-    content.push(std.json.encode(e))
-    content.push("\n")
-    let res = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(content))? } catch { std.sys.IoError { .. } => return }
-    let _ = res
+    let line = "".clone()
+    line.push(std.json.encode(e))
+    line.push("\n")
+    let fd = try { std.sys.Fs.open(path, std.sys.OpenHow.Append)? } catch { std.sys.IoError { .. } => return }
+    let _ = try { std.sys.Fs.write_all(fd, std.bytes.of_str(line))? } catch { std.sys.IoError { .. } => () }
+    std.sys.Fs.close_quiet(move fd)
 }
 
-pub fn read_logs(home: str) -> Vec<ScheduleLogEntry> needs { std.sys.Fs, std.sys.Env } {
+pub fn append_log(home: str, e: ScheduleLogEntry) needs { std.sys.Fs, std.sys.Env } {
+    append_log_at(schedule_state_dir(home), e)
+}
+
+pub fn read_logs_at(state_dir: str) -> Vec<ScheduleLogEntry> needs { std.sys.Fs } {
     let out = Vec.new<ScheduleLogEntry>()
-    let path = log_path(home)
+    let path = log_path_in(state_dir)
     let exists = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
     if !exists { return out }
     let text = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => return out, std.Malformed { .. } => return out }
@@ -1386,6 +1473,10 @@ pub fn read_logs(home: str) -> Vec<ScheduleLogEntry> needs { std.sys.Fs, std.sys
         out.push(parsed)
     }
     out
+}
+
+pub fn read_logs(home: str) -> Vec<ScheduleLogEntry> needs { std.sys.Fs, std.sys.Env } {
+    read_logs_at(schedule_state_dir(home))
 }
 
 pub fn build_rule_view(r: Rule, logs: Vec<ScheduleLogEntry>) -> RuleView needs { std.sys.Clock } {
@@ -1559,8 +1650,7 @@ pub fn execute_rule(rule: Rule, dry_run: bool, home: str, state_dir: str) -> Run
             continue
         }
         let scope = Vec.new<str>()
-        let gpu = cat.id == "gpu_shaders"
-        let scan = app.catalog.scan_category_with_ctx(cat.clone(), home.clone(), entries.clone(), gpu, scope, ctx.clone())
+        let scan = app.catalog.scan_category_with_ctx(cat.clone(), home.clone(), entries.clone(), scope, ctx.clone())
         if !scan.skipped_reason.is_empty() {
             cats_out.push(CategoryReport { id: cat.id.clone(), bytes: 0u64, items: 0u64, status: "skipped".clone(), reason: scan.skipped_reason.clone() })
             continue
@@ -1659,9 +1749,8 @@ fn finish_run(rule: Rule, dry_run: bool, run_id: str, started: str, status: str,
         categories: cats.clone()
         errors: errors.clone()
     }
-    let _ = state_dir
     if app.history.logging_enabled() {
-        append_log(home.clone(), ScheduleLogEntry {
+        append_log_at(state_dir.clone(), ScheduleLogEntry {
             ts: finished.clone()
             schedule_run_id: run_id.clone()
             rule: rule.name.clone()
@@ -1965,7 +2054,7 @@ pub fn plan_report(current: Config, candidate: Config, home: str, exe: str, from
     }
 }
 
-pub fn apply_candidate(candidate: Config, current: Config, home: str, exe: str, from: str, install: bool) -> ApplyReport needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
+pub fn apply_candidate(candidate: Config, current: Config, home: str, exe: str, install: bool) -> ApplyReport needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
     let path = config_path(home.clone())
     let applied = Vec.new<str>()
     for r in candidate.rules.clone() { applied.push(r.name.clone()) }
@@ -2040,6 +2129,7 @@ pub struct Opts {
     pub scheduled: bool,
     pub no_install: bool,
     pub limit: u64,
+    pub no_color_ok: bool,
     pub positionals: Vec<str>,
     pub error: str,
 }
@@ -2069,6 +2159,7 @@ fn empty_opts() -> Opts {
         scheduled: false
         no_install: false
         limit: 0u64
+        no_color_ok: false
         positionals: []
         error: "".clone()
     }
@@ -2100,6 +2191,8 @@ pub fn parse_opts(args: Vec<str>) -> Opts {
             o.scheduled = true
         } else if a == "--no-install" {
             o.no_install = true
+        } else if a == "--no-color" {
+            o.no_color_ok = true
         } else if a == "--dry-run" {
             o.dry_flag = 1i8
         } else if a == "--live" {
@@ -2156,6 +2249,11 @@ pub fn parse_opts(args: Vec<str>) -> Opts {
                 o.from_file = v
             } else if a == "--limit" {
                 let n = try { std.num.parse_u64(v.trim())? } catch { _ => 0u64 }
+                if n == 0u64 && v.trim() != "0" {
+                    o.error = "invalid --limit: ".clone()
+                    o.error.push(v)
+                    return o
+                }
                 o.limit = n
             }
             i += 1u64
@@ -2438,7 +2536,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Proc
                 return 0u8
             }
         }
-        let r = apply_candidate(candidate, current_loaded.config.clone(), home.clone(), exe_path(), o.from_file.clone(), !o.no_install)
+        let r = apply_candidate(candidate, current_loaded.config.clone(), home.clone(), exe_path(), !o.no_install)
         if o.json { print_json(r.clone()) } else { print_apply_text(r.clone()) }
         if !r.ok { return 1u8 }
         return 0u8
@@ -2512,20 +2610,8 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Proc
         if !loaded.ok { return cli_fail("schedule.edit".clone(), join_errors(loaded.errors), o.json, 2u8) }
         if find_rule(loaded.config.clone(), name.clone()) is .None { return cli_fail("schedule.edit".clone(), cat("unknown rule: ".clone(), name.clone()), o.json, 2u8) }
         let next_cfg = Config { rules: loaded.config.rules.clone() }
-        let updated = empty_rule()
-        let idx: u64 = 0
-        let pos: u64 = 0
-        let found = false
-        for r in loaded.config.rules.clone() {
-            if r.name == name {
-                pos = idx
-                found = true
-            }
-            idx += 1u64
-        }
-        let _ = found
-        let old = loaded.config.rules[pos].clone()
-        updated = old.clone()
+        let pos = rule_index(loaded.config.rules.clone(), name.clone())
+        let updated = loaded.config.rules[pos].clone()
         if !o.when.is_empty() { updated.when = o.when.clone() }
         if o.has_categories { updated.categories = o.categories.clone() }
         if o.has_exclude { updated.exclude = o.exclude.clone() }
@@ -2551,6 +2637,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Proc
         if !o.no_install {
             if updated.enabled {
                 let ir = install_rule(updated.clone(), exe_path(), home.clone())
+                if !ir.ok { return cli_fail("schedule.edit".clone(), ir.error.clone(), o.json, 1u8) }
                 for f in ir.files { installed.push(f.clone()) }
                 for w in ir.warnings { warnings.push(w.clone()) }
             } else {
@@ -2584,6 +2671,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Proc
         if !o.no_install {
             if on {
                 let ir = install_rule(next_cfg.rules[pos].clone(), exe_path(), home.clone())
+                if !ir.ok { return cli_fail(cat("schedule.".clone(), sub.clone()), ir.error.clone(), o.json, 1u8) }
                 for f in ir.files { files.push(f.clone()) }
                 for w in ir.warnings { warnings.push(w.clone()) }
             } else {
@@ -2683,7 +2771,6 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Proc
         let removed_rules: u64 = 0
         let removed_logs: u64 = 0
         if o.purge {
-            let next_cfg = Config { rules: loaded.config.rules.clone() }
             let kept = Vec.new<Rule>()
             for r in loaded.config.rules.clone() {
                 let drop = name.is_empty() || r.name == name
@@ -2695,8 +2782,9 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Proc
                 }
             }
             let final_cfg = Config { rules: kept }
-            let _ = store_config(loaded.path.clone(), final_cfg.clone())
-            let _ = next_cfg
+            if !store_config(loaded.path.clone(), final_cfg.clone()) {
+                return cli_fail("schedule.uninstall".clone(), "cannot write config".clone(), o.json, 1u8)
+            }
         }
         if o.json {
             print_json(UninstallReport { command: "schedule.uninstall".clone(), backend: backend_name(), rules: names, files, commands, warnings, purge: o.purge, removed_rules, removed_logs })
@@ -2723,7 +2811,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Proc
         } else {
             true
         }
-        let state_dir = app.safety.user_state_dir(home.clone())
+        let state_dir = schedule_state_dir(home.clone())
         let report = execute_rule(rule.clone(), dry, home.clone(), state_dir)
         if o.json { print_json(report.clone()) } else { print_run_text(report.clone()) }
         return report.exit_code.to_u8()
@@ -2944,7 +3032,7 @@ pub fn run_dry_quiet(home: str, name: str) -> bool needs { std.sys.Fs, std.sys.C
     if !loaded.ok { return false }
     match find_rule(loaded.config, name) {
         .Some(r) => {
-            let state_dir = app.safety.user_state_dir(home.clone())
+            let state_dir = schedule_state_dir(home.clone())
             let report = execute_rule(r, true, home, state_dir)
             report.exit_code == 0u64
         }

@@ -170,7 +170,7 @@ pub fn print_report(title: str, report: OpReport) needs { std.sys.Stdio } {
         let line = "  ".clone()
         if it.status == "planned" || it.status == "removed" || it.status == "done" || it.status == "report" {
             line.push("✓ ")
-        } else if it.status == "skipped" || it.status == "dry-run" {
+        } else if it.status == "skipped" {
             line.push("◎ ")
         } else {
             line.push("✗ ")
@@ -217,10 +217,7 @@ fn run_dry_report(label: str, report: OpReport, home: str, json: bool) -> u8 nee
 
 fn plan_root(mode: u8, path: str, roots: Vec<str>, home: str, entries: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env } {
     if mode == 1u8 {
-        let root = ""
-        for r in roots {
-            if path.starts_with(r.clone()) { root = r.clone() }
-        }
+        let root = purge_root_for(path.clone(), roots)
         if root.is_empty() { root = parent_of(path.clone()) }
         return root
     }
@@ -274,11 +271,6 @@ fn prompt_yes(question: str) -> bool needs { std.sys.Stdio } {
     let text = try { buf.to_str()? } catch { std.Malformed { .. } => return false }
     let t = text.trim()
     t == "y" || t == "Y" || t == "yes"
-}
-
-fn parse_u64_flag(v: str) -> Option<u64> {
-    let n = try { std.num.parse_u64(v.trim())? } catch { _ => return .None }
-    .Some(n)
 }
 
 fn read_at_bytes(path: str, offset: u64, max: u64) -> Vec<u8> needs { std.sys.Fs } {
@@ -792,6 +784,16 @@ fn load_purge_paths(home: str) -> (bool, Vec<str>) needs { std.sys.Fs } {
     (true, out_roots)
 }
 
+pub fn purge_root_for(path: str, roots: Vec<str>) -> str {
+    let best = ""
+    for r in roots {
+        if path == r || app.safety.is_strict_descendant(path.clone(), r.clone()) {
+            if r.len() > best.len() { best = r.clone() }
+        }
+    }
+    best
+}
+
 pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let dry = false
     let debug = false
@@ -824,7 +826,8 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
                 eprint("mo purge: missing value for --min-age-days\n".clone())
                 return 1u8
             }
-            match parse_u64_flag(args[i + 1u64].clone()) {
+            let parsed_flag: Option<u64> = try { .Some(std.num.parse_u64(args[i + 1u64].trim().clone())?) } catch { _ => .None }
+            match parsed_flag {
                 .Some(n) => {
                     if n > 3650u64 {
                         eprint("mo purge: --min-age-days must be 0..3650\n".clone())
@@ -1013,7 +1016,7 @@ fn list_apps_windows(mut apps: Vec<AppEntry>) needs { std.sys.Process } {
 fn reference_installed(home: str) -> Vec<app.reference_lists.InstalledRef> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let out = Vec.new<app.reference_lists.InstalledRef>()
     if app.platform.host() == .Windows {
-        let inv = app.windows_ops.collect_inventory(home.clone())
+        let inv = app.windows_ops.collect_inventory()
         for a in inv.apps {
             out.push(app.reference_lists.InstalledRef { id: a.id.clone(), name: a.name.clone(), source: a.source.clone(), path: a.install_location.clone() })
         }
@@ -1147,7 +1150,7 @@ fn collect_leftovers(entry: AppEntry, home: str, entries: Vec<str>, mut items: V
     }
 }
 
-fn find_app(apps: Vec<AppEntry>, target: str, home: str) -> Option<AppEntry> needs { std.sys.Fs } {
+fn find_app(apps: Vec<AppEntry>, target: str) -> Option<AppEntry> needs { std.sys.Fs } {
     let low = std.text.lower(target.clone())
     for a in apps.clone() {
         let id_low = std.text.lower(a.id.clone())
@@ -1176,7 +1179,6 @@ fn find_app(apps: Vec<AppEntry>, target: str, home: str) -> Option<AppEntry> nee
         }
         return .Some(AppEntry { id: stem.clone(), name: stem.clone(), source: "path".clone(), path: target.clone(), uninstall: "".clone() })
     }
-    let _ = home
     .None
 }
 
@@ -1314,15 +1316,17 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         return 1u8
     }
     let apps = list_apps(home.clone())
-    let found = find_app(apps.clone(), target.clone(), home.clone())
-    if found is .None {
-        let m = "mo uninstall: app not found: ".clone()
-        m.push(target.clone())
-        m.push("\n")
-        eprint(m)
-        return 1u8
+    let found = find_app(apps.clone(), target.clone())
+    let selected = match found {
+        .Some(a) => a.clone(),
+        .None => {
+            let m = "mo uninstall: app not found: ".clone()
+            m.push(target.clone())
+            m.push("\n")
+            eprint(m)
+            return 1u8
+        }
     }
-    let selected = found.unwrap_or(AppEntry { id: "".clone(), name: "".clone(), source: "".clone(), path: "".clone(), uninstall: "".clone() })
     let items = Vec.new<OpItem>()
     if !selected.path.is_empty() && path_exists(selected.path.clone()) {
         let parent = parent_of(selected.path.clone())

@@ -1,0 +1,39 @@
+namespace app.deflate_tests
+
+fn bytes_of(src: Vec<u8>) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    for b in src { out.push(b) }
+    out
+}
+
+fn contains_hello(raw: Vec<u8>) -> bool {
+    raw.len() == 5u64 && raw[0] == 104u8 && raw[1] == 101u8 && raw[2] == 108u8 && raw[3] == 108u8 && raw[4] == 111u8
+}
+
+test "deflate inflates zlib and raw fixed-huffman streams" {
+    let z = bytes_of([120u8, 156u8, 203u8, 72u8, 205u8, 201u8, 201u8, 7u8, 0u8, 6u8, 44u8, 2u8, 21u8])
+    let inflated = app.deflate.inflate_zlib(z.clone(), 64u64)
+    let decoded = if inflated is .Some(v) { contains_hello(v) } else { false }
+    assert decoded
+    let raw = app.deflate.inflate_raw(z.clone(), 2u64, 64u64)
+    assert raw.ok && !raw.capped && contains_hello(raw.data.clone())
+    let too_small_none = if app.deflate.inflate_zlib(z.clone(), 4u64) is .Some(v) { false } else { true }
+    assert too_small_none
+    let capped = app.deflate.inflate_raw(z.clone(), 2u64, 4u64)
+    assert !capped.ok && capped.capped
+}
+
+test "deflate decodes stored blocks and rejects corrupt streams" {
+    let stored = bytes_of([1u8, 5u8, 0u8, 250u8, 255u8, 104u8, 101u8, 108u8, 108u8, 111u8])
+    let out = app.deflate.inflate_raw(stored.clone(), 0u64, 64u64)
+    assert out.ok && contains_hello(out.data.clone())
+    let trunc = bytes_of([120u8, 156u8, 203u8, 72u8, 205u8])
+    let trunc_none = if app.deflate.inflate_zlib(trunc, 64u64) is .Some(v) { false } else { true }
+    assert trunc_none
+    let bad_header = bytes_of([120u8, 1u8, 203u8, 72u8, 205u8, 201u8])
+    let header_none = if app.deflate.inflate_zlib(bad_header, 64u64) is .Some(v) { false } else { true }
+    assert header_none
+    let bad_type = bytes_of([7u8, 0u8, 0u8, 0u8])
+    let bad = app.deflate.inflate_raw(bad_type, 0u64, 64u64)
+    assert !bad.ok && !bad.note.is_empty()
+}
