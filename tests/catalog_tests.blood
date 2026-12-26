@@ -672,6 +672,53 @@ test "TUI default selection matches CLI tier-1 defaults" {
     }
 }
 
+test "history append preserves order and existing prefix" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-hist")?
+        defer t.close()?
+        let state = app.catalog.join2(t.path(), ".state".clone())
+        let n: u64 = 0
+        while n < 5000u64 {
+            let p = "prefix-".clone()
+            std.text.push_u64(mut p, n)
+            app.history.append_entry(state.clone(), app.history.HistoryEntry { ts: "t".clone(), run_id: "r0".clone(), command: "clean".clone(), category: "c".clone(), path: p, bytes: n, result: "removed".clone(), reason: "".clone() })
+            n += 1u64
+        }
+        let batch = Vec.new<app.history.HistoryEntry>()
+        let b: u64 = 0
+        while b < 200u64 {
+            let p = "batch-".clone()
+            std.text.push_u64(mut p, b)
+            batch.push(app.history.HistoryEntry { ts: "t".clone(), run_id: "r1".clone(), command: "clean".clone(), category: "c".clone(), path: p, bytes: b, result: "removed".clone(), reason: "".clone() })
+            b += 1u64
+        }
+        app.history.append_entries(state.clone(), batch)
+        app.history.append_entry(state.clone(), app.history.HistoryEntry { ts: "t".clone(), run_id: "r2".clone(), command: "clean".clone(), category: "c".clone(), path: "last".clone(), bytes: 1u64, result: "removed".clone(), reason: "".clone() })
+        let entries = app.history.read_entries(state)
+        assert entries.len() == 5201u64
+        let i: u64 = 0
+        while i < entries.len() {
+            let e = entries[i]
+            if i < 5000u64 {
+                let want = "prefix-".clone()
+                std.text.push_u64(mut want, i)
+                assert e.path == want
+                assert e.run_id == "r0"
+            } else if i < 5200u64 {
+                let want = "batch-".clone()
+                std.text.push_u64(mut want, i - 5000u64)
+                assert e.path == want
+                assert e.run_id == "r1"
+            } else {
+                assert e.path == "last"
+                assert e.run_id == "r2"
+            }
+            i += 1u64
+        }
+    }
+}
+
 fn history_sample_line(i: u64, path: str) -> str {
     let e = app.history.HistoryEntry { ts: "2026-01-01T00:00:00Z".clone(), run_id: "run-1".clone(), command: "clean".clone(), category: "cache.user".clone(), path: path.clone(), bytes: i, result: "removed".clone(), reason: "".clone() }
     std.json.encode(e)

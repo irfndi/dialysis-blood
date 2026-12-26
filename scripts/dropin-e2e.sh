@@ -274,14 +274,14 @@ grep -q "mole " "$TMP/version-mo.out" || fail "mo --version output: $(cat "$TMP/
 grep -q "mole " "$TMP/version-mole.out" || fail "mole --version output: $(cat "$TMP/version-mole.out")"
 grep -q "^bleachbit " "$TMP/version-bleachbit.out" || fail "bleachbit --version output: $(cat "$TMP/version-bleachbit.out")"
 [ "$(cat "$TMP/version-mo.out")" != "$(cat "$TMP/version-dialysis.out")" ] || fail "mo did not switch front-end"
-"${MO_CMD[@]}" --help | grep -q "Mole-compatible" || fail "mo --help did not switch front-end"
-"${MOLE_CMD[@]}" --help | grep -q "Mole-compatible" || fail "mole --help did not switch front-end"
-"${BB_CMD[@]}" --help | grep -q "BleachBit-compatible" || fail "bleachbit --help did not switch front-end"
-"${DIA_CMD[@]}" --help | grep -qi "dialysis" || fail "dialysis --help"
+"${MO_CMD[@]}" --help | grep "Mole-compatible" >/dev/null || fail "mo --help did not switch front-end"
+"${MOLE_CMD[@]}" --help | grep "Mole-compatible" >/dev/null || fail "mole --help did not switch front-end"
+"${BB_CMD[@]}" --help | grep "BleachBit-compatible" >/dev/null || fail "bleachbit --help did not switch front-end"
+"${DIA_CMD[@]}" --help | grep -i "dialysis" >/dev/null || fail "dialysis --help"
 "${MO_CMD[@]}" > "$TMP/mo-noargs.out" || fail "mo with no args should print help"
 grep -q "Mole-compatible" "$TMP/mo-noargs.out" || fail "mo with no args did not print help"
-DIALYSIS_FRONTEND=bleachbit "${DIA_CMD[@]}" --version | grep -q "^bleachbit " || fail "DIALYSIS_FRONTEND=bleachbit"
-DIALYSIS_FRONTEND=mo "${DIA_CMD[@]}" --version | grep -q "mole " || fail "DIALYSIS_FRONTEND=mo"
+DIALYSIS_FRONTEND=bleachbit "${DIA_CMD[@]}" --version | grep "^bleachbit " >/dev/null || fail "DIALYSIS_FRONTEND=bleachbit"
+DIALYSIS_FRONTEND=mo "${DIA_CMD[@]}" --version | grep "mole " >/dev/null || fail "DIALYSIS_FRONTEND=mo"
 
 # ---------------------------------------------------------------------------
 # 4. mole command surface
@@ -441,9 +441,9 @@ if [ "$MODE" = "native" ]; then
   [ -f "$HOME_FS/.local/share/applications/firefox.desktop" ] || fail "uninstall --references mutated fixture apps"
 fi
 expect_exit 1 "mo uninstall --references with app" -- "${MO_CMD[@]}" uninstall --references firefox
-"${MO_CMD[@]}" completion bash | grep -q "mo mole" || fail "mo completion bash"
-"${MO_CMD[@]}" completion zsh | grep -q "mo mole" || fail "mo completion zsh"
-"${MO_CMD[@]}" completion fish | grep -q "mole" || fail "mo completion fish"
+"${MO_CMD[@]}" completion bash | grep "mo mole" >/dev/null || fail "mo completion bash"
+"${MO_CMD[@]}" completion zsh | grep "mo mole" >/dev/null || fail "mo completion zsh"
+"${MO_CMD[@]}" completion fish | grep "mole" >/dev/null || fail "mo completion fish"
 expect_exit 1 "mo completion unknown shell" -- "${MO_CMD[@]}" completion powershell
 
 step "mole honest refusals"
@@ -522,7 +522,7 @@ DBG_LOG="$(wdir "$TMP/bb-debug.log")"
 "${BB_CMD[@]}" --debug-log "$DBG_LOG" --preview firefox.cache > /dev/null || fail "bleachbit --debug-log"
 [ -f "$TMP/bb-debug.log" ] || fail "bleachbit --debug-log did not write the file"
 grep -q "bleachbit-compat" "$TMP/bb-debug.log" || fail "bleachbit --debug-log content"
-"${BB_CMD[@]}" -v | grep -q "^bleachbit " || fail "bleachbit -v"
+"${BB_CMD[@]}" -v | grep "^bleachbit " >/dev/null || fail "bleachbit -v"
 if [ "$MODE" = "native" ]; then
   "${BB_CMD[@]}" --debug --preview firefox.cache > /dev/null 2> "$TMP/bb-debug.err" || fail "bleachbit --debug"
   [ -s "$TMP/bb-debug.err" ] || fail "bleachbit --debug printed nothing"
