@@ -37,8 +37,7 @@ pub struct OptAction {
 }
 
 fn out(s: str) needs { std.sys.Stdio } {
-    let res = try { std.sys.Stdio.write_out(std.bytes.of_str(s))? } catch { std.sys.IoError { .. } => return }
-    let _ = res
+    app.compat.out_text(s)
 }
 
 fn eprint(line: str) needs { std.sys.Stdio } {
@@ -213,31 +212,6 @@ fn flag_u64(v: str) -> Option<u64> {
 // MAC-01 helpers: protected app dirs and running-app guard mapping live in
 // catalog.blood; the functions below validate the expanded roots.
 
-pub fn container_roots_for(home: str) -> Vec<str> needs { std.sys.Fs } {
-    let out_roots = Vec.new<str>()
-    let base = home_path(home.clone(), "Library/Containers".clone())
-    if path_exists(base.clone()) {
-        let listing = try { std.sys.Fs.list(base.clone())? } catch { std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>() }
-        for e in listing {
-            if e.kind != .Dir { continue }
-            if app.catalog.is_protected_bundle(e.name.clone()) { continue }
-            let child = join(base.clone(), e.name.clone())
-            out_roots.push(join(child, "Data/Library/Caches".clone()))
-        }
-    }
-    let groups = home_path(home.clone(), "Library/Group Containers".clone())
-    if path_exists(groups.clone()) {
-        let listing = try { std.sys.Fs.list(groups.clone())? } catch { std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>() }
-        for e in listing {
-            if e.kind != .Dir { continue }
-            if app.catalog.is_protected_bundle(e.name.clone()) { continue }
-            let child = join(groups.clone(), e.name.clone())
-            out_roots.push(join(child, "Library/Caches".clone()))
-        }
-    }
-    out_roots
-}
-
 // ---------------------------------------------------------------------------
 // MAC-04 installers
 
@@ -380,18 +354,8 @@ pub fn installers_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
         scan_installer_root(r, home.clone(), wl.entries.clone(), mut items)
     }
     let report = refresh_totals(MacReport { command: "installers".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: dry, total_bytes: 0u64, items: items.clone(), refusals: 0u64 })
-    if dry {
-        if json { out(std.json.encode(report.clone())) } else { print_report("dialysis installers".clone(), report.clone()) }
-        if json { out("\n".clone()) }
-        if report.refusals > 0u64 { return 3u8 }
-        return 0u8
-    }
-    if count_status(report.items.clone(), "planned".clone()) == 0u64 {
-        if json { out(std.json.encode(report.clone())) } else { print_report("dialysis installers".clone(), report.clone()) }
-        if json { out("\n".clone()) }
-        if report.refusals > 0u64 { return 3u8 }
-        return 0u8
-    }
+    if dry { return emit_mac_report("dialysis installers".clone(), report, json) }
+    if count_status(report.items.clone(), "planned".clone()) == 0u64 { return emit_mac_report("dialysis installers".clone(), report, json) }
     if !yes && !std.sys.Stdio.is_tty(0) {
         eprint("installers: refusing to remove without --yes in non-interactive mode\n".clone())
         return 3u8
@@ -403,35 +367,9 @@ pub fn installers_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
             return 0u8
         }
     }
-    let run_id = app.history.new_run_id()
-    let ts = app.history.now_rfc3339()
-    let final_items = Vec.new<MacItem>()
-    let failed = false
-    for it in report.items.clone() {
-        if it.status != "planned" {
-            final_items.push(it.clone())
-            continue
-        }
-        let root = app.compat.parent_of(it.path.clone())
-        let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
-        if ok {
-            let how = if permanent { "permanent" } else { "trash" }
-            final_items.push(MacItem { category: "installer".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
-            log_item(home.clone(), run_id.clone(), ts.clone(), "installers".clone(), "installer".clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
-        } else if reason == "remove failed" || reason == "cannot move to trash" {
-            failed = true
-            final_items.push(MacItem { category: "installer".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
-        } else {
-            failed = true
-            final_items.push(MacItem { category: "installer".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
-        }
-    }
+    let (final_items, failed) = apply_mac_removals(report.items.clone(), "installer".clone(), "installers".clone(), home.clone(), permanent, wl.entries.clone())
     let final_report = refresh_totals(MacReport { command: "installers".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: false, total_bytes: 0u64, items: final_items, refusals: 0u64 })
-    if json { out(std.json.encode(final_report.clone())) } else { print_report("dialysis installers".clone(), final_report.clone()) }
-    if json { out("\n".clone()) }
-    if final_report.refusals > 0u64 { return 3u8 }
-    if failed { return 4u8 }
-    0u8
+    return finish_mac_removal("dialysis installers".clone(), final_report, json, failed)
 }
 
 // ---------------------------------------------------------------------------
@@ -675,18 +613,8 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
         scan_purge_dir(clean_root.clone(), clean_root.clone(), home.clone(), 0u64, 8u64, min_age_ns, now_ns, include_empty, wl.entries.clone(), mut items)
     }
     let report = refresh_totals(MacReport { command: "purge".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: dry, total_bytes: 0u64, items: items.clone(), refusals: 0u64 })
-    if dry {
-        if json { out(std.json.encode(report.clone())) } else { print_report("dialysis purge".clone(), report.clone()) }
-        if json { out("\n".clone()) }
-        if report.refusals > 0u64 { return 3u8 }
-        return 0u8
-    }
-    if count_status(report.items.clone(), "planned".clone()) == 0u64 {
-        if json { out(std.json.encode(report.clone())) } else { print_report("dialysis purge".clone(), report.clone()) }
-        if json { out("\n".clone()) }
-        if report.refusals > 0u64 { return 3u8 }
-        return 0u8
-    }
+    if dry { return emit_mac_report("dialysis purge".clone(), report, json) }
+    if count_status(report.items.clone(), "planned".clone()) == 0u64 { return emit_mac_report("dialysis purge".clone(), report, json) }
     if !yes && !std.sys.Stdio.is_tty(0) {
         eprint("purge: refusing to remove without --yes in non-interactive mode\n".clone())
         return 3u8
@@ -698,35 +626,9 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
             return 0u8
         }
     }
-    let run_id = app.history.new_run_id()
-    let ts = app.history.now_rfc3339()
-    let final_items = Vec.new<MacItem>()
-    let failed = false
-    for it in report.items.clone() {
-        if it.status != "planned" {
-            final_items.push(it.clone())
-            continue
-        }
-        let root = app.compat.parent_of(it.path.clone())
-        let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
-        if ok {
-            let how = if permanent { "permanent" } else { "trash" }
-            final_items.push(MacItem { category: "purge".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
-            log_item(home.clone(), run_id.clone(), ts.clone(), "purge".clone(), "purge".clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
-        } else if reason == "remove failed" || reason == "cannot move to trash" {
-            failed = true
-            final_items.push(MacItem { category: "purge".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
-        } else {
-            failed = true
-            final_items.push(MacItem { category: "purge".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
-        }
-    }
+    let (final_items, failed) = apply_mac_removals(report.items.clone(), "purge".clone(), "purge".clone(), home.clone(), permanent, wl.entries.clone())
     let final_report = refresh_totals(MacReport { command: "purge".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: false, total_bytes: 0u64, items: final_items, refusals: 0u64 })
-    if json { out(std.json.encode(final_report.clone())) } else { print_report("dialysis purge".clone(), final_report.clone()) }
-    if json { out("\n".clone()) }
-    if final_report.refusals > 0u64 { return 3u8 }
-    if failed { return 4u8 }
-    0u8
+    return finish_mac_removal("dialysis purge".clone(), final_report, json, failed)
 }
 
 // ---------------------------------------------------------------------------
@@ -734,7 +636,6 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
 
 pub fn is_sensitive_leftover(path: str, home: str) -> bool {
     let rel = path.clone()
-    let prefix = join(home.clone(), "".clone())
     if path.starts_with(home.clone()) {
         let cut = if home.ends_with("/") { home.len() } else { home.len() + 1u64 }
         if path.len() > cut { rel = path[cut..path.len()].clone() } else { rel = "".clone() }
@@ -753,7 +654,6 @@ pub fn is_sensitive_leftover(path: str, home: str) -> bool {
     for part in low.split("/") {
         if part == "cookies" || part == "cookies.binarycookies" || part == "login data" || part.starts_with("cookies.") { return true }
     }
-    let _ = prefix
     false
 }
 
@@ -834,10 +734,8 @@ fn find_sub(text: str, needle: str) -> i64 {
     -1i64
 }
 
-pub fn bundle_info(app_path: str, home: str) -> (str, str) needs { std.sys.Fs, std.sys.Process } {
-    let plist = join(join(join(app_path.clone(), "Contents".clone()), "".clone()), "Info.plist".clone())
+pub fn bundle_info(app_path: str) -> (str, str) needs { std.sys.Fs, std.sys.Process } {
     let plist_path = join(app_path.clone(), "Contents/Info.plist".clone())
-    let _ = plist
     let text = try { std.sys.Fs.read_text(plist_path.clone())? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
     let bid = plist_value(text.clone(), "CFBundleIdentifier".clone())
     let exec = plist_value(text.clone(), "CFBundleExecutable".clone())
@@ -856,7 +754,6 @@ pub fn bundle_info(app_path: str, home: str) -> (str, str) needs { std.sys.Fs, s
             if !v.is_empty() { return (v, exec.clone()) }
         }
     }
-    let _ = home
     (bid, exec)
 }
 
@@ -910,41 +807,76 @@ fn find_app(apps: Vec<AppEntry>, target: str) -> Option<AppEntry> needs { std.sy
     .None
 }
 
+fn emit_mac_report(title: str, report: MacReport, json: bool) -> u8 needs { std.sys.Stdio } {
+    if json { out(std.json.encode(report.clone())) } else { print_report(title, report.clone()) }
+    if json { out("\n".clone()) }
+    if report.refusals > 0u64 { return 3u8 }
+    0u8
+}
+
+fn finish_mac_removal(title: str, report: MacReport, json: bool, failed: bool) -> u8 needs { std.sys.Stdio } {
+    emit_mac_report(title, report.clone(), json)
+    if report.refusals > 0u64 { return 3u8 }
+    if failed { return 4u8 }
+    0u8
+}
+
+fn apply_mac_removals(items_in: Vec<MacItem>, category: str, command: str, home: str, permanent: bool, entries: Vec<str>) -> (Vec<MacItem>, bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    let run_id = app.history.new_run_id()
+    let ts = app.history.now_rfc3339()
+    let final_items = Vec.new<MacItem>()
+    let failed = false
+    for it in items_in {
+        if it.status != "planned" {
+            final_items.push(it.clone())
+            continue
+        }
+        let root = app.compat.parent_of(it.path.clone())
+        let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, entries.clone())
+        if ok {
+            let how = if permanent { "permanent".clone() } else { "trash".clone() }
+            final_items.push(MacItem { category: category.clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
+            log_item(home.clone(), run_id.clone(), ts.clone(), command.clone(), category.clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
+        } else if reason == "remove failed" || reason == "cannot move to trash" {
+            failed = true
+            final_items.push(MacItem { category: category.clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
+        } else {
+            failed = true
+            final_items.push(MacItem { category: category.clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
+        }
+    }
+    (final_items, failed)
+}
+
+fn leftover_item(p: str, reason: str, home: str, entries: Vec<str>) -> Option<MacItem> needs { std.sys.Fs } {
+    if is_sensitive_leftover(p.clone(), home.clone()) {
+        return .Some(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: "skipped".clone(), reason: "sensitive path skip".clone() })
+    }
+    let root = app.compat.parent_of(p.clone())
+    if root.is_empty() { return .None }
+    let check = validate_target(p.clone(), root.clone(), home.clone(), entries.clone())
+    if !check.0 {
+        let status = if check.1 == "whitelisted" { "skipped".clone() } else { "refused".clone() }
+        return .Some(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
+    }
+    let bytes = app.catalog.measure_path(p.clone())
+    .Some(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: bytes, status: "planned".clone(), reason: reason.clone() })
+}
+
 pub fn collect_leftovers(entry: AppEntry, home: str, entries: Vec<str>, mut items: Vec<MacItem>) needs { std.sys.Fs, std.sys.Process } {
-    let (bundle_id, _exec) = bundle_info(entry.path.clone(), home.clone())
+    let (bundle_id, _exec) = bundle_info(entry.path.clone())
     let candidates = leftover_paths(home.clone(), bundle_id.clone(), entry.name.clone())
     for p in candidates {
         if !path_exists(p.clone()) { continue }
-        if is_sensitive_leftover(p.clone(), home.clone()) {
-            items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: "skipped".clone(), reason: "sensitive path skip".clone() })
-            continue
+        if leftover_item(p.clone(), "leftover data".clone(), home.clone(), entries.clone()) is .Some(item) {
+            items.push(item)
         }
-        let root = app.compat.parent_of(p.clone())
-        if root.is_empty() { continue }
-        let check = validate_target(p.clone(), root.clone(), home.clone(), entries.clone())
-        if !check.0 {
-            let status = if check.1 == "whitelisted" { "skipped".clone() } else { "refused".clone() }
-            items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
-            continue
-        }
-        let bytes = app.catalog.measure_path(p.clone())
-        items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: bytes, status: "planned".clone(), reason: "leftover data".clone() })
     }
     let groups = group_container_matches(home.clone(), bundle_id.clone())
     for p in groups {
-        if is_sensitive_leftover(p.clone(), home.clone()) {
-            items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: "skipped".clone(), reason: "sensitive path skip".clone() })
-            continue
+        if leftover_item(p.clone(), "group container".clone(), home.clone(), entries.clone()) is .Some(item) {
+            items.push(item)
         }
-        let root = app.compat.parent_of(p.clone())
-        let check = validate_target(p.clone(), root.clone(), home.clone(), entries.clone())
-        if !check.0 {
-            let status = if check.1 == "whitelisted" { "skipped".clone() } else { "refused".clone() }
-            items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
-            continue
-        }
-        let bytes = app.catalog.measure_path(p.clone())
-        items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: bytes, status: "planned".clone(), reason: "group container".clone() })
     }
 }
 
@@ -957,7 +889,7 @@ fn installed_identities(apps: Vec<AppEntry>, home: str) -> Vec<str> needs { std.
     let ids = Vec.new<str>()
     for a in apps {
         ids.push(std.text.lower(a.name.clone()))
-        let (bid, _exec) = bundle_info(a.path.clone(), home.clone())
+        let (bid, _exec) = bundle_info(a.path.clone())
         if !bid.is_empty() {
             ids.push(std.text.lower(bid.clone()))
         }
@@ -1055,7 +987,7 @@ fn print_apps(apps: Vec<AppEntry>) needs { std.sys.Stdio } {
 fn reference_installed(home: str) -> Vec<app.reference_lists.InstalledRef> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let out = Vec.new<app.reference_lists.InstalledRef>()
     if app.platform.host() == .Windows {
-        let inv = app.windows_ops.collect_inventory(home.clone())
+        let inv = app.windows_ops.collect_inventory()
         for a in inv.apps {
             out.push(app.reference_lists.InstalledRef { id: a.id.clone(), name: a.name.clone(), source: a.source.clone(), path: a.install_location.clone() })
         }
@@ -1135,41 +1067,10 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         }
         let found = scan_orphan_leftovers(home.clone(), wl.entries.clone())
         let report = refresh_totals(MacReport { command: "uninstall".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: true, total_bytes: 0u64, items: found.clone(), refusals: 0u64 })
-        if dry || !yes {
-            if json { out(std.json.encode(report.clone())) } else { print_report("dialysis uninstall (orphans)".clone(), report.clone()) }
-            if json { out("\n".clone()) }
-            if report.refusals > 0u64 { return 3u8 }
-            return 0u8
-        }
-        let run_id = app.history.new_run_id()
-        let ts = app.history.now_rfc3339()
-        let final_items = Vec.new<MacItem>()
-        let failed = false
-        for it in found {
-            if it.status != "planned" {
-                final_items.push(it.clone())
-                continue
-            }
-            let root = app.compat.parent_of(it.path.clone())
-            let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
-            if ok {
-                let how = if permanent { "permanent" } else { "trash" }
-                final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
-                log_item(home.clone(), run_id.clone(), ts.clone(), "uninstall".clone(), "uninstall".clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
-            } else if reason == "remove failed" || reason == "cannot move to trash" {
-                failed = true
-                final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
-            } else {
-                failed = true
-                final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
-            }
-        }
+        if dry || !yes { return emit_mac_report("dialysis uninstall (orphans)".clone(), report, json) }
+        let (final_items, failed) = apply_mac_removals(found.clone(), "uninstall".clone(), "uninstall".clone(), home.clone(), permanent, wl.entries.clone())
         let final_report = refresh_totals(MacReport { command: "uninstall".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: false, total_bytes: 0u64, items: final_items, refusals: 0u64 })
-        if json { out(std.json.encode(final_report.clone())) } else { print_report("dialysis uninstall (orphans)".clone(), final_report.clone()) }
-        if json { out("\n".clone()) }
-        if final_report.refusals > 0u64 { return 3u8 }
-        if failed { return 4u8 }
-        return 0u8
+        return finish_mac_removal("dialysis uninstall (orphans)".clone(), final_report, json, failed)
     }
     if references {
         if !target.is_empty() {
@@ -1219,7 +1120,7 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         return 1u8
     }
     let selected = found.unwrap_or(AppEntry { id: "".clone(), name: "".clone(), source: "".clone(), path: "".clone() })
-    let (bundle_id, exec_name) = bundle_info(selected.path.clone(), home.clone())
+    let (_, exec_name) = bundle_info(selected.path.clone())
     let items = Vec.new<MacItem>()
     let is_user_app = app.safety.is_strict_descendant(selected.path.clone(), home.clone())
     if !is_user_app {
@@ -1243,20 +1144,9 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
     if with_data && !keep_data {
         collect_leftovers(selected.clone(), home.clone(), wl.entries.clone(), mut items)
     }
-    let _ = bundle_id
     let report = refresh_totals(MacReport { command: "uninstall".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: dry, total_bytes: 0u64, items: items.clone(), refusals: 0u64 })
-    if dry {
-        if json { out(std.json.encode(report.clone())) } else { print_report("dialysis uninstall".clone(), report.clone()) }
-        if json { out("\n".clone()) }
-        if report.refusals > 0u64 { return 3u8 }
-        return 0u8
-    }
-    if count_status(report.items.clone(), "planned".clone()) == 0u64 {
-        if json { out(std.json.encode(report.clone())) } else { print_report("dialysis uninstall".clone(), report.clone()) }
-        if json { out("\n".clone()) }
-        if report.refusals > 0u64 { return 3u8 }
-        return 0u8
-    }
+    if dry { return emit_mac_report("dialysis uninstall".clone(), report, json) }
+    if count_status(report.items.clone(), "planned".clone()) == 0u64 { return emit_mac_report("dialysis uninstall".clone(), report, json) }
     if !yes && !std.sys.Stdio.is_tty(0) {
         eprint("uninstall: refusing to remove without --yes in non-interactive mode\n".clone())
         return 3u8
@@ -1268,41 +1158,15 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
             return 0u8
         }
     }
-    let run_id = app.history.new_run_id()
-    let ts = app.history.now_rfc3339()
-    let final_items = Vec.new<MacItem>()
-    let failed = false
-    for it in report.items.clone() {
-        if it.status != "planned" {
-            final_items.push(it.clone())
-            continue
-        }
-        let root = app.compat.parent_of(it.path.clone())
-        let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
-        if ok {
-            let how = if permanent { "permanent" } else { "trash" }
-            final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
-            log_item(home.clone(), run_id.clone(), ts.clone(), "uninstall".clone(), "uninstall".clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
-        } else if reason == "remove failed" || reason == "cannot move to trash" {
-            failed = true
-            final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
-        } else {
-            failed = true
-            final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
-        }
-    }
+    let (final_items, failed) = apply_mac_removals(report.items.clone(), "uninstall".clone(), "uninstall".clone(), home.clone(), permanent, wl.entries.clone())
     let final_report = refresh_totals(MacReport { command: "uninstall".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: false, total_bytes: 0u64, items: final_items, refusals: 0u64 })
-    if json { out(std.json.encode(final_report.clone())) } else { print_report("dialysis uninstall".clone(), final_report.clone()) }
-    if json { out("\n".clone()) }
-    if final_report.refusals > 0u64 { return 3u8 }
-    if failed { return 4u8 }
-    0u8
+    return finish_mac_removal("dialysis uninstall".clone(), final_report, json, failed)
 }
 
 // ---------------------------------------------------------------------------
 // MAC-07 optimize
 
-pub fn optimize_actions(home: str, include_system: bool) -> Vec<OptAction> needs { std.sys.Fs } {
+pub fn optimize_actions(include_system: bool) -> Vec<OptAction> needs { std.sys.Fs } {
     let actions = Vec.new<OptAction>()
     let ql = Vec.new<str>()
     ql.push("qlmanage".clone())
@@ -1336,7 +1200,6 @@ pub fn optimize_actions(home: str, include_system: bool) -> Vec<OptAction> needs
         lc.push("system.caches".clone())
         actions.push(OptAction { id: "library-caches-hint".clone(), kind: "report".clone(), argv: lc, detail: "system caches are handled by the clean funnel; optimize never deletes system files".clone() })
     }
-    let _ = home
     actions
 }
 
@@ -1469,7 +1332,7 @@ pub fn optimize_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std
             }
         }
     }
-    for act in optimize_actions(home.clone(), system) {
+    for act in optimize_actions(system) {
         if act.kind == "report" {
             items.push(MacItem { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "report".clone(), reason: act.detail.clone() })
             continue
@@ -1578,6 +1441,10 @@ fn strip_comment(s: str) -> str {
     s.clone()
 }
 
+fn push_garg_rule(mut rules: Vec<GargRule>, id: str, name: str, category: str, safety: str, paths: Vec<str>) {
+    rules.push(GargRule { id: id.clone(), name: name.clone(), category: category.clone(), safety: safety.clone(), paths: paths.clone() })
+}
+
 pub fn parse_gargantua_text(text: str) -> Vec<GargRule> {
     let rules = Vec.new<GargRule>()
     let id = "".clone()
@@ -1595,7 +1462,7 @@ pub fn parse_gargantua_text(text: str) -> Vec<GargRule> {
         let ind = indent_of(line)
         if t.starts_with("- id:") && ind <= 2u64 {
             if has_rule && in_rule {
-                rules.push(GargRule { id: id.clone(), name: name.clone(), category: category.clone(), safety: safety.clone(), paths: paths.clone() })
+                push_garg_rule(mut rules, id.clone(), name.clone(), category.clone(), safety.clone(), paths.clone())
                 paths = Vec.new<str>()
             }
             id = unquote(t[5u64..t.len()].clone())
@@ -1610,7 +1477,7 @@ pub fn parse_gargantua_text(text: str) -> Vec<GargRule> {
         }
         if t.starts_with("id:") && ind <= 2u64 && t != "id:" {
             if has_rule && in_rule {
-                rules.push(GargRule { id: id.clone(), name: name.clone(), category: category.clone(), safety: safety.clone(), paths: paths.clone() })
+                push_garg_rule(mut rules, id.clone(), name.clone(), category.clone(), safety.clone(), paths.clone())
                 paths = Vec.new<str>()
             }
             id = unquote(t[3u64..t.len()].clone())
@@ -1644,7 +1511,7 @@ pub fn parse_gargantua_text(text: str) -> Vec<GargRule> {
         }
     }
     if has_rule && in_rule && !id.is_empty() {
-        rules.push(GargRule { id: id.clone(), name: name.clone(), category: category.clone(), safety: safety.clone(), paths: paths.clone() })
+        push_garg_rule(mut rules, id.clone(), name.clone(), category.clone(), safety.clone(), paths.clone())
     }
     rules
 }
@@ -1696,7 +1563,7 @@ fn artifact_in_path(path: str) -> bool {
 }
 
 fn is_cache_leaf(name: str) -> bool {
-    let leaves = ["Cache", "Code Cache", "GPUCache", "CachedData", "CachedExtensionVSIXs", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache", "GraphiteDawnCache", "ShaderCache", "CacheStorage", "ScriptCache", "Cache_Data", "Crashpad", "component_crx_cache", "ShaderCache"]
+    let leaves = ["Cache", "Code Cache", "GPUCache", "CachedData", "CachedExtensionVSIXs", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache", "GraphiteDawnCache", "ShaderCache", "CacheStorage", "ScriptCache", "Cache_Data", "Crashpad", "component_crx_cache"]
     for l in leaves {
         if name == l { return true }
     }
@@ -1724,7 +1591,6 @@ fn rel_covered_structurally(rel: str) -> bool {
     if n >= 4u64 && parts[0] == "Library" && parts[1] == "Application Support" {
         let leaf = parts[n - 1u64]
         if is_cache_leaf(leaf.clone()) { return true }
-        if n >= 5u64 && parts[n - 2u64] == "Service Worker" && (leaf == "CacheStorage" || leaf == "ScriptCache") { return true }
         if n >= 5u64 && parts[n - 2u64] == "Crashpad" && leaf == "completed" { return true }
     }
     if parts[0] == ".cache" && n >= 2u64 {
@@ -1750,7 +1616,7 @@ pub fn classify_gargantua_path(raw: str, home: str) -> str needs { std.sys.Fs, s
     if low_all.contains("cookie") || low_all.contains("keychain") || low_all.contains("login data") || low_all.contains("password") {
         return "excluded".clone()
     }
-    for kw in ["local storage", "indexeddb", "session storage", "service worker/databases", "web history", "user history", "bookmarks", "session restore", "login data", "wallet", "mail/", "messages/", "addressbook"] {
+    for kw in ["local storage", "indexeddb", "session storage", "service worker/databases", "web history", "user history", "bookmarks", "session restore", "wallet", "mail/", "messages/", "addressbook"] {
         if low_all.contains(kw.clone()) { return "excluded".clone() }
     }
     if artifact_in_path(p.clone()) { return "covered".clone() }
@@ -1767,18 +1633,29 @@ pub fn classify_gargantua_path(raw: str, home: str) -> str needs { std.sys.Fs, s
         return "excluded".clone()
     }
     if path_under_mac_roots(core.clone(), home.clone()) { return "covered".clone() }
+    let low_h = std.text.lower(home.clone())
     let has_glob = app.safety.find_glob(p.clone())
     if has_glob {
         let first = p.split("*")
         let prefix = first[0].clone()
         let prefix_exp = expand_home(prefix.clone(), home.clone())
         if !prefix_exp.is_empty() && path_under_mac_roots(prefix_exp.clone(), home.clone()) { return "covered".clone() }
-        if low.starts_with("~/library/application support") || low.starts_with("~/library/caches") || low.starts_with("~/.cache") || low.starts_with("~/.claude") || low.starts_with("~/.codex") || low.starts_with("~/.gemini") {
+        let low_raw = std.text.lower(p.clone())
+        let low_home_prefix = "".clone()
+        low_home_prefix.push(low_h)
+        low_home_prefix.push("/")
+        let rel = if low_raw.starts_with("~/") {
+            low_raw[2u64..low_raw.len()].clone()
+        } else if low.starts_with(low_home_prefix.clone()) {
+            low[low_home_prefix.len()..low.len()].clone()
+        } else {
+            "".clone()
+        }
+        if rel.starts_with("library/application support") || rel.starts_with("library/caches") || rel.starts_with(".cache") || rel.starts_with(".claude") || rel.starts_with(".codex") || rel.starts_with(".gemini") {
             return "partial".clone()
         }
         return "missing".clone()
     }
-    let low_h = std.text.lower(home.clone())
     let home_prefix = "".clone()
     home_prefix.push(low_h.clone())
     home_prefix.push("/")

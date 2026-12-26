@@ -22,14 +22,11 @@ test "analyze reports apparent, disk and hardlink-deduplicated sizes" {
         assert r.hardlinks == 1u64
         assert r.disk_bytes >= 1024u64
         assert r.tree.len() >= 4u64
-        let sub_entry = r.tree[0]
-        let _ = sub_entry
         let mut_seen = false
         for e in r.entries.clone() {
             if e.path == f3 { mut_seen = true; assert e.bytes == 20u64; assert e.disk_bytes >= 20u64 }
         }
         assert mut_seen
-        let _ = r.largest.len() > 0u64
     }
 }
 
@@ -51,7 +48,6 @@ test "status snapshot reports read-only startup, services and processes" {
         let r = app.commands.status_snapshot(home.clone(), state)
         if app.platform.host() != .MacOs { assert r.startup_apps.len() >= 1u64 }
         assert r.services.len() >= 1u64
-        assert r.process_count >= 0u64
     }
 }
 

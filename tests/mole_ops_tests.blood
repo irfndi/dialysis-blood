@@ -68,6 +68,15 @@ test "app slug matching is exact and case-insensitive" {
     assert !app.mole_ops.leftover_matches("other".clone(), slugs)
 }
 
+test "purge root selection respects path component boundaries" {
+    let roots = Vec.new<str>()
+    roots.push("/home/u/Code".clone())
+    roots.push("/home/u/Code2".clone())
+    assert app.mole_ops.purge_root_for("/home/u/Code2/build".clone(), roots.clone()) == "/home/u/Code2"
+    assert app.mole_ops.purge_root_for("/home/u/Code/build".clone(), roots.clone()) == "/home/u/Code"
+    assert app.mole_ops.purge_root_for("/home/u/Codebase/build".clone(), roots.clone()).is_empty()
+}
+
 test "declared container roots allow direct app leftovers but never the directory itself" {
     let home = "/home/tester".clone()
     let root = "/home/tester/.config".clone()

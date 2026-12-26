@@ -1772,13 +1772,6 @@ fn darwin_cache_dir() -> str needs { std.sys.Process } {
     t
 }
 
-fn append_cache_suffixes(mut out: Vec<str>, child: str) {
-    let suffixes = ["Cache", "Code Cache", "GPUCache"]
-    for suf in suffixes {
-        app.compat.push_unique(mut out, app.platform.join(app.platform.host(), child.clone(), suf))
-    }
-}
-
 fn append_profile_suffixes(mut out: Vec<str>, child: str) {
     let suffixes = ["Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache", "GraphiteDawnCache"]
     for suf in suffixes {
@@ -2031,14 +2024,6 @@ pub fn process_running(name: str) -> bool needs { std.sys.Fs, std.sys.Process } 
     app.process_registry.state_of(name) == .Running
 }
 
-pub fn running_process(cat: Category) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
-    let snap = app.process_registry.snapshot()
-    for p in cat.procs {
-        if app.process_registry.running_in(snap.clone(), p.clone()) { return .Some(p.clone()) }
-    }
-    .None
-}
-
 fn is_dir_or_file(kind: std.sys.FileKind) -> bool {
     kind == .Dir || kind == .File
 }
@@ -2090,17 +2075,6 @@ fn corresponding_file(info_path: str) -> str {
     let trash_root = app.compat.parent_of(info_parent)
     let p = app.platform.join(app.platform.host(), trash_root, "files")
     app.platform.join(app.platform.host(), p, trimmed)
-}
-
-fn is_digits(s: str) -> bool {
-    if s.is_empty() { return false }
-    let i: u64 = 0
-    while i < s.len() {
-        let b = s.byte(i)
-        if b < 48u8 || b > 57u8 { return false }
-        i += 1u64
-    }
-    true
 }
 
 pub fn is_root() -> bool needs { std.sys.Process } {
@@ -2233,7 +2207,6 @@ pub fn report_scan(cat: Category, home: str) -> Vec<ItemResult> needs { std.sys.
 
 pub struct OwnerRoot {
     cat_idx: u64,
-    cat_id: str,
     root: str,
 }
 
@@ -2253,7 +2226,7 @@ fn category_index_in(cats: Vec<Category>, id: str) -> u64 {
         if c.id == id { return idx }
         idx += 1u64
     }
-    0u64
+    std.u64.MAX
 }
 
 fn category_idx(id: str) -> u64 {
@@ -2275,7 +2248,7 @@ pub fn owner_roots_for(p: app.platform.Platform, home: str) -> Vec<OwnerRoot> ne
     for c in cats {
         if !c.is_command {
             for r in expand_roots_in(c.clone(), home.clone(), p.clone()) {
-                out.push(OwnerRoot { cat_idx: idx, cat_id: c.id.clone(), root: r.clone() })
+                out.push(OwnerRoot { cat_idx: idx, root: r.clone() })
             }
         }
         idx += 1u64
@@ -2291,7 +2264,7 @@ pub fn owner_of(roots: Vec<OwnerRoot>, path: str, self_idx: u64) -> u64 {
     let best_idx = self_idx
     let best_len: u64 = 0
     for o in roots {
-        if !path_related(path.clone(), o.root.clone()) { continue }
+        if !path_related(path, o.root) { continue }
         let l = o.root.len()
         if l > best_len || (l == best_len && o.cat_idx < best_idx) {
             best_len = l
@@ -2299,6 +2272,25 @@ pub fn owner_of(roots: Vec<OwnerRoot>, path: str, self_idx: u64) -> u64 {
         }
     }
     best_idx
+}
+
+/// Owner roots that can claim a path under `base`: any root unrelated to
+/// `base` cannot be an ancestor or descendant of `base/child`, so the
+/// per-entry ownership check only walks this subset.
+fn owner_roots_under(roots: Vec<OwnerRoot>, base: str) -> Vec<OwnerRoot> {
+    let out = Vec.new<OwnerRoot>()
+    for o in roots {
+        if path_related(base, o.root) { out.push(o.clone()) }
+    }
+    out
+}
+
+fn blocked_roots_under(roots: Vec<BlockedRoot>, base: str) -> Vec<BlockedRoot> {
+    let out = Vec.new<BlockedRoot>()
+    for b in roots {
+        if path_related(base, b.root) { out.push(b.clone()) }
+    }
+    out
 }
 
 fn collect_guard_names(p: app.platform.Platform) -> Vec<str> {
@@ -2312,19 +2304,6 @@ fn collect_guard_names(p: app.platform.Platform) -> Vec<str> {
         }
     }
     names
-}
-
-fn detect_running_procs(names: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
-    let snap = app.process_registry.snapshot()
-    let out = Vec.new<str>()
-    for p in names {
-        if app.process_registry.running_in(snap.clone(), p.clone()) {
-            let same = false
-            for r in out.clone() { if r == p { same = true } }
-            if !same { out.push(p.clone()) }
-        }
-    }
-    out
 }
 
 pub fn blocked_roots_for(p: app.platform.Platform, home: str, running: Vec<str>) -> Vec<BlockedRoot> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
@@ -2378,12 +2357,6 @@ fn blocked_roots_with_snapshot(p: app.platform.Platform, home: str, snap: app.pr
         }
     }
     blocked_roots_for(p, home, running)
-}
-
-fn build_blocked_roots(home: str) -> Vec<BlockedRoot> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
-    let names = collect_guard_names(app.platform.host())
-    let running = detect_running_procs(names)
-    blocked_roots_for(app.platform.host(), home, running)
 }
 
 pub fn guard_reason_for(p: app.platform.Platform, home: str, path: str, running: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
@@ -2465,16 +2438,16 @@ pub fn scan_ctx(home: str) -> ScanCtx needs { std.sys.Fs, std.sys.Env, std.sys.P
 /// Enumerates and validates deletion candidates for one category.
 /// No filesystem mutation happens here: the same scan feeds both the
 /// dry-run preview and the real deletion pass.
-pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>, gpu: bool) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
-    scan_category_scoped(cat, home, whitelist, gpu, Vec.new<str>())
+pub fn scan_category(cat: Category, home: str, whitelist: Vec<str>) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    scan_category_scoped(cat, home, whitelist, Vec.new<str>())
 }
 
 /// Like `scan_category`, but restricted to the declared roots containing one
 /// of `scope`'s path markers (an empty scope scans every root). Used by the
 /// BleachBit cleaner aliases so `npm.cache` only touches npm's cache.
-pub fn scan_category_scoped(cat: Category, home: str, whitelist: Vec<str>, gpu: bool, scope: Vec<str>) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+pub fn scan_category_scoped(cat: Category, home: str, whitelist: Vec<str>, scope: Vec<str>) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let ctx = scan_ctx(home.clone())
-    scan_category_with_ctx(cat, home, whitelist, gpu, scope, ctx)
+    scan_category_with_ctx(cat, home, whitelist, scope, ctx)
 }
 
 fn is_game_media_name(name: str) -> bool {
@@ -2522,13 +2495,12 @@ fn collect_game_media(root: str, cur: str, depth: u64, home: str, now_ns: i64, w
 }
 
 /// Scoped scan reusing prebuilt root-ownership/running-app tables.
-pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu: bool, scope: Vec<str>, ctx: ScanCtx) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, scope: Vec<str>, ctx: ScanCtx) -> Scan needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let candidates = Vec.new<Candidate>()
     let refused = Vec.new<ItemResult>()
     let whitelisted = Vec.new<ItemResult>()
-    let skipped = ""
     if cat.is_command {
-        return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: skipped, blocked_reason: "", refused, whitelisted }
+        return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: "", blocked_reason: "", refused, whitelisted }
     }
     let p = app.platform.host()
     let all_roots = expand_roots(cat.clone(), home.clone())
@@ -2536,7 +2508,10 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
     for r in all_roots {
         if root_matches_scope(r.clone(), scope.clone()) { app.compat.push_unique(mut roots, r.clone()) }
     }
-    let self_idx = category_idx(cat.id.clone())
+    let self_idx = category_index_in(categories_for(p), cat.id.clone())
+    if self_idx == std.u64.MAX {
+        return Scan { category: cat.clone(), roots: [], candidates, skipped_reason: "unknown category".clone(), blocked_reason: "", refused, whitelisted }
+    }
     let owner_roots = ctx.owner_roots.clone()
     let blocked_roots = ctx.blocked_roots.clone()
     let now_ns = std.sys.Clock.wall().ns
@@ -2550,14 +2525,14 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
         if !path_exists(root.clone()) { continue }
         let root_st = try { std.sys.Fs.lstat(root.clone())? } catch { std.sys.IoError { .. } => continue }
         if root_st.kind == .File {
-            if owner_of(owner_roots.clone(), root.clone(), self_idx) != self_idx { continue }
-            let blocked = blocked_reason(blocked_roots.clone(), root.clone())
+            if owner_of(owner_roots, root.clone(), self_idx) != self_idx { continue }
+            let blocked = blocked_reason(blocked_roots, root.clone())
             if !blocked.is_empty() {
                 if blocked_seen.is_empty() { blocked_seen = blocked.clone() }
                 whitelisted.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "skipped", reason: blocked })
                 continue
             }
-            if app.safety.is_whitelisted(root.clone(), whitelist.clone()) {
+            if app.safety.is_whitelisted(root.clone(), whitelist) {
                 whitelisted.push(ItemResult { category: cat.id.clone(), path: root.clone(), bytes: 0u64, status: "skipped", reason: "whitelisted".clone() })
                 continue
             }
@@ -2593,6 +2568,8 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
             }
         }
         let entries = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => continue }
+        let local_owners = owner_roots_under(owner_roots, root.clone())
+        let local_blocked = blocked_roots_under(blocked_roots, root.clone())
         for e in entries {
             if p == .MacOs && cat.id == "cache.user" {
                 if is_protected_bundle(e.name.clone()) {
@@ -2602,8 +2579,8 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
                 }
             }
             let path = app.platform.join(p, root.clone(), e.name.clone())
-            if owner_of(owner_roots.clone(), path.clone(), self_idx) != self_idx { continue }
-            let blocked = blocked_reason(blocked_roots.clone(), path.clone())
+            if owner_of(local_owners, path.clone(), self_idx) != self_idx { continue }
+            let blocked = blocked_reason(local_blocked, path.clone())
             if !blocked.is_empty() {
                 if blocked_seen.is_empty() { blocked_seen = blocked.clone() }
                 whitelisted.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "skipped", reason: blocked })
@@ -2646,7 +2623,7 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
                     if !path_exists(corresponding_file(path.clone())) { continue }
                 }
             }
-            if app.safety.is_whitelisted(path.clone(), whitelist.clone()) {
+            if app.safety.is_whitelisted(path.clone(), whitelist) {
                 whitelisted.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "skipped", reason: "whitelisted".clone() })
                 continue
             }
@@ -2674,7 +2651,7 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, gpu
             })
         }
     }
-    Scan { category: cat.clone(), roots, candidates, skipped_reason: skipped, blocked_reason: blocked_seen, refused, whitelisted }
+    Scan { category: cat.clone(), roots, candidates, skipped_reason: "", blocked_reason: blocked_seen, refused, whitelisted }
 }
 
 /// The single removal funnel. Re-validates immediately before deleting.

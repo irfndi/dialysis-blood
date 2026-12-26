@@ -170,6 +170,59 @@ fn log_entry(enabled: bool, state_dir: str, run_id: str, ts: str, cat: str, path
     app.history.append_entry(state_dir, entry)
 }
 
+fn process_candidates(
+    cands: Vec<app.catalog.Candidate>,
+    category: str,
+    dry_run: bool,
+    log_enabled: bool,
+    home: str,
+    state_dir: str,
+    run_id: str,
+    ts: str,
+    mut items: Vec<app.catalog.ItemResult>,
+    mut not_cleaned: Vec<app.catalog.ItemResult>,
+) -> (u64, u64, bool, bool, bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    let cat_bytes: u64 = 0
+    let cat_items: u64 = 0
+    let cat_failed = false
+    let partial = false
+    let safety_refused = false
+    for cand in cands {
+        if dry_run {
+            let reason = "planned (dry-run; clean deletes permanently)".clone()
+            let item = app.catalog.ItemResult { category: category.clone(), path: cand.path.clone(), bytes: cand.bytes, status: "dry-run".clone(), reason: reason.clone() }
+            items.push(item)
+            cat_bytes += cand.bytes
+            cat_items += 1u64
+            log_entry(log_enabled, state_dir.clone(), run_id.clone(), ts.clone(), category.clone(), cand.path.clone(), cand.bytes, "dry-run".clone(), reason)
+            continue
+        }
+        let (ok, reason) = app.catalog.remove_path(cand.path.clone(), cand.root.clone(), home.clone())
+        if ok {
+            let item = app.catalog.ItemResult { category: category.clone(), path: cand.path.clone(), bytes: cand.bytes, status: "removed".clone(), reason: "".clone() }
+            items.push(item)
+            cat_bytes += cand.bytes
+            cat_items += 1u64
+            log_entry(log_enabled, state_dir.clone(), run_id.clone(), ts.clone(), category.clone(), cand.path.clone(), cand.bytes, "removed".clone(), "".clone())
+        } else if reason == "remove failed" {
+            let item = app.catalog.ItemResult { category: category.clone(), path: cand.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() }
+            items.push(item.clone())
+            not_cleaned.push(item)
+            log_entry(log_enabled, state_dir.clone(), run_id.clone(), ts.clone(), category.clone(), cand.path.clone(), 0u64, "skipped".clone(), "locked or permission denied".clone())
+            cat_failed = true
+            partial = true
+        } else {
+            let item = app.catalog.ItemResult { category: category.clone(), path: cand.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() }
+            items.push(item.clone())
+            not_cleaned.push(item)
+            log_entry(log_enabled, state_dir.clone(), run_id.clone(), ts.clone(), category.clone(), cand.path.clone(), 0u64, "skipped".clone(), reason.clone())
+            cat_failed = true
+            safety_refused = true
+        }
+    }
+    (cat_bytes, cat_items, cat_failed, partial, safety_refused)
+}
+
 fn env_u64(name: str) -> u64 needs { std.sys.Env } {
     if std.sys.Env.var(name.clone()) is .Some(v) {
         let n = try { std.num.parse_u64(v.trim())? } catch { _ => 0u64 }
@@ -424,7 +477,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
             results.push(cr)
             continue
         }
-        let scan = app.catalog.scan_category_with_ctx(cat.clone(), home, entries.clone(), opts.gpu_shaders, scope_markers(opts.scopes.clone(), cat.id.clone()), scan_ctx.clone())
+        let scan = app.catalog.scan_category_with_ctx(cat.clone(), home, entries.clone(), scope_markers(opts.scopes.clone(), cat.id.clone()), scan_ctx.clone())
         if !scan.skipped_reason.is_empty() {
             let reason = scan.skipped_reason.clone()
             results.push(CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason: reason.clone() })
@@ -446,43 +499,9 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
             items.push(w.clone())
             log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), w.path.clone(), 0u64, "skipped", "whitelisted".clone())
         }
-        let cat_bytes: u64 = 0
-        let cat_items: u64 = 0
-        let cat_failed = false
-        for cand in scan.candidates {
-            if opts.dry_run {
-                let reason = "planned (dry-run; clean deletes permanently)".clone()
-                let item = app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: cand.bytes, status: "dry-run", reason: reason.clone() }
-                items.push(item)
-                cat_bytes += cand.bytes
-                cat_items += 1u64
-                log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), cand.path.clone(), cand.bytes, "dry-run", reason)
-                continue
-            }
-            let (ok, reason) = app.catalog.remove_path(cand.path.clone(), cand.root.clone(), home)
-            if ok {
-                let item = app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: cand.bytes, status: "removed", reason: "" }
-                items.push(item)
-                cat_bytes += cand.bytes
-                cat_items += 1u64
-                log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), cand.path.clone(), cand.bytes, "removed", "")
-            } else if reason == "remove failed" {
-                // Locked or permission-denied files (common in Windows %TEMP%) are skipped, not safety refusals.
-                let item = app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: 0u64, status: "skipped", reason: "locked or permission denied".clone() }
-                items.push(item.clone())
-                not_cleaned.push(item)
-                log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), cand.path.clone(), 0u64, "skipped", "locked or permission denied".clone())
-                cat_failed = true
-                partial = true
-            } else {
-                let item = app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: 0u64, status: "refused", reason: reason.clone() }
-                items.push(item.clone())
-                not_cleaned.push(item)
-                log_entry(opts.log, state_dir, run_id.clone(), ts.clone(), cat.id.clone(), cand.path.clone(), 0u64, "skipped", reason.clone())
-                cat_failed = true
-                safety_refused = true
-            }
-        }
+        let (cat_bytes, cat_items, cat_failed, cand_partial, cand_safety_refused) = process_candidates(scan.candidates.clone(), cat.id.clone(), opts.dry_run, opts.log, home.clone(), state_dir.clone(), run_id.clone(), ts.clone(), mut items, mut not_cleaned)
+        if cand_partial { partial = true }
+        if cand_safety_refused { safety_refused = true }
         let status = if cat_failed {
             "partial"
         } else if cat_items == 0u64 {
@@ -547,42 +566,9 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
             items.push(w.clone())
             log_entry(opts.log, state_dir.clone(), run_id.clone(), ts.clone(), rid.clone(), w.path.clone(), 0u64, "skipped".clone(), w.reason.clone())
         }
-        let cat_bytes: u64 = 0
-        let cat_items: u64 = 0
-        let cat_failed = false
-        for cand in scan.candidates {
-            if opts.dry_run {
-                let reason = "planned (dry-run; clean deletes permanently)".clone()
-                let item = app.catalog.ItemResult { category: rid.clone(), path: cand.path.clone(), bytes: cand.bytes, status: "dry-run".clone(), reason: reason.clone() }
-                items.push(item)
-                cat_bytes += cand.bytes
-                cat_items += 1u64
-                log_entry(opts.log, state_dir.clone(), run_id.clone(), ts.clone(), rid.clone(), cand.path.clone(), cand.bytes, "dry-run".clone(), reason)
-                continue
-            }
-            let (ok, reason) = app.catalog.remove_path(cand.path.clone(), cand.root.clone(), home.clone())
-            if ok {
-                let item = app.catalog.ItemResult { category: rid.clone(), path: cand.path.clone(), bytes: cand.bytes, status: "removed".clone(), reason: "".clone() }
-                items.push(item)
-                cat_bytes += cand.bytes
-                cat_items += 1u64
-                log_entry(opts.log, state_dir.clone(), run_id.clone(), ts.clone(), rid.clone(), cand.path.clone(), cand.bytes, "removed".clone(), "".clone())
-            } else if reason == "remove failed" {
-                let item = app.catalog.ItemResult { category: rid.clone(), path: cand.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() }
-                items.push(item.clone())
-                not_cleaned.push(item)
-                log_entry(opts.log, state_dir.clone(), run_id.clone(), ts.clone(), rid.clone(), cand.path.clone(), 0u64, "skipped".clone(), "locked or permission denied".clone())
-                cat_failed = true
-                partial = true
-            } else {
-                let item = app.catalog.ItemResult { category: rid.clone(), path: cand.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() }
-                items.push(item.clone())
-                not_cleaned.push(item)
-                log_entry(opts.log, state_dir.clone(), run_id.clone(), ts.clone(), rid.clone(), cand.path.clone(), 0u64, "skipped".clone(), reason.clone())
-                cat_failed = true
-                safety_refused = true
-            }
-        }
+        let (cat_bytes, cat_items, cat_failed, cand_partial, cand_safety_refused) = process_candidates(scan.candidates.clone(), rid.clone(), opts.dry_run, opts.log, home.clone(), state_dir.clone(), run_id.clone(), ts.clone(), mut items, mut not_cleaned)
+        if cand_partial { partial = true }
+        if cand_safety_refused { safety_refused = true }
         let status = if cat_failed {
             "partial"
         } else if cat_items == 0u64 {
