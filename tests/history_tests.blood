@@ -65,3 +65,16 @@ test "append_entry appends to an existing history file instead of replacing it" 
         }
     }
 }
+
+test "history writability probe fails on an unusable state path" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-history-bad")?
+        defer t.close()?
+        let bad = app.platform.join(app.platform.host(), t.path().clone(), "state-file".clone())
+        app.support.write_text_file(bad.clone(), "not a directory".clone())
+        assert !app.history.ensure_history_writable(bad.clone())
+        let entries = Vec.new<app.history.HistoryEntry>()
+        entries.push(entry("t".clone(), "r".clone(), "/tmp/a".clone(), 1u64))
+        assert !app.history.append_entries(bad, entries)
+    }
+}

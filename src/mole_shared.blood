@@ -140,5 +140,5 @@ pub fn log_item(home: str, run_id: str, ts: str, command: str, category: str, pa
         result: result.clone()
         reason: reason.clone()
     }
-    app.history.append_entry(state_dir, entry)
+    let _ = app.history.append_entry(state_dir, entry)
 }

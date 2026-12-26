@@ -217,3 +217,40 @@ test "windows backup manifest appends entries preserving existing lines" {
         assert count == 2u64
     }
 }
+
+test "windows undo exits non-zero when nothing can be restored" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("DIALYSIS_TEST_ROOT", "/home/tester".clone())
+        std.sys.Env.Test.set("DIALYSIS_STATE_DIR", "/home/tester/state".clone())
+        let code = app.windows_ops.run(["undo".clone(), "--id".clone(), "winleft-nope".clone()])
+        assert code == 1u8
+    }
+}
+
+test "windows undo reconciles orphan backups and malformed manifest lines" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-win-orphan")?
+        defer t.close()?
+        let state = app.platform.join(app.platform.host(), t.path().clone(), "state".clone())
+        let id = "winleft-1".clone()
+        let bdir = app.windows_ops.backup_dir(state.clone(), id.clone())
+        let item1 = app.platform.join(app.platform.host(), bdir.clone(), "item1".clone())
+        std.sys.Fs.make_dir_all(item1.clone())?
+        let orphan_path = app.platform.join(app.platform.host(), item1.clone(), "keep.bin".clone())
+        app.support.write_text_file(orphan_path.clone(), "orphan".clone())
+        std.sys.Fs.make_dir_all(bdir.clone())?
+        let manifest = app.windows_ops.manifest_path(state.clone(), id.clone())
+        app.support.write_text_file(manifest.clone(), "{\"backup_id\":\"winleft-1\"\n".clone())
+        let report = app.windows_ops.undo_backup(id.clone(), "/home/me".clone(), state.clone())
+        assert report.restored == 0u64
+        let malformed = false
+        let orphan = false
+        for it in report.items.clone() {
+            if it.reason == "malformed manifest entry" { malformed = true }
+            if it.reason == "orphan backup (no manifest entry)" && it.path == orphan_path { orphan = true }
+        }
+        assert malformed
+        assert orphan
+        assert report.failed == 2u64
+    }
+}

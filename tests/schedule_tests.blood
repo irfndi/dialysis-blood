@@ -298,3 +298,24 @@ test "schedule append log preserves existing entries and appends parsable lines"
         assert text.ends_with("\n".clone())
     }
 }
+
+test "schedule run fails closed before deleting when state is unwritable" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-sched-nostate")?
+        defer t.close()?
+        let home = t.path().clone()
+        let dir = app.platform.join(app.platform.host(), home.clone(), ".cache/thumbnails".clone())
+        std.sys.Fs.make_dir_all(dir.clone())?
+        let f = app.platform.join(app.platform.host(), dir.clone(), "a.png".clone())
+        std.sys.Fs.write(f.clone(), std.bytes.of_str("aaaaaaaa".clone()))?
+        let rule = sample_rule()
+        rule.categories = ["cache.user".clone()]
+        let state = app.platform.join(app.platform.host(), home.clone(), "state".clone())
+        app.support.write_text_file(state.clone(), "not a directory".clone())
+        let r = app.schedule.execute_rule(rule.clone(), false, home.clone(), state.clone())
+        assert r.exit_code != 0u64
+        assert r.status == "error"
+        assert std.sys.Fs.exists(f.clone())?
+    }
+}

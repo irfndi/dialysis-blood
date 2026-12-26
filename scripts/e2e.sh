@@ -1204,4 +1204,56 @@ if status["backend"] == "systemd":
     assert not os.path.exists(timer_path)
 PY
 
+# Unwritable state dir fails closed before deleting anything
+NOSTATE_HOME="$TMP/nostate-home"
+NOSTATE_FILE="$NOSTATE_HOME/.npm/_cacache/blob"
+mkdir -p "$(dirname "$NOSTATE_FILE")"
+printf 'x' > "$NOSTATE_FILE"
+set +e
+DIALYSIS_TEST_ROOT="$NOSTATE_HOME" DIALYSIS_STATE_DIR=/dev/null/nope "$BIN" clean --yes --json --only cache.devtools > "$TMP/nostate.json" 2> "$TMP/nostate.err"
+nostate_code=$?
+set -e
+[ "$nostate_code" = "1" ] || fail "unwritable state dir clean exit $nostate_code (want 1)"
+[ -f "$NOSTATE_FILE" ] || fail "unwritable state dir clean deleted files"
+grep -q "not writable" "$TMP/nostate.json" || fail "unwritable state dir clean did not explain refusal"
+
+# Two concurrent cleans treat lost-race removals as benign, not safety refusals
+RACE_HOME="$TMP/race-home"
+RACE_STATE="$TMP/race-state"
+python3 - "$RACE_HOME" <<'PYRACE'
+import os, sys
+root = os.path.join(sys.argv[1], ".npm/_cacache")
+os.makedirs(root)
+for i in range(800):
+    with open(os.path.join(root, f"f{i}.bin"), "wb") as f:
+        f.write(b"xxxxxxxx")
+PYRACE
+set +e
+DIALYSIS_TEST_ROOT="$RACE_HOME" DIALYSIS_STATE_DIR="$RACE_STATE" "$BIN" clean --only cache.devtools --yes --json > "$TMP/race1.json" 2> "$TMP/race1.err" &
+race_p1=$!
+DIALYSIS_TEST_ROOT="$RACE_HOME" DIALYSIS_STATE_DIR="$RACE_STATE" "$BIN" clean --only cache.devtools --yes --json > "$TMP/race2.json" 2> "$TMP/race2.err" &
+race_p2=$!
+wait "$race_p1"; race_c1=$?
+wait "$race_p2"; race_c2=$?
+set -e
+[ "$race_c1" = "0" ] || fail "concurrent clean 1 exit $race_c1 (want 0)"
+[ "$race_c2" = "0" ] || fail "concurrent clean 2 exit $race_c2 (want 0)"
+python3 - "$TMP/race1.json" "$TMP/race2.json" "$RACE_STATE" <<'PYRACE'
+import json, os, sys
+total = 0
+for path in sys.argv[1:3]:
+    d = json.load(open(path))
+    refused = [i for i in d["items"] if i["status"] == "refused"]
+    assert not refused, refused[:3]
+    for i in d["items"]:
+        assert i["status"] in ("removed", "skipped"), i
+        if i["status"] == "skipped":
+            assert i["reason"] == "already gone", i
+        if i["status"] == "removed":
+            total += 1
+assert total == 800, total
+lines = open(os.path.join(sys.argv[3], "history.jsonl")).read().strip().splitlines()
+assert len(lines) == 800, len(lines)
+PYRACE
+
 echo "e2e: PASS"

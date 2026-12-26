@@ -1421,22 +1421,35 @@ pub fn log_path(home: str) -> str needs { std.sys.Env } {
     log_path_in(schedule_state_dir(home))
 }
 
-pub fn append_log_at(state_dir: str, e: ScheduleLogEntry) needs { std.sys.Fs } {
+pub fn ensure_log_writable(state_dir: str) -> bool needs { std.sys.Fs } {
+    let path = log_path_in(state_dir.clone())
+    let parent = std.path.parent(path.clone()) catch { _ => app.platform.join(app.platform.host(), state_dir.clone(), "".clone()) }
+    if !parent.is_empty() {
+        try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => return false }
+    }
+    let fd = try { std.sys.Fs.open(path, std.sys.OpenHow.Append)? } catch { std.sys.IoError { .. } => return false }
+    std.sys.Fs.close_quiet(move fd)
+    true
+}
+
+pub fn append_log_at(state_dir: str, e: ScheduleLogEntry) -> bool needs { std.sys.Fs } {
     let path = log_path_in(state_dir.clone())
     let parent = std.path.parent(path.clone()) catch { _ => app.platform.join(app.platform.host(), state_dir, "".clone()) }
     if !parent.is_empty() {
-        try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => return }
+        try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => return false }
     }
     let line = "".clone()
     line.push(std.json.encode(e))
     line.push("\n")
-    let fd = try { std.sys.Fs.open(path, std.sys.OpenHow.Append)? } catch { std.sys.IoError { .. } => return }
-    let _ = try { std.sys.Fs.write_all(fd, std.bytes.of_str(line))? } catch { std.sys.IoError { .. } => () }
+    let fd = try { std.sys.Fs.open(path, std.sys.OpenHow.Append)? } catch { std.sys.IoError { .. } => return false }
+    let failed = false
+    let _ = try { std.sys.Fs.write_all(fd, std.bytes.of_str(line))? } catch { std.sys.IoError { .. } => { failed = true } }
     std.sys.Fs.close_quiet(move fd)
+    !failed
 }
 
 pub fn append_log(home: str, e: ScheduleLogEntry) needs { std.sys.Fs, std.sys.Env } {
-    append_log_at(schedule_state_dir(home), e)
+    let _ = append_log_at(schedule_state_dir(home), e)
 }
 
 pub fn read_logs_at(state_dir: str) -> Vec<ScheduleLogEntry> needs { std.sys.Fs } {
@@ -1571,6 +1584,12 @@ pub fn execute_rule(rule: Rule, dry_run: bool, home: str, state_dir: str) -> Run
     let errors = Vec.new<str>()
     let items = Vec.new<app.catalog.ItemResult>()
     let cats_out = Vec.new<CategoryReport>()
+    if !dry_run && app.history.logging_enabled() {
+        if !app.history.ensure_history_writable(state_dir.clone()) || !ensure_log_writable(state_dir.clone()) {
+            errors.push("state directory is not writable; refusing to run without an audit log".clone())
+            return finish_run(rule, dry_run, run_id, started, "error".clone(), 1u64, 0u64, 0u64, 0u64, items, cats_out, errors, home, state_dir)
+        }
+    }
     let resolved = resolve_categories(rule.clone())
     if !resolved.ok {
         errors.push(resolved.error.clone())
@@ -1670,7 +1689,7 @@ pub fn execute_rule(rule: Rule, dry_run: bool, home: str, state_dir: str) -> Run
                 cat_items += 1u64
                 freed += cand.bytes
                 if app.history.logging_enabled() {
-                    app.history.append_entry(state_dir.clone(), app.history.HistoryEntry {
+                    let logged = app.history.append_entry(state_dir.clone(), app.history.HistoryEntry {
                         ts: started.clone()
                         run_id: run_id.clone()
                         command: "schedule".clone()
@@ -1680,7 +1699,13 @@ pub fn execute_rule(rule: Rule, dry_run: bool, home: str, state_dir: str) -> Run
                         result: "removed".clone()
                         reason: "".clone()
                     })
+                    if !logged {
+                        errors.push("cannot write operations log".clone())
+                        partial = true
+                    }
                 }
+            } else if reason == "already gone" {
+                items.push(app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "already gone".clone() })
             } else if reason == "remove failed" {
                 items.push(app.catalog.ItemResult { category: cat.id.clone(), path: cand.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
                 cat_failed = true
@@ -1710,26 +1735,9 @@ pub fn execute_rule(rule: Rule, dry_run: bool, home: str, state_dir: str) -> Run
 
 fn finish_run(rule: Rule, dry_run: bool, run_id: str, started: str, status: str, code: u64, freed: u64, planned: u64, budget_skipped: u64, items: Vec<app.catalog.ItemResult>, cats: Vec<CategoryReport>, errors: Vec<str>, home: str, state_dir: str) -> RunReport needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let finished = now_ts()
-    let report = RunReport {
-        command: "schedule.run".clone()
-        rule: rule.name.clone()
-        schedule_run_id: run_id.clone()
-        dry_run
-        started_at: started.clone()
-        finished_at: finished.clone()
-        status: status.clone()
-        exit_code: code
-        freed_bytes: freed
-        planned_bytes: planned
-        max_bytes: rule.max_bytes
-        min_age_days: rule.min_age_days
-        budget_skipped
-        items: items.clone()
-        categories: cats.clone()
-        errors: errors.clone()
-    }
+    let logged = true
     if app.history.logging_enabled() {
-        append_log_at(state_dir.clone(), ScheduleLogEntry {
+        logged = append_log_at(state_dir.clone(), ScheduleLogEntry {
             ts: finished.clone()
             schedule_run_id: run_id.clone()
             rule: rule.name.clone()
@@ -1742,6 +1750,34 @@ fn finish_run(rule: Rule, dry_run: bool, run_id: str, started: str, status: str,
             exit_code: code
             errors: errors.clone()
         })
+    }
+    let out_status = status.clone()
+    let out_code = code
+    let out_errors = errors.clone()
+    if !logged {
+        out_errors.push("cannot write schedule log".clone())
+        if out_code == 0u64 {
+            out_code = 1u64
+            out_status = "error".clone()
+        }
+    }
+    let report = RunReport {
+        command: "schedule.run".clone()
+        rule: rule.name.clone()
+        schedule_run_id: run_id.clone()
+        dry_run
+        started_at: started.clone()
+        finished_at: finished.clone()
+        status: out_status
+        exit_code: out_code
+        freed_bytes: freed
+        planned_bytes: planned
+        max_bytes: rule.max_bytes
+        min_age_days: rule.min_age_days
+        budget_skipped
+        items: items.clone()
+        categories: cats.clone()
+        errors: out_errors
     }
     maybe_notify(rule, report.clone())
     report
