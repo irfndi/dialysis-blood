@@ -57,12 +57,12 @@ test "unreadable process table is unknown and forces a skip" {
         assert app.process_registry.running_in(snap.clone(), "firefox".clone()) == false
         let skip = app.process_registry.locking_skip_reason(snap, ["firefox".clone(), "claude".clone()])
         assert skip.contains("unknown")
-        let unknown = app.process_registry.ProcessSnapshot { known: false, source: "test".clone(), reason: "unreadable".clone(), names: [] }
+        let unknown = app.process_registry.ProcessSnapshot { known: false, source: "test".clone(), names: [] }
         assert app.process_registry.locking_skip_reason(unknown, ["firefox".clone()]).contains("unknown")
-        let running = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), reason: "".clone(), names: ["firefox".clone()] }
+        let running = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: ["firefox".clone()] }
         assert app.process_registry.locking_skip_reason(running.clone(), ["claude".clone(), "firefox".clone()]) == "firefox is running"
         assert app.process_registry.locking_skip_reason(running, ["claude".clone()]).is_empty()
-        assert app.process_registry.locking_skip_reason(app.process_registry.ProcessSnapshot { known: false, source: "test".clone(), reason: "".clone(), names: [] }, Vec.new<str>()).is_empty()
+        assert app.process_registry.locking_skip_reason(app.process_registry.ProcessSnapshot { known: false, source: "test".clone(), names: [] }, Vec.new<str>()).is_empty()
     }
 }
 

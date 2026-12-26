@@ -327,6 +327,9 @@ test "winapp2 env macros expand case-insensitively including $LOCALAPPDATA and %
         assert e == "/tmp/home/cache/foo"
         let (_, err) = app.rules.expand_macros("%NoSuchMacro%\\X".clone(), h, .Windows)
         assert !err.is_empty()
+        let (lone, elone) = app.rules.expand_macros("/tmp/$/x".clone(), "/tmp/home".clone(), .Linux)
+        assert elone.is_empty()
+        assert lone == "/tmp/$/x"
     }
 }
 
@@ -416,8 +419,9 @@ test "rule scan filters credentials, protected subpaths and whitelist entries" {
         assert c.status == "ok"
         let scan = app.rules.scan_rule(r.clone(), home.clone(), [])
         assert scan.skipped_reason.is_empty()
-        assert scan.candidates.len() == 1u64
+        assert scan.candidates.len() == 2u64
         assert scan.candidates[0].path == app.catalog.join2(root.clone(), "a.bin".clone())
+        assert scan.candidates[1].path == app.catalog.join2(app.catalog.join2(root.clone(), "sub".clone()), "b.bin".clone())
         let protected_skips = false
         for w in scan.whitelisted {
             if w.reason == "protected subpath" { protected_skips = true }
@@ -430,7 +434,8 @@ test "rule scan filters credentials, protected subpaths and whitelist entries" {
         assert cred_refused
         // a whitelist entry protects the remaining candidate
         let scan2 = app.rules.scan_rule(r.clone(), home.clone(), [app.catalog.join2(root.clone(), "a.bin".clone())])
-        assert scan2.candidates.len() == 0u64
+        assert scan2.candidates.len() == 1u64
+        assert scan2.candidates[0].path == app.catalog.join2(app.catalog.join2(root.clone(), "sub".clone()), "b.bin".clone())
         // symlink targets are never candidates
         let link = app.catalog.join2(root.clone(), "link".clone())
         std.sys.Fs.symlink(app.catalog.join2(root.clone(), "a.bin".clone()), link.clone())?

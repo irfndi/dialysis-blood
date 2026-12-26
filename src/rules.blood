@@ -62,7 +62,6 @@ pub fn make_rule(id: str, target_path: str, pattern: str, matcher: str, platform
 }
 
 pub struct RuleFile {
-    pub path: str,
     pub format: RuleFormat,
     pub rules: Vec<Rule>,
     pub error: str,
@@ -327,8 +326,6 @@ fn parse_mcdu(text: str, source: str) -> Vec<Rule> {
     let out = Vec.new<Rule>()
     let cur = empty_rule(.Mcdu, source.clone())
     let name = "".clone()
-    let category = "".clone()
-    let desc = "".clone()
     let raw_path = "".clone()
     let raw_pattern = "".clone()
     let raw_match = "".clone()
@@ -337,8 +334,6 @@ fn parse_mcdu(text: str, source: str) -> Vec<Rule> {
             finish_mcdu(cur.clone(), mut out, raw_path.clone(), raw_pattern.clone(), raw_match.clone())
             cur = empty_rule(.Mcdu, source.clone())
             name = "".clone()
-            category = "".clone()
-            desc = "".clone()
             raw_path = "".clone()
             raw_pattern = "".clone()
             raw_match = "".clone()
@@ -353,10 +348,7 @@ fn parse_mcdu(text: str, source: str) -> Vec<Rule> {
                 cur.name = name.clone()
                 cur.id = name.clone()
             } else if k == "category" {
-                category = unquote(v.clone())
-                cur.category = category.clone()
-            } else if k == "description" {
-                desc = unquote(v.clone())
+                cur.category = unquote(v.clone())
             } else if k == "path" {
                 raw_path = unquote(v.clone())
             } else if k == "pattern" {
@@ -865,18 +857,18 @@ pub fn load_file(path: str) -> RuleFile needs { std.sys.Fs } {
     if !exists {
         let e = "rules file not found: ".clone()
         e.push(path.clone())
-        return RuleFile { path: path.clone(), format: .Mcdu, rules: [], error: e }
+        return RuleFile { format: .Mcdu, rules: [], error: e }
     }
     let text = try { std.sys.Fs.read_text(path.clone())? } catch {
         std.sys.IoError { .. } => {
             let e = "rules file is unreadable: ".clone()
             e.push(path.clone())
-            return RuleFile { path: path.clone(), format: .Mcdu, rules: [], error: e }
+            return RuleFile { format: .Mcdu, rules: [], error: e }
         },
         std.Malformed { .. } => {
             let e = "rules file is not valid UTF-8: ".clone()
             e.push(path.clone())
-            return RuleFile { path: path.clone(), format: .Mcdu, rules: [], error: e }
+            return RuleFile { format: .Mcdu, rules: [], error: e }
         },
     }
     let fmt = detect_format(path.clone(), text.clone())
@@ -886,7 +878,7 @@ pub fn load_file(path: str) -> RuleFile needs { std.sys.Fs } {
         .Winapp2 => parse_winapp2(text.clone(), path.clone()),
         .CleanerMl => parse_cleanerml(text.clone(), path.clone()),
     }
-    RuleFile { path: path.clone(), format: fmt, rules, error: "".clone() }
+    RuleFile { format: fmt, rules, error: "".clone() }
 }
 
 pub fn category_id(rule: Rule) -> str {
@@ -1040,7 +1032,7 @@ pub fn expand_macros(raw: str, home: str, p: app.platform.Platform) -> (str, str
                 let j = i + 1u64
                 while j < n && (is_alnum(s.byte(j)) || s.byte(j) == 95u8) { j += 1u64 }
                 if j == i + 1u64 {
-                    out.push("$$".clone())
+                    out.push("$".clone())
                     i += 1u64
                     continue
                 }
@@ -1344,12 +1336,10 @@ pub fn report(paths: Vec<str>, home: str) -> RulesReport needs { std.sys.Fs, std
     let checks = Vec.new<RuleCheck>()
     let accepted: u64 = 0
     let refused: u64 = 0
-    let file_errors: u64 = 0
     for path in paths {
         let f = load_file(path.clone())
         files.push(RuleFileReport { path: path.clone(), format: format_name(f.format).clone(), error: f.error.clone() })
         if !f.error.is_empty() {
-            file_errors += 1u64
             continue
         }
         for r in f.rules {
@@ -1358,7 +1348,6 @@ pub fn report(paths: Vec<str>, home: str) -> RulesReport needs { std.sys.Fs, std
             checks.push(c)
         }
     }
-    let _ = file_errors
     RulesReport {
         command: "rules".clone()
         host: app.platform.name(app.platform.host())
@@ -1500,46 +1489,47 @@ fn file_name_of(path: str) -> str {
     path[cut..path.len()].clone()
 }
 
-fn add_candidate(c: Collector, path: str, root: str, mut candidates: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs } {
+fn add_candidate(c: Collector, path: str, root: str, mut candidates: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) -> bool needs { std.sys.Fs } {
     if c.selectors.len() > 0u64 {
-        if !app.selectors.candidate_allowed(c.selectors.clone(), file_name_of(path.clone()), root.clone(), c.home.clone()) { return }
+        if !app.selectors.candidate_allowed(c.selectors.clone(), file_name_of(path.clone()), root.clone(), c.home.clone()) { return false }
     }
     if protected_subpath(path.clone(), c.protect.clone()) {
         whitelisted.push(app.catalog.ItemResult { category: c.id.clone(), path: path.clone(), bytes: 0u64, status: "skipped", reason: "protected subpath".clone() })
-        return
+        return false
     }
     if app.safety.is_whitelisted(path.clone(), c.whitelist.clone()) {
         whitelisted.push(app.catalog.ItemResult { category: c.id.clone(), path: path.clone(), bytes: 0u64, status: "skipped", reason: "whitelisted".clone() })
-        return
+        return false
     }
     let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => {
         refused.push(app.catalog.ItemResult { category: c.id.clone(), path: path.clone(), bytes: 0u64, status: "refused", reason: "cannot stat path".clone() })
-        return
+        return false
     } }
     if !is_file_or_dir(st.kind) {
         refused.push(app.catalog.ItemResult { category: c.id.clone(), path: path.clone(), bytes: 0u64, status: "refused", reason: "unsupported file type".clone() })
-        return
+        return false
     }
     if st.kind == .Dir && tree_has_credential(path.clone(), 0u64) {
         refused.push(app.catalog.ItemResult { category: c.id.clone(), path: path.clone(), bytes: 0u64, status: "refused", reason: "contains protected credential file".clone() })
-        return
+        return false
     }
     if c.min_age_hours > 0u64 {
         let age = c.now_ns - st.modified.ns
         let need = 3600000000000i64 * c.min_age_hours.to_i64()
         if age < need {
             whitelisted.push(app.catalog.ItemResult { category: c.id.clone(), path: path.clone(), bytes: 0u64, status: "skipped", reason: "younger than min_age_hours".clone() })
-            return
+            return false
         }
     }
     let v = app.safety.validate_candidate(path.clone(), root, c.home.clone())
     if !v.allowed {
         refused.push(app.catalog.ItemResult { category: c.id.clone(), path: path.clone(), bytes: 0u64, status: "refused", reason: v.reason.clone() })
-        return
+        return false
     }
     let bytes = app.catalog.measure_path(path.clone())
     let kind = if st.kind == .Dir { "dir" } else { "file" }
     candidates.push(app.catalog.Candidate { category: c.id.clone(), path: path.clone(), root: root.clone(), bytes, kind: kind.clone() })
+    true
 }
 
 fn add_children(c: Collector, dir: str, root: str, pattern: str, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs } {
@@ -1547,7 +1537,7 @@ fn add_children(c: Collector, dir: str, root: str, pattern: str, mut cands: Vec<
     for e in list_dir(dir.clone()) {
         if !matches_pattern(e.name.clone(), pattern.clone()) { continue }
         let path = app.platform.join(p, dir.clone(), e.name.clone())
-        add_candidate(c.clone(), path, root.clone(), mut cands, mut refused, mut whitelisted)
+        let _ = add_candidate(c.clone(), path, root.clone(), mut cands, mut refused, mut whitelisted)
     }
 }
 
@@ -1557,11 +1547,29 @@ fn add_recursive(c: Collector, dir: str, root: str, pattern: str, depth: u64, ma
     for e in list_dir(dir.clone()) {
         let path = app.platform.join(p, dir.clone(), e.name.clone())
         if matches_pattern(e.name.clone(), pattern.clone()) {
-            add_candidate(c.clone(), path.clone(), root.clone(), mut cands, mut refused, mut whitelisted)
+            let _ = add_candidate(c.clone(), path.clone(), root.clone(), mut cands, mut refused, mut whitelisted)
             continue
         }
         if e.kind == .Dir && !has_wildcard(pattern.clone()) {
             add_recursive(c.clone(), path, root.clone(), pattern.clone(), depth + 1u64, max_depth, mut cands, mut refused, mut whitelisted)
+        }
+    }
+}
+
+fn add_glob_recursive(c: Collector, dir: str, root: str, pattern: str, depth: u64, max_depth: u64, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs } {
+    if depth > max_depth { return }
+    let p = app.platform.host()
+    for e in list_dir(dir.clone()) {
+        let path = app.platform.join(p, dir.clone(), e.name.clone())
+        if matches_pattern(e.name.clone(), pattern.clone()) {
+            let added = add_candidate(c.clone(), path.clone(), root.clone(), mut cands, mut refused, mut whitelisted)
+            if e.kind == .Dir && !added {
+                add_glob_recursive(c.clone(), path, root.clone(), pattern.clone(), depth + 1u64, max_depth, mut cands, mut refused, mut whitelisted)
+            }
+            continue
+        }
+        if e.kind == .Dir {
+            add_glob_recursive(c.clone(), path, root.clone(), pattern.clone(), depth + 1u64, max_depth, mut cands, mut refused, mut whitelisted)
         }
     }
 }
@@ -1574,7 +1582,7 @@ fn add_files_recursive(c: Collector, dir: str, root: str, depth: u64, max_depth:
         if e.kind == .Dir {
             add_files_recursive(c.clone(), path, root.clone(), depth + 1u64, max_depth, mut cands, mut refused, mut whitelisted)
         } else if e.kind == .File {
-            add_candidate(c.clone(), path, root.clone(), mut cands, mut refused, mut whitelisted)
+            let _ = add_candidate(c.clone(), path, root.clone(), mut cands, mut refused, mut whitelisted)
         }
     }
 }
@@ -1585,11 +1593,11 @@ fn scan_pattern(c: Collector, base: str, root: str, pattern: str, matcher: str, 
         return
     }
     if pattern.is_empty() {
-        add_candidate(c.clone(), base.clone(), root, mut cands, mut refused, mut whitelisted)
+        let _ = add_candidate(c.clone(), base.clone(), root, mut cands, mut refused, mut whitelisted)
         return
     }
     if pattern == "**/*" {
-        add_children(c.clone(), base.clone(), root, "*".clone(), mut cands, mut refused, mut whitelisted)
+        add_glob_recursive(c.clone(), base.clone(), root, "*".clone(), 0u64, 6u64, mut cands, mut refused, mut whitelisted)
         return
     }
     if pattern.starts_with("**/") {
@@ -1598,7 +1606,7 @@ fn scan_pattern(c: Collector, base: str, root: str, pattern: str, matcher: str, 
             add_recursive(c.clone(), base.clone(), root, rest.clone(), 0u64, 6u64, mut cands, mut refused, mut whitelisted)
             return
         }
-        add_children(c.clone(), base.clone(), root, rest.clone(), mut cands, mut refused, mut whitelisted)
+        add_glob_recursive(c.clone(), base.clone(), root, rest.clone(), 0u64, 6u64, mut cands, mut refused, mut whitelisted)
         return
     }
     if has_wildcard(pattern.clone()) && !pattern.contains("/") {
@@ -1611,7 +1619,7 @@ fn scan_pattern(c: Collector, base: str, root: str, pattern: str, matcher: str, 
     }
     if !has_wildcard(pattern.clone()) && pattern.contains("/") {
         let child = app.platform.join(app.platform.host(), base.clone(), pattern.clone())
-        add_candidate(c.clone(), child, root, mut cands, mut refused, mut whitelisted)
+        let _ = add_candidate(c.clone(), child, root, mut cands, mut refused, mut whitelisted)
         return
     }
     add_children(c.clone(), base.clone(), root, pattern.clone(), mut cands, mut refused, mut whitelisted)
@@ -1623,11 +1631,12 @@ pub fn scan_rule(rule: Rule, home: str, whitelist: Vec<str>) -> RuleScan needs {
     let cands = Vec.new<app.catalog.Candidate>()
     let refused = Vec.new<app.catalog.ItemResult>()
     let whitelisted = Vec.new<app.catalog.ItemResult>()
-    let skipped = ""
-    let snap = app.process_registry.snapshot()
-    let lock_skip = app.process_registry.locking_skip_reason(snap, rule.locking_processes.clone())
-    if !lock_skip.is_empty() {
-        return RuleScan { rule: rule.clone(), candidates: cands, refused, whitelisted, skipped_reason: lock_skip }
+    if rule.locking_processes.len() > 0u64 {
+        let snap = app.process_registry.snapshot()
+        let lock_skip = app.process_registry.locking_skip_reason(snap, rule.locking_processes.clone())
+        if !lock_skip.is_empty() {
+            return RuleScan { rule: rule.clone(), candidates: cands, refused, whitelisted, skipped_reason: lock_skip }
+        }
     }
     let p = app.platform.host()
     let expanded_selectors = Vec.new<app.selectors.Selector>()
@@ -1666,7 +1675,7 @@ pub fn scan_rule(rule: Rule, home: str, whitelist: Vec<str>) -> RuleScan needs {
         if !err.is_empty() { continue }
         if t.matcher == "exact" {
             let root = parent_dir(expanded.clone())
-            add_candidate(c.clone(), expanded.clone(), root, mut cands, mut refused, mut whitelisted)
+            let _ = add_candidate(c.clone(), expanded.clone(), root, mut cands, mut refused, mut whitelisted)
             continue
         }
         let bases = bases_for(expanded.clone())
@@ -1676,9 +1685,9 @@ pub fn scan_rule(rule: Rule, home: str, whitelist: Vec<str>) -> RuleScan needs {
             if is_dir == .Dir {
                 scan_pattern(c.clone(), base.clone(), root.clone(), t.pattern.clone(), t.matcher.clone(), mut cands, mut refused, mut whitelisted)
             } else {
-                add_candidate(c.clone(), base.clone(), root, mut cands, mut refused, mut whitelisted)
+                let _ = add_candidate(c.clone(), base.clone(), root, mut cands, mut refused, mut whitelisted)
             }
         }
     }
-    RuleScan { rule: rule.clone(), candidates: cands, refused, whitelisted, skipped_reason: skipped }
+    RuleScan { rule: rule.clone(), candidates: cands, refused, whitelisted, skipped_reason: "" }
 }

@@ -560,7 +560,8 @@ pub fn validate_root_in(p: app.platform.Platform, root: str, home: str) -> Verdi
     if check_shape_in(p, root, "root") is .Some(r) { return deny(r) }
     let r = normalize_on(p, root)
     if root_denied_reason_on(p, r.clone(), home) is .Some(reason) { return deny(reason) }
-    if try { std.sys.Fs.exists(r.clone())? } catch { std.sys.IoError { .. } => return allow() } {
+    let exists = try { std.sys.Fs.exists(r.clone())? } catch { std.sys.IoError { .. } => return deny("cannot access root") }
+    if exists {
         let st = try { std.sys.Fs.lstat(r.clone())? } catch { std.sys.IoError { .. } => return deny("cannot stat root") }
         if is_link_or_reparse(p, r.clone(), st) {
             if p == .Windows && st.kind != .Symlink { return deny("declared root is a reparse point") }

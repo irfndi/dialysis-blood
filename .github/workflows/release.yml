@@ -59,9 +59,47 @@ jobs:
           sudo apt-get install -y clang-18 lld-18
           echo "BLOOD_CC=/usr/bin/clang-18" >> "$GITHUB_ENV"
 
+      - name: Install xwin
+        if: matrix.archive == 'zip'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/Jake-Shadle/xwin/releases/download/0.10.0/xwin-0.10.0-x86_64-unknown-linux-musl.tar.gz -o "$RUNNER_TEMP/xwin.tgz"
+          echo "d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88  $RUNNER_TEMP/xwin.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/xwin-bin"
+          tar -xzf "$RUNNER_TEMP/xwin.tgz" -C "$RUNNER_TEMP/xwin-bin" --strip-components=1
+          echo "$RUNNER_TEMP/xwin-bin" >> "$GITHUB_PATH"
+
+      - name: Restore xwin Windows SDK cache
+        if: matrix.archive == 'zip'
+        id: xwin_cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/xwin
+          key: xwin-sdk-0.10.0-${{ runner.os }}
+
       - name: Prepare Windows cross-link toolchain
         if: matrix.archive == 'zip'
-        uses: ./.github/actions/windows-cross
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y lld
+          if [ "${{ steps.xwin_cache.outputs.cache-hit }}" != "true" ]; then
+            printf 'yes\n' | xwin splat --output "$RUNNER_TEMP/xwin"
+          fi
+          cat > "$RUNNER_TEMP/win-clang" <<'EOF'
+          #!/bin/bash
+          is_compile=0
+          for a in "$@"; do [ "$a" = "-c" ] && is_compile=1; done
+          if [ "$is_compile" = 1 ]; then exec /usr/bin/clang "$@"; fi
+          exec /usr/bin/clang "$@" \
+            -L"$XWIN_DIR/crt/lib/x86_64" \
+            -L"$XWIN_DIR/sdk/lib/um/x86_64" \
+            -L"$XWIN_DIR/sdk/lib/ucrt/x86_64"
+          EOF
+          chmod +x "$RUNNER_TEMP/win-clang"
+
 
       - name: Build ${{ matrix.target }}
         shell: bash
@@ -99,7 +137,6 @@ jobs:
             fi
             tar -czf "${{ matrix.asset }}" "${{ matrix.binary }}"
           fi
-          sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256" 2>/dev/null || shasum -a 256 "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
