@@ -1,7 +1,7 @@
 # Coverage TODO — gaps pulled from prior-art corpora
 
-Derived from [`coverage.md`](coverage.md). Milestones: **M1+** = Linux parity
-(this PR), **M3** = Windows catalog (DIAL-7 + gaps), **M4** = macOS catalog,
+Derived from [`coverage.md`](coverage.md). Milestones: **M1+** = Linux parity,
+**M3** = Windows catalog (DIAL-7 + gaps), **M4** = macOS catalog,
 **M5** = cross-platform `find`/`purge`/`installers`/`uninstall`, **M6** = rule
 engine. Checkbox items are independent unless marked "depends on".
 
@@ -22,22 +22,22 @@ engine. Checkbox items are independent unless marked "depends on".
       mypy, rustup, zig, composer, bundler, rubygems specs, cpan, hex, opam,
       gradle notifications, terraform, kubectl, docker buildx, gcloud, azure,
       gitlab-runner, github actions, circleci, sonarqube, opencode, android,
-      mise, libdnf5. Remaining: Corepack, Expo, Turbo, Parcel, Oh My Zsh
+      mise, libdnf5. Also covered: Corepack, Expo, Turbo, Parcel, Oh My Zsh
       (keep `completions/`), Bazel repository cache, JetBrains IDE logs,
-      Homebrew downloads — all added in the follow-up coverage pass. (mole linux)
+      Homebrew downloads. (mole linux)
 - [x] **LX-04** Version selectors: keep current symlink target + newest other
       version for Claude Code and Cursor Agent. (mole linux)
 - [x] **LX-05** Editor caches: `CachedData`, `CachedExtensionVSIXs`, `logs` for
-      VS Code / Cursor. Remaining: `.obsolete` extension selector, Code - OSS /
-      Insiders / VSCodium editor data. (mole linux)
+      VS Code / Cursor; also `.obsolete` extension selector (`cache.editor_obsolete`),
+      Code - OSS / Insiders / VSCodium editor data. (mole linux)
 - [x] **LX-06** Telegram cache (`tdata/user_data*/{cache,media_cache}`). GNOME
       Software cache is done (`cache.desktop`). (mole linux)
 - [x] **LX-07** Electron app expansion: Signal, Typora, Heroic, VSCodium,
       Code - OSS, VS Code Insiders with process guards. Keep Spotify excluded
       (offline-music cache). (mole linux)
 - [x] **LX-08** Flatpak per-app caches (`~/.var/app/*/cache`) as opt-in
-      `cache.flatpak`. Remaining: Snap per-app caches (`~/snap/*/*/.cache`).
-      (mole linux, BleachBit)
+      `cache.flatpak`; Snap per-app caches (`~/snap/*/*/.cache`) as opt-in
+      `cache.snap`. (mole linux, BleachBit)
 - [x] **LX-09** yay and paru build caches as opt-in `cache.package`.
       (mole linux)
 - [x] **LX-10** Game caches: Wine `.msi` files only; Steam/Lutris shaders are
@@ -66,7 +66,8 @@ engine. Checkbox items are independent unless marked "depends on".
       cache (`cache.wine`); shell history is report-only (`report.privacy`);
       locale archives are excluded (package-manager/admin work); LibreOffice/VLC
       recent-document data is excluded (privacy); `sqlite3` vacuum is excluded
-      (mutates live databases; belongs to a future optimize flow); Slack/Zoom
+      (mutates live databases; `optimize` only runs SQLite VACUUM on an
+      explicit validated `--vacuum PATH`); Slack/Zoom
       caches are covered by `cache.electron`/`cache.apps`.
 - [x] **LX-16** Negative tests: assert `~/.ollama`, `~/.cache/huggingface`,
       `~/.cache/lm-studio`, `~/.ssh`, `~/.gnupg`, keychains and browser
@@ -250,7 +251,7 @@ engine. Checkbox items are independent unless marked "depends on".
 
 ## P5 — drop-in compatibility (DD-01..DD-19)
 
-Phase 1 (this PR): binary aliases, mole CLI/whitelist parity, BleachBit flag
+Phase 1 (shipped): binary aliases, mole CLI/whitelist parity, BleachBit flag
 parity, an ingestible rule-corpus loader (mcdu TOML, FreeMyDisk TOML,
 winapp2.ini) fenced by the existing fail-closed funnel, and the MIT mcdu corpus
 under `corpora/mcdu/`.
