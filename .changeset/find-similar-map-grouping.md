@@ -2,4 +2,4 @@
 "dialysis": patch
 ---
 
-Speed up `find similar`, `find same-music`, and image/video fingerprint grouping by replacing linear bucket key scans with map-based lookup, removing the quadratic grouping cost on large libraries. Output is unchanged.
+Speed up image and video fingerprint grouping by indexing representative fingerprints in a banded map instead of scanning every representative per file, removing the quadratic clustering cost on large libraries. Adds many-distinct-stem grouping tests for `find similar` and `find same-music`. Output is unchanged.

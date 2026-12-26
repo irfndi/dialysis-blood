@@ -89,7 +89,7 @@ test "bundle info parses XML Info.plist and plist values" {
         let contents = app.catalog.join2(root.clone(), "Demo.app/Contents".clone())
         std.sys.Fs.make_dir_all(contents.clone())?
         std.sys.write_text(app.catalog.join2(contents.clone(), "Info.plist".clone()), text.clone())?
-        let (bid, exec) = app.macos.bundle_info(app.catalog.join2(root.clone(), "Demo.app".clone()), root.clone())
+        let (bid, exec) = app.macos.bundle_info(app.catalog.join2(root.clone(), "Demo.app".clone()))
         assert bid == "com.example.app"
         assert exec == "Example"
     }
@@ -97,7 +97,7 @@ test "bundle info parses XML Info.plist and plist values" {
 
 test "optimize actions cover QuickLook, DNS, SQLite and opt-in library caches" {
     provide { std.sys.Host } {
-    let actions = app.macos.optimize_actions("/Users/me".clone(), false)
+    let actions = app.macos.optimize_actions(false)
     let ids = Vec.new<str>()
     for a in actions {
         ids.push(a.id.clone())
@@ -107,7 +107,7 @@ test "optimize actions cover QuickLook, DNS, SQLite and opt-in library caches" {
     assert joined.contains("dns-cache".clone())
     assert joined.contains("sqlite-vacuum".clone())
     assert joined.contains("library-caches".clone())
-    let with_sys = app.macos.optimize_actions("/Users/me".clone(), true)
+    let with_sys = app.macos.optimize_actions(true)
     assert with_sys.len() == actions.len() + 1u64
     }
 }
