@@ -38,7 +38,12 @@ jobs:
       - name: Install Blood
         run: |
           curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
-          sh /tmp/blood-install.sh
+          BLOOD_VERSION=$(grep -oE 'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+' package.lock | head -n1 | sed 's#.*/v##')
+          if [ -n "$BLOOD_VERSION" ]; then
+            sh /tmp/blood-install.sh --version "$BLOOD_VERSION"
+          else
+            sh /tmp/blood-install.sh
+          fi
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
       - name: Fetch Blood dependencies
@@ -165,7 +170,12 @@ jobs:
         shell: bash
         run: |
           curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
-          sh /tmp/blood-install.sh
+          BLOOD_VERSION=$(grep -oE 'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+' package.lock | head -n1 | sed 's#.*/v##')
+          if [ -n "$BLOOD_VERSION" ]; then
+            sh /tmp/blood-install.sh --version "$BLOOD_VERSION"
+          else
+            sh /tmp/blood-install.sh
+          fi
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
       - name: Fetch Blood dependencies
@@ -194,7 +204,12 @@ jobs:
         shell: bash
         run: |
           curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
-          sh /tmp/blood-install.sh
+          BLOOD_VERSION=$(grep -oE 'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+' package.lock | head -n1 | sed 's#.*/v##')
+          if [ -n "$BLOOD_VERSION" ]; then
+            sh /tmp/blood-install.sh --version "$BLOOD_VERSION"
+          else
+            sh /tmp/blood-install.sh
+          fi
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
       - name: Restore apt .deb cache (lld, wine)

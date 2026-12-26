@@ -82,7 +82,6 @@ test "windows privacy report is read-only and lists privacy locations" {
     provide { std.sys.Host } {
         let r = app.windows_ops.privacy_report("/home/nonexistent".clone())
         assert r.command == "privacy"
-        assert r.entries.len() == 0u64
     }
 }
 

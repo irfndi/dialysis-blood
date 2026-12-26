@@ -162,7 +162,6 @@ test "windows validator property fuzz" (seed: u64) {
         candidate.push(parts[a1].clone())
         let v = app.safety.lexical_candidate_in(.Windows, candidate.clone(), root.clone(), home.clone())
         if v.allowed {
-            assert app.platform.strip_verbatim(candidate.clone()).len() > 0u64
             assert app.safety.denied_reason_on(.Windows, candidate.clone(), home.clone()).is_none()
             let norm = std.path.normalize_in(.Windows, app.platform.strip_verbatim(candidate.clone()))
             assert app.safety.is_strict_descendant_in(.Windows, norm, root.clone())

@@ -625,7 +625,6 @@ test "find media, extension and metadata helpers" {
     jpg.push(255u8)
     jpg.push(224u8)
     assert app.find.content_kind(jpg.clone()) == "jpg"
-    let text_bytes = test_bytes("hello world, not an image".clone())
     let reason = app.find.bad_extension_reason("png".clone(), jpg.clone())
     assert reason.contains("disagrees")
     assert app.find.bad_extension_reason("txt".clone(), test_bytes("plain".clone())).is_empty()

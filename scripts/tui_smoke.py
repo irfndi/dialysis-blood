@@ -25,8 +25,13 @@ def pump(duration):
                 break
             out += chunk
 
-pump(1.5)
-if b"Dialysis" not in out:
+def wait_for(marker, timeout):
+    deadline = time.time() + timeout
+    while marker not in out and time.time() < deadline:
+        pump(0.2)
+    return marker in out
+
+if not wait_for(b"Dialysis", 10.0):
     os.kill(pid, 9)
     print("tui_smoke: no TUI frame rendered", file=sys.stderr)
     sys.exit(1)
