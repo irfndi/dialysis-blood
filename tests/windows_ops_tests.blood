@@ -86,6 +86,36 @@ test "windows privacy report is read-only and lists privacy locations" {
     }
 }
 
+test "windows privacy registry parser keeps order and degrades unparseable counts" {
+    let text = "HKCU:\\Software\\A|3\n\nBADLINE\nHKCU:\\Software\\B|oops\nHKCU:\\Software\\C|0\n"
+    let es = app.windows_ops.parse_privacy_registry(text.clone())
+    assert es.len() == 3u64
+    assert es[0].path == "HKCU:\\Software\\A" && es[0].values == 3u64
+    assert es[1].path == "HKCU:\\Software\\B" && es[1].values == 0u64
+    assert es[2].path == "HKCU:\\Software\\C" && es[2].values == 0u64
+    for e in es {
+        assert e.kind == "registry"
+        assert e.bytes == 0u64
+        assert e.note == "privacy trace key (report only; never deleted)"
+    }
+}
+
+test "windows privacy registry script batches every key in one invocation" {
+    let keys = app.windows_ops.privacy_registry_keys()
+    assert keys.len() == 20u64
+    assert keys[0] == "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RunMRU"
+    assert keys[11] == "HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+    assert keys[12] == "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules"
+    assert keys[19] == "HKLM:\\SOFTWARE\\RegisteredApplications"
+    let script = app.windows_ops.privacy_registry_script()
+    assert script.contains(r#"foreach ($k in $keys)"#.clone())
+    assert script.contains("catch { }".clone())
+    assert script.contains("'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RunMRU','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RecentDocs'".clone())
+    assert script.contains("'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppCompatFlags\\Layers','HKLM:\\SOFTWARE\\RegisteredApplications'".clone())
+    let writes = script.split("Write-Output".clone())
+    assert writes.len() == 2u64
+}
+
 test "windows inventory parser fuzz" (seed: u64) {
     let parts = ["", "App", "Pub", "1.0", "C:\\Program Files\\X", "MsiExec.exe /I{GUID}", "unins000.exe", "uninstall.exe", "steam://uninstall/440", "\"C:\\APath With Space\\uninstall.exe\" /S", "|", "\t", "CON", "..\\Windows", "缓存"]
     let s = seed + 7u64
