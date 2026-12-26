@@ -13,11 +13,6 @@ fn with_home(rest: str) -> str {
     macro_path("HOME".clone(), rest.clone())
 }
 
-fn seed_next(x: u64) -> u64 {
-    let a = std.u64.wrapping_mul(x, 6364136223846793005u64)
-    std.u64.wrapping_add(a, 1442695040888963407u64)
-}
-
 test "alias front detection maps mo, mole and bleachbit names" {
     assert app.compat.front_for_name("mo".clone()) == .Mole
     assert app.compat.front_for_name("/usr/local/bin/mo".clone()) == .Mole
@@ -475,13 +470,13 @@ test "rule path property fuzz never accepts unsafe targets" (seed: u64) {
         let s = seed + 1u64
         let n: u64 = 0
         while n < 400u64 {
-            s = seed_next(s)
+            s = app.support.seed_next(s)
             let a0 = s % 16u64
-            s = seed_next(s)
+            s = app.support.seed_next(s)
             let a1 = s % 16u64
-            s = seed_next(s)
+            s = app.support.seed_next(s)
             let a2 = s % 16u64
-            s = seed_next(s)
+            s = app.support.seed_next(s)
             let pk = s % 7u64
             let path = home.clone()
             path.push("/".clone())
@@ -509,9 +504,9 @@ test "alias name fuzz never misroutes unknown names" (seed: u64) {
     let s = seed + 1u64
     let n: u64 = 0
     while n < 500u64 {
-        s = seed_next(s)
+        s = app.support.seed_next(s)
         let k = s % 10u64
-        s = seed_next(s)
+        s = app.support.seed_next(s)
         let m = s % 5u64
         let name = "x".clone()
         if m == 0u64 { name = "mo".clone() }

@@ -18,10 +18,6 @@ fn push_ascii(mut b: Vec<u8>, s: str) {
     }
 }
 
-fn append_bytes(mut out: Vec<u8>, src: Vec<u8>) {
-    for b in src { out.push(b) }
-}
-
 fn add_zip_member(mut out: Vec<u8>, mut cd: Vec<u8>, name: str, payload: str) {
     let off = out.len()
     put_u32(mut out, 0x04034b50u64)
@@ -64,7 +60,7 @@ fn zip_fixture() -> Vec<u8> {
     add_zip_member(mut out, mut cd, "small.txt".clone(), "hi".clone())
     let cd_off = out.len()
     let cd_size = cd.len()
-    append_bytes(mut out, cd)
+    app.support.append_bytes(mut out, cd)
     put_u32(mut out, 0x06054b50u64)
     put_u16(mut out, 0u64)
     put_u16(mut out, 0u64)
@@ -123,7 +119,7 @@ fn tar_header(name: str, size: u64) -> Vec<u8> {
 }
 
 fn tar_add(mut out: Vec<u8>, name: str, payload: str) {
-    append_bytes(mut out, tar_header(name.clone(), payload.len()))
+    app.support.append_bytes(mut out, tar_header(name.clone(), payload.len()))
     push_ascii(mut out, payload.clone())
     let rem = (512u64 - (payload.len() % 512u64)) % 512u64
     let i: u64 = 0
@@ -162,17 +158,13 @@ fn gzip_stored(payload: Vec<u8>) -> Vec<u8> {
     let len = payload.len() % 65536u64
     put_u16(mut out, len)
     put_u16(mut out, len ^ 65535u64)
-    append_bytes(mut out, payload)
+    app.support.append_bytes(mut out, payload)
     let t: u64 = 0
     while t < 8u64 {
         out.push(0u8)
         t += 1u64
     }
     out
-}
-
-fn write_file(path: str, data: Vec<u8>) needs { std.sys.Fs } {
-    try { std.sys.Fs.write(path.clone(), data)? } catch { std.sys.IoError { .. } => {} }
 }
 
 test "archive scan reports zip, tar and tar.gz contents without modifying files" {
@@ -186,16 +178,16 @@ test "archive scan reports zip, tar and tar.gz contents without modifying files"
         let tar_path = app.catalog.join2(sub.clone(), "b.tar".clone())
         let tgz_path = app.catalog.join2(sub.clone(), "c.tgz".clone())
         let bad_path = app.catalog.join2(root.clone(), "bad.zip".clone())
-        write_file(zip_path.clone(), zip_fixture())
-        write_file(tar_path.clone(), tar_fixture())
-        write_file(tgz_path.clone(), gzip_stored(tar_fixture()))
+        app.support.write_bytes(zip_path.clone(), zip_fixture())
+        app.support.write_bytes(tar_path.clone(), tar_fixture())
+        app.support.write_bytes(tgz_path.clone(), gzip_stored(tar_fixture()))
         let bad = Vec.new<u8>()
         bad.push(80u8)
         bad.push(75u8)
         bad.push(3u8)
         bad.push(4u8)
         push_ascii(mut bad, "junk".clone())
-        write_file(bad_path.clone(), bad)
+        app.support.write_bytes(bad_path.clone(), bad)
         let zip_before = std.sys.Fs.read(zip_path.clone())?
         let tar_before = std.sys.Fs.read(tar_path.clone())?
         let reports = app.archive.scan_tree(root.clone(), 5u64)
@@ -234,12 +226,12 @@ test "archive scan reports truncated tar and gzip dynamic huffman" {
             trunc.push(65u8)
             p += 1u64
         }
-        write_file(trunc_path.clone(), trunc)
+        app.support.write_bytes(trunc_path.clone(), trunc)
         let gz = [31u8, 139u8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 2u8, 255u8, 237u8, 209u8, 65u8, 14u8, 64u8, 48u8, 16u8, 133u8, 225u8, 89u8, 59u8, 69u8, 79u8, 32u8, 149u8, 40u8, 231u8, 145u8, 208u8, 84u8, 82u8, 36u8, 84u8, 56u8, 190u8, 98u8, 33u8, 177u8, 198u8, 198u8, 255u8, 109u8, 222u8, 228u8, 205u8, 98u8, 22u8, 227u8, 26u8, 239u8, 135u8, 52u8, 172u8, 65u8, 222u8, 163u8, 163u8, 34u8, 207u8, 143u8, 140u8, 238u8, 169u8, 51u8, 115u8, 205u8, 103u8, 95u8, 22u8, 218u8, 136u8, 210u8, 242u8, 129u8, 121u8, 10u8, 213u8, 24u8, 79u8, 202u8, 63u8, 185u8, 253u8, 255u8, 202u8, 182u8, 107u8, 83u8, 43u8, 55u8, 91u8, 219u8, 85u8, 189u8, 90u8, 134u8, 209u8, 215u8, 201u8, 179u8, 27u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 60u8, 106u8, 3u8, 23u8, 197u8, 232u8, 165u8, 0u8, 40u8, 0u8, 0u8]
         let gzv = Vec.new<u8>()
         for b in gz { gzv.push(b) }
         let gz_path = app.catalog.join2(root.clone(), "dyn.tgz".clone())
-        write_file(gz_path.clone(), gzv)
+        app.support.write_bytes(gz_path.clone(), gzv)
         let reports = app.archive.scan_tree(root.clone(), 5u64)
         assert reports.len() == 2u64
         assert reports[0].path == gz_path
@@ -257,7 +249,7 @@ test "analyze includes archives only when requested" {
         let t = std.r#test.TempDir.with_prefix("dialysis-archive-analyze")?
         defer t.close()?
         let root = t.path()
-        write_file(app.catalog.join2(root.clone(), "a.zip".clone()), zip_fixture())
+        app.support.write_bytes(app.catalog.join2(root.clone(), "a.zip".clone()), zip_fixture())
         let with_archives = app.commands.analyze_dir_full(root.clone(), 4u64, 10u64, 10u64, false, true)
         assert with_archives.archives.len() == 1u64
         assert with_archives.archives[0].uncompressed_bytes == 12u64
@@ -279,10 +271,10 @@ test "analyze archive discovery keeps sorted order and root-level archives" {
         let m_zip = app.catalog.join2(sub.clone(), "m.zip".clone())
         let z_zip = app.catalog.join2(deep.clone(), "z.zip".clone())
         let txt = app.catalog.join2(deep.clone(), "note.txt".clone())
-        write_file(a_zip.clone(), zip_fixture())
-        write_file(m_zip.clone(), zip_fixture())
-        write_file(z_zip.clone(), zip_fixture())
-        write_file(txt, Vec.new<u8>())
+        app.support.write_bytes(a_zip.clone(), zip_fixture())
+        app.support.write_bytes(m_zip.clone(), zip_fixture())
+        app.support.write_bytes(z_zip.clone(), zip_fixture())
+        app.support.write_bytes(txt, Vec.new<u8>())
         let r = app.commands.analyze_dir_full(root.clone(), 4u64, 10u64, 5u64, false, true)
         assert r.archives.len() == 3u64
         assert r.archives[0].path == a_zip
@@ -306,7 +298,7 @@ test "analyze archive discovery reaches depth-65 children" {
         }
         std.sys.Fs.make_dir_all(dir.clone())?
         let archive = app.catalog.join2(dir.clone(), "deep.zip".clone())
-        write_file(archive.clone(), zip_fixture())
+        app.support.write_bytes(archive.clone(), zip_fixture())
         let r = app.commands.analyze_dir_full(t.path(), 100u64, 10u64, 5u64, false, true)
         assert r.archives.len() == 1u64
         assert r.archives[0].path == archive
@@ -336,22 +328,22 @@ test "archive inflate handles fixed and corrupt or truncated deflate streams" {
         defer t.close()?
         let root = t.path()
         let fixed = bytes_from_hex("1f8b08000000000000ffcb48cdc9c9d72ba92861a01d300002331313300d04e8b48181a1099a7a33132313060503063a80d2e292c42286110b3240f1af509e5f9493a2c8300a461c00007e2aea3900040000".clone())
-        write_file(app.catalog.join2(root.clone(), "1_fixed.tgz".clone()), fixed)
-        write_file(app.catalog.join2(root.clone(), "2_stored.tgz".clone()), gzip_stored(tar_fixture()))
+        app.support.write_bytes(app.catalog.join2(root.clone(), "1_fixed.tgz".clone()), fixed)
+        app.support.write_bytes(app.catalog.join2(root.clone(), "2_stored.tgz".clone()), gzip_stored(tar_fixture()))
         let gz = [31u8, 139u8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 2u8, 255u8, 237u8, 209u8, 65u8, 14u8, 64u8, 48u8, 16u8, 133u8, 225u8, 89u8, 59u8, 69u8, 79u8, 32u8, 149u8, 40u8, 231u8, 145u8, 208u8, 84u8, 82u8, 36u8, 84u8, 56u8, 190u8, 98u8, 33u8, 177u8, 198u8, 198u8, 255u8, 109u8, 222u8, 228u8, 205u8, 98u8, 22u8, 227u8, 26u8, 239u8, 135u8, 52u8, 172u8, 65u8, 222u8, 163u8, 163u8, 34u8, 207u8, 143u8, 140u8, 238u8, 169u8, 51u8, 115u8, 205u8, 103u8, 95u8, 22u8, 218u8, 136u8, 210u8, 242u8, 129u8, 121u8, 10u8, 213u8, 24u8, 79u8, 202u8, 63u8, 185u8, 253u8, 255u8, 202u8, 182u8, 107u8, 83u8, 43u8, 55u8, 91u8, 219u8, 85u8, 189u8, 90u8, 134u8, 209u8, 215u8, 201u8, 179u8, 27u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 60u8, 106u8, 3u8, 23u8, 197u8, 232u8, 165u8, 0u8, 40u8, 0u8, 0u8]
         let gzv = Vec.new<u8>()
         for b in gz { gzv.push(b) }
-        write_file(app.catalog.join2(root.clone(), "3_dyn.tgz".clone()), gzv.clone())
+        app.support.write_bytes(app.catalog.join2(root.clone(), "3_dyn.tgz".clone()), gzv.clone())
         let trunc = Vec.new<u8>()
         let i: u64 = 0
         while i + 20u64 < gzv.len() {
             trunc.push(gzv[i])
             i += 1u64
         }
-        write_file(app.catalog.join2(root.clone(), "4_trunc.tgz".clone()), trunc)
+        app.support.write_bytes(app.catalog.join2(root.clone(), "4_trunc.tgz".clone()), trunc)
         let bad = gzv.clone()
         bad[60u64] = bad[60u64] ^ 255u8
-        write_file(app.catalog.join2(root.clone(), "5_bad.tgz".clone()), bad)
+        app.support.write_bytes(app.catalog.join2(root.clone(), "5_bad.tgz".clone()), bad)
         let reports = app.archive.scan_tree(root.clone(), 5u64)
         assert reports.len() == 5u64
         assert reports[0].path.ends_with("1_fixed.tgz".clone())

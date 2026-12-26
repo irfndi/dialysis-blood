@@ -15,15 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Blood
-        run: |
-          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
-          sh /tmp/blood-install.sh
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-
-      - name: Fetch Blood dependencies
-        shell: bash
-        run: blood pkg fetch
+      - uses: ./.github/actions/blood-setup
 
       - uses: actions/setup-node@v4
         with:

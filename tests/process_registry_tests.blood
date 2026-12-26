@@ -1,13 +1,5 @@
 namespace app.process_registry_tests
 
-fn write_file(path: str, body: str) needs { std.sys.Fs } {
-    let parent = try { std.path.parent(path.clone())? } catch { std.NotFound { .. } => "".clone() }
-    if !parent.is_empty() {
-        let _ = try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => () }
-    }
-    let _ = try { std.sys.write_text(path, body)? } catch { std.sys.IoError { .. } => () }
-}
-
 test "ps fixture parses executable basenames into the registry" {
     let text = "/usr/bin/firefox\n/opt/homebrew/Cellar/itch/1.0/bin/itch\n  /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n".clone()
     let snap = app.process_registry.parse_ps_output(text)
@@ -39,10 +31,10 @@ test "proc fixture reads comm and exe names and handles truncated comm" {
         let proc = app.catalog.join2(t.path(), "proc".clone())
         std.sys.Fs.make_dir_all(app.catalog.join2(proc.clone(), "123".clone()))?
         std.sys.Fs.make_dir_all(app.catalog.join2(proc.clone(), "456".clone()))?
-        write_file(app.catalog.join2(app.catalog.join2(proc.clone(), "123".clone()), "comm".clone()), "firefox\n".clone())
-        write_file(app.catalog.join2(app.catalog.join2(proc.clone(), "456".clone()), "comm".clone()), "very-long-proce\n".clone())
+        app.support.write_text_file(app.catalog.join2(app.catalog.join2(proc.clone(), "123".clone()), "comm".clone()), "firefox\n".clone())
+        app.support.write_text_file(app.catalog.join2(app.catalog.join2(proc.clone(), "456".clone()), "comm".clone()), "very-long-proce\n".clone())
         let exe_target = app.catalog.join2(t.path(), "bin/cursor-agent".clone())
-        write_file(exe_target.clone(), "x".clone())
+        app.support.write_text_file(exe_target.clone(), "x".clone())
         let _ = try { std.sys.Fs.symlink(exe_target.clone(), app.catalog.join2(app.catalog.join2(proc.clone(), "456".clone()), "exe".clone()))? } catch { std.sys.IoError { .. } => () }
         let snap = app.process_registry.snapshot_from_proc_root(proc)
         assert snap.known

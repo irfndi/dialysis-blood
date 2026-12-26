@@ -1,10 +1,5 @@
 namespace app.windows_ops_tests
 
-fn seed_next(x: u64) -> u64 {
-    let a = std.u64.wrapping_mul(x, 6364136223846793005u64)
-    std.u64.wrapping_add(a, 1442695040888963407u64)
-}
-
 test "windows catalog exposes residual dev, app, game-media and privacy categories" {
     let w = app.catalog.categories_for(.Windows)
     let dev = app.catalog.find_category(w.clone(), "cache.devtools".clone()).unwrap_or(app.catalog.Category { id: "".clone(), title: "".clone(), tier: 0u8, default_on: false, privilege: "".clone(), description: "".clone(), roots: [], procs: [], is_command: false, command: "".clone() })
@@ -135,11 +130,11 @@ test "windows inventory parser fuzz" (seed: u64) {
     let s = seed + 7u64
     let n: u64 = 0
     while n < 200u64 {
-        s = seed_next(s)
+        s = app.support.seed_next(s)
         let p0 = (s % 15u64)
-        s = seed_next(s)
+        s = app.support.seed_next(s)
         let p1 = (s % 15u64)
-        s = seed_next(s)
+        s = app.support.seed_next(s)
         let p2 = (s % 15u64)
         let line = parts[p0].clone()
         line.push("|")
