@@ -1659,6 +1659,7 @@ fn music_stem_key(name: str) -> str {
 fn same_music_groups(files: Vec<RawFile>, mut groups: Vec<FindGroup>) needs { std.sys.Fs } {
     let keys = Vec.new<str>()
     let buckets = Vec.new<Vec<FindItem>>()
+    let index = std.Map.new<str, u64>()
     for f in files {
         if !audio_ext(f.ext.clone()) { continue }
         let d = read_prefix(f.path.clone(), 65536u64)
@@ -1673,19 +1674,14 @@ fn same_music_groups(files: Vec<RawFile>, mut groups: Vec<FindGroup>) needs { st
             music_stem_key(f.name.clone())
         }
         if key.is_empty() { continue }
-        let at: u64 = std.u64.MAX
-        let bi: u64 = 0
-        while bi < keys.len() {
-            if keys[bi] == key { at = bi }
-            bi += 1u64
-        }
-        if at == std.u64.MAX {
+        if index.lookup(key.clone()) is .Some(at) {
+            buckets[at].push(item_for(f, "same music".clone()))
+        } else {
+            index.insert(key.clone(), keys.len())
             keys.push(key.clone())
             let v = Vec.new<FindItem>()
             v.push(item_for(f, "same music".clone()))
             buckets.push(v)
-        } else {
-            buckets[at].push(item_for(f, "same music".clone()))
         }
     }
     let gi: u64 = 0
@@ -1809,21 +1805,17 @@ pub fn run_report(opts: Opts) -> FindReport needs { std.sys.Fs, std.sys.Clock } 
     } else if tool == "ext" {
         let exts = Vec.new<str>()
         let buckets = Vec.new<Vec<FindItem>>()
+        let index = std.Map.new<str, u64>()
         for f in data.files {
             let e = f.ext.clone()
-            let at: u64 = std.u64.MAX
-            let bi: u64 = 0
-            while bi < exts.len() {
-                if exts[bi] == e { at = bi }
-                bi += 1u64
-            }
-            if at == std.u64.MAX {
+            if index.lookup(e.clone()) is .Some(at) {
+                buckets[at].push(item_for(f, "".clone()))
+            } else {
+                index.insert(e.clone(), exts.len())
                 exts.push(e.clone())
                 let v = Vec.new<FindItem>()
                 v.push(item_for(f, "".clone()))
                 buckets.push(v)
-            } else {
-                buckets[at].push(item_for(f, "".clone()))
             }
         }
         let gi: u64 = 0
@@ -1852,6 +1844,7 @@ pub fn run_report(opts: Opts) -> FindReport needs { std.sys.Fs, std.sys.Clock } 
     } else if tool == "similar" {
         let keys = Vec.new<str>()
         let buckets = Vec.new<Vec<FindItem>>()
+        let index = std.Map.new<str, u64>()
         for f in data.files {
             let stem = similar_stem(f.name.clone())
             if stem.len() < 3u64 { continue }
@@ -1859,19 +1852,14 @@ pub fn run_report(opts: Opts) -> FindReport needs { std.sys.Fs, std.sys.Clock } 
             key.push(stem.clone())
             key.push(".")
             key.push(f.ext.clone())
-            let at: u64 = std.u64.MAX
-            let bi: u64 = 0
-            while bi < keys.len() {
-                if keys[bi] == key { at = bi }
-                bi += 1u64
-            }
-            if at == std.u64.MAX {
+            if index.lookup(key.clone()) is .Some(at) {
+                buckets[at].push(item_for(f, "".clone()))
+            } else {
+                index.insert(key.clone(), keys.len())
                 keys.push(key.clone())
                 let v = Vec.new<FindItem>()
                 v.push(item_for(f, "".clone()))
                 buckets.push(v)
-            } else {
-                buckets[at].push(item_for(f, "".clone()))
             }
         }
         let gi: u64 = 0
