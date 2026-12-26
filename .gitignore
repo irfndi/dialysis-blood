@@ -12,3 +12,6 @@ logs/
 /out/
 core
 .xwin-cache/
+
+/evals/.cache/
+/evals/.results/

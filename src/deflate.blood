@@ -1,0 +1,339 @@
+namespace app.deflate
+
+// Shared DEFLATE decoder: raw streams for gzip/archive parsing and zlib
+// streams for PNG decoding. The raw path reports cap/error details; the zlib
+// wrapper maps every failure to None.
+
+@derive(Copy)
+struct BitState {
+    pos: u64,
+    bitbuf: u64,
+    bitcnt: u64,
+    ok: bool,
+}
+
+const HUFF_ROOT_BITS: u64 = 9u64
+const HUFF_ROOT_SIZE: u64 = 512u64
+
+struct Huff {
+    counts: Vec<u64>,
+    symbols: Vec<u64>,
+    table: Vec<u64>,
+}
+
+pub struct InflateOut {
+    pub ok: bool,
+    pub capped: bool,
+    pub note: str,
+    pub data: Vec<u8>,
+}
+
+fn bit_fill(mut s: BitState, data: Vec<u8>) {
+    while s.bitcnt <= 56u64 && s.pos < data.len() {
+        s.bitbuf = s.bitbuf | (data[s.pos].to_u64() << s.bitcnt.to_u32())
+        s.pos += 1u64
+        s.bitcnt += 8u64
+    }
+}
+
+fn take_bits(mut s: BitState, data: Vec<u8>, n: u64) -> u64 {
+    if n == 0u64 { return 0u64 }
+    bit_fill(mut s, data)
+    if s.bitcnt < n {
+        s.ok = false
+        return 0u64
+    }
+    let mask = (1u64 << n.to_u32()) - 1u64
+    let v = s.bitbuf & mask
+    s.bitbuf = s.bitbuf >> n.to_u32()
+    s.bitcnt -= n
+    v
+}
+
+fn reverse_low_bits(code: u64, bits: u64) -> u64 {
+    let out: u64 = 0
+    let i: u64 = 0
+    while i < bits {
+        out = (out << 1u64) | ((code >> i.to_u32()) & 1u64)
+        i += 1u64
+    }
+    out
+}
+
+fn build_huff(lengths: Vec<u64>) -> Huff {
+    let counts = Vec.filled<u64>(16u64, 0u64)
+    for l in lengths.clone() {
+        if l > 0u64 && l < 16u64 { counts[l] = counts[l] + 1u64 }
+    }
+    let offs = Vec.filled<u64>(16u64, 0u64)
+    let total: u64 = 0
+    let li: u64 = 1
+    while li < 16u64 {
+        offs[li] = total
+        total += counts[li]
+        li += 1u64
+    }
+    let symbols = Vec.filled<u64>(total, 0u64)
+    let next_code = Vec.filled<u64>(16u64, 0u64)
+    let code: u64 = 0
+    let bi: u64 = 1
+    while bi < 16u64 {
+        code = (code + counts[bi - 1u64]) << 1u64
+        next_code[bi] = code
+        bi += 1u64
+    }
+    let table = Vec.filled<u64>(HUFF_ROOT_SIZE, 0u64)
+    let valid = true
+    let avail: u64 = 1
+    let vb: u64 = 1
+    while vb < 16u64 {
+        avail = avail << 1u64
+        let c = counts[vb]
+        if c > avail { valid = false; break }
+        avail -= c
+        vb += 1u64
+    }
+    let si: u64 = 0
+    for l in lengths {
+        if l > 0u64 && l < 16u64 {
+            symbols[offs[l]] = si
+            offs[l] = offs[l] + 1u64
+            if valid && l <= HUFF_ROOT_BITS {
+                let c = next_code[l]
+                next_code[l] = c + 1u64
+                let entry = (l << 16u64) | si
+                let rev = reverse_low_bits(c, l)
+                let step = 1u64 << l.to_u32()
+                let idx = rev
+                while idx < HUFF_ROOT_SIZE {
+                    table[idx] = entry
+                    idx += step
+                }
+            }
+        }
+        si += 1u64
+    }
+    Huff { counts, symbols, table }
+}
+
+fn huff_decode(mut s: BitState, data: Vec<u8>, h: Huff) -> u64 {
+    bit_fill(mut s, data)
+    if s.bitcnt >= HUFF_ROOT_BITS {
+        let e = h.table[(s.bitbuf & (HUFF_ROOT_SIZE - 1u64)).to_u32().to_u64()]
+        if e != 0u64 {
+            let l = e >> 16u64
+            s.bitbuf = s.bitbuf >> l.to_u32()
+            s.bitcnt -= l
+            return e & 65535u64
+        }
+    }
+    let code: u64 = 0
+    let first: u64 = 0
+    let index: u64 = 0
+    let len: u64 = 1
+    while len <= 15u64 {
+        code = code | take_bits(mut s, data, 1u64)
+        if !s.ok { return std.u64.MAX }
+        let count = h.counts[len]
+        if code >= first && code - first < count {
+            return h.symbols[index + (code - first)]
+        }
+        index += count
+        first = (first + count) << 1u64
+        code = code << 1u64
+        len += 1u64
+    }
+    s.ok = false
+    std.u64.MAX
+}
+
+fn fixed_trees() -> (Huff, Huff) {
+    let lit_lens = Vec.filled<u64>(288u64, 0u64)
+    let i: u64 = 0
+    while i < 288u64 {
+        let l = if i <= 143u64 { 8u64 } else if i <= 255u64 { 9u64 } else if i <= 279u64 { 7u64 } else { 8u64 }
+        lit_lens[i] = l
+        i += 1u64
+    }
+    let dist_lens = Vec.filled<u64>(32u64, 5u64)
+    (build_huff(lit_lens), build_huff(dist_lens))
+}
+
+fn dynamic_trees(mut s: BitState, data: Vec<u8>) -> (Huff, Huff, bool) {
+    let hlit = take_bits(mut s, data, 5u64) + 257u64
+    let hdist = take_bits(mut s, data, 5u64) + 1u64
+    let hclen = take_bits(mut s, data, 4u64) + 4u64
+    if !s.ok || hlit > 286u64 || hdist > 30u64 {
+        s.ok = false
+        return (build_huff(Vec.new<u64>()), build_huff(Vec.new<u64>()), false)
+    }
+    let order = [16u64, 17u64, 18u64, 0u64, 8u64, 7u64, 9u64, 6u64, 10u64, 5u64, 11u64, 4u64, 12u64, 3u64, 13u64, 2u64, 14u64, 1u64, 15u64]
+    let cl_lens = Vec.filled<u64>(19u64, 0u64)
+    let ci: u64 = 0
+    while ci < hclen {
+        cl_lens[order[ci]] = take_bits(mut s, data, 3u64)
+        ci += 1u64
+    }
+    if !s.ok { return (build_huff(Vec.new<u64>()), build_huff(Vec.new<u64>()), false) }
+    let cl = build_huff(cl_lens)
+    if cl.symbols.len() == 0u64 {
+        s.ok = false
+        return (build_huff(Vec.new<u64>()), build_huff(Vec.new<u64>()), false)
+    }
+    let total = hlit + hdist
+    let lens = Vec.new<u64>()
+    while lens.len() < total && s.ok {
+        let sym = huff_decode(mut s, data, cl)
+        if !s.ok || sym == std.u64.MAX {
+            s.ok = false
+            break
+        }
+        if sym < 16u64 {
+            lens.push(sym)
+        } else if sym == 16u64 {
+            if lens.len() == 0u64 { s.ok = false; break }
+            let reps = 3u64 + take_bits(mut s, data, 2u64)
+            let prev = lens[lens.len() - 1u64]
+            let r: u64 = 0
+            while r < reps && lens.len() < total { lens.push(prev); r += 1u64 }
+        } else if sym == 17u64 {
+            let reps = 3u64 + take_bits(mut s, data, 3u64)
+            let r: u64 = 0
+            while r < reps && lens.len() < total { lens.push(0u64); r += 1u64 }
+        } else if sym == 18u64 {
+            let reps = 11u64 + take_bits(mut s, data, 7u64)
+            let r: u64 = 0
+            while r < reps && lens.len() < total { lens.push(0u64); r += 1u64 }
+        } else {
+            s.ok = false
+            break
+        }
+    }
+    if !s.ok || lens.len() < total {
+        s.ok = false
+        return (build_huff(Vec.new<u64>()), build_huff(Vec.new<u64>()), false)
+    }
+    let lit_lens = lens.slice(0u64, hlit)
+    let dist_lens = lens.slice(hlit, total)
+    let lit = build_huff(lit_lens)
+    let dist = build_huff(dist_lens)
+    (lit, dist, s.ok)
+}
+
+pub fn inflate_raw(data: Vec<u8>, start: u64, max_out: u64) -> InflateOut {
+    let s = BitState { pos: start, bitbuf: 0u64, bitcnt: 0u64, ok: true }
+    let out = Vec.new<u8>()
+    let capped = false
+    let note = "".clone()
+    let lbase = [3u64, 4u64, 5u64, 6u64, 7u64, 8u64, 9u64, 10u64, 11u64, 13u64, 15u64, 17u64, 19u64, 23u64, 27u64, 31u64, 35u64, 43u64, 51u64, 59u64, 67u64, 83u64, 99u64, 115u64, 131u64, 163u64, 195u64, 227u64, 258u64]
+    let lext = [0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 1u64, 1u64, 1u64, 1u64, 2u64, 2u64, 2u64, 2u64, 3u64, 3u64, 3u64, 3u64, 4u64, 4u64, 4u64, 4u64, 5u64, 5u64, 5u64, 5u64, 0u64]
+    let dbase = [1u64, 2u64, 3u64, 4u64, 5u64, 7u64, 9u64, 13u64, 17u64, 25u64, 33u64, 49u64, 65u64, 97u64, 129u64, 193u64, 257u64, 385u64, 513u64, 769u64, 1025u64, 1537u64, 2049u64, 3073u64, 4097u64, 6145u64, 8193u64, 12289u64, 16385u64, 24577u64]
+    let dext = [0u64, 0u64, 0u64, 0u64, 1u64, 1u64, 2u64, 2u64, 3u64, 3u64, 4u64, 4u64, 5u64, 5u64, 6u64, 6u64, 7u64, 7u64, 8u64, 8u64, 9u64, 9u64, 10u64, 10u64, 11u64, 11u64, 12u64, 12u64, 13u64, 13u64]
+    let final_block = false
+    while !final_block && s.ok && !capped {
+        let bf = take_bits(mut s, data, 1u64)
+        let btype = take_bits(mut s, data, 2u64)
+        if !s.ok { break }
+        if bf == 1u64 { final_block = true }
+        if btype == 0u64 {
+            let drop = s.bitcnt % 8u64
+            if drop > 0u64 {
+                s.bitbuf = s.bitbuf >> drop.to_u32()
+                s.bitcnt -= drop
+            }
+            let len = take_bits(mut s, data, 16u64)
+            let nlen = take_bits(mut s, data, 16u64)
+            if !s.ok || (len ^ 65535u64) != nlen {
+                s.ok = false
+                note = "invalid stored deflate block".clone()
+                break
+            }
+            let remaining = len
+            let rem = remaining
+            while rem > 0u64 && s.bitcnt >= 8u64 {
+                if out.len() >= max_out { capped = true; break }
+                out.push((s.bitbuf & 255u64).to_u32().to_u8())
+                s.bitbuf = s.bitbuf >> 8u64
+                s.bitcnt -= 8u64
+                rem -= 1u64
+            }
+            while rem > 0u64 && !capped {
+                if s.pos >= data.len() { s.ok = false; note = "unexpected end of deflate stream".clone(); break }
+                if out.len() >= max_out { capped = true; break }
+                out.push(data[s.pos])
+                s.pos += 1u64
+                rem -= 1u64
+            }
+            continue
+        }
+        let lit = Huff { counts: Vec.new<u64>(), symbols: Vec.new<u64>(), table: Vec.new<u64>() }
+        let dist = Huff { counts: Vec.new<u64>(), symbols: Vec.new<u64>(), table: Vec.new<u64>() }
+        let tl = lit
+        let td = dist
+        if btype == 1u64 {
+            let trees = fixed_trees()
+            tl = trees.0
+            td = trees.1
+        } else if btype == 2u64 {
+            let trees = dynamic_trees(mut s, data)
+            tl = trees.0
+            td = trees.1
+            if !trees.2 || !s.ok { note = "invalid dynamic deflate tables".clone(); s.ok = false; break }
+        } else {
+            note = "invalid deflate block type".clone()
+            s.ok = false
+            break
+        }
+        let block_done = false
+        while !block_done && s.ok && !capped {
+            let sym = huff_decode(mut s, data, tl)
+            if !s.ok || sym == std.u64.MAX { note = "invalid deflate symbol".clone(); s.ok = false; break }
+            if sym < 256u64 {
+                if out.len() >= max_out { capped = true; break }
+                out.push(sym.to_u8())
+            } else if sym == 256u64 {
+                block_done = true
+            } else {
+                if sym - 257u64 >= 29u64 { note = "invalid deflate length code".clone(); s.ok = false; break }
+                let li = sym - 257u64
+                let length = lbase[li] + take_bits(mut s, data, lext[li])
+                let dsym = huff_decode(mut s, data, td)
+                if !s.ok || dsym == std.u64.MAX || dsym >= 30u64 {
+                    note = "invalid deflate distance code".clone()
+                    s.ok = false
+                    break
+                }
+                let distance = dbase[dsym] + take_bits(mut s, data, dext[dsym])
+                if !s.ok { note = "truncated deflate distance".clone(); break }
+                if distance == 0u64 || distance > out.len() {
+                    note = "deflate distance exceeds output".clone()
+                    s.ok = false
+                    break
+                }
+                let base = out.len() - distance
+                let k: u64 = 0
+                while k < length {
+                    if out.len() >= max_out { capped = true; break }
+                    let b = out[base + k]
+                    out.push(b)
+                    k += 1u64
+                }
+            }
+        }
+        if !s.ok { break }
+    }
+    if capped && note.is_empty() { note = "decompressed size capped at 64 MiB".clone() }
+    InflateOut { ok: s.ok && !capped, capped, note, data: out }
+}
+
+pub fn inflate_zlib(d: Vec<u8>, limit: u64) -> Option<Vec<u8>> {
+    if d.len() < 6u64 { return .None }
+    let cmf = d[0].to_u64()
+    let flg = d[1].to_u64()
+    if (cmf % 16u64) != 8u64 { return .None }
+    if ((cmf * 256u64 + flg) % 31u64) != 0u64 { return .None }
+    if (flg / 32u64) % 2u64 == 1u64 { return .None }
+    let inf = inflate_raw(d, 2u64, limit)
+    if !inf.ok || inf.capped { return .None }
+    .Some(inf.data)
+}

@@ -1,0 +1,67 @@
+namespace app.history_tests
+
+fn entry(ts: str, run_id: str, path: str, bytes: u64) -> app.history.HistoryEntry {
+    app.history.HistoryEntry {
+        ts: ts.clone()
+        run_id: run_id.clone()
+        command: "clean".clone()
+        category: "cache.user".clone()
+        path: path.clone()
+        bytes: bytes
+        result: "removed".clone()
+        reason: "".clone()
+    }
+}
+
+test "append_entry creates the history file and keeps JSONL lines in order" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-history")?
+        defer t.close()?
+        let state = t.path()
+        app.history.append_entry(state.clone(), entry("2026-01-01T00:00:00Z".clone(), "run-1".clone(), "/tmp/a".clone(), 1u64))
+        app.history.append_entry(state.clone(), entry("2026-01-01T00:00:01Z".clone(), "run-1".clone(), "/tmp/b".clone(), 2u64))
+        let text = try { std.sys.Fs.read_text(app.safety.history_path(state.clone()))? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
+        let lines = text.lines()
+        assert lines.len() == 2u64
+        let entries = app.history.read_entries(state)
+        assert entries.len() == 2u64
+        let i = 0u64
+        for e in entries {
+            if i == 0u64 {
+                assert e.ts == "2026-01-01T00:00:00Z"
+                assert e.path == "/tmp/a"
+                assert e.bytes == 1u64
+            } else {
+                assert e.ts == "2026-01-01T00:00:01Z"
+                assert e.path == "/tmp/b"
+                assert e.bytes == 2u64
+            }
+            i += 1u64
+        }
+    }
+}
+
+test "append_entry appends to an existing history file instead of replacing it" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-history-existing")?
+        defer t.close()?
+        let state = t.path()
+        let path = app.safety.history_path(state.clone())
+        let first = "{\"ts\":\"2026-01-01T00:00:00Z\",\"run_id\":\"run-0\",\"command\":\"clean\",\"category\":\"cache.user\",\"path\":\"/tmp/first\",\"bytes\":7,\"result\":\"removed\",\"reason\":\"\"}\n".clone()
+        let _ = try { std.sys.write_text(path.clone(), first)? } catch { std.sys.IoError { .. } => () }
+        app.history.append_entry(state.clone(), entry("2026-01-01T00:00:01Z".clone(), "run-1".clone(), "/tmp/second".clone(), 9u64))
+        let entries = app.history.read_entries(state)
+        assert entries.len() == 2u64
+        let i = 0u64
+        for e in entries {
+            if i == 0u64 {
+                assert e.path == "/tmp/first"
+                assert e.bytes == 7u64
+            } else {
+                assert e.path == "/tmp/second"
+                assert e.bytes == 9u64
+            }
+            i += 1u64
+        }
+    }
+}

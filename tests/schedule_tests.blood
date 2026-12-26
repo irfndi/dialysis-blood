@@ -174,7 +174,6 @@ test "schedule run is dry-run by default and applies budget and age guards" {
         assert dry.freed_bytes == 0u64 && dry.planned_bytes == 8u64
         assert dry.budget_skipped == 1u64
         assert std.sys.Fs.exists(fa.clone())?
-        let now = try { std.sys.Fs.lstat(fa.clone())? }
         rule.min_age_days = 2u64
         let old = app.schedule.execute_rule(rule.clone(), false, home.clone(), state.clone())
         assert old.freed_bytes == 0u64
@@ -223,5 +222,79 @@ test "schedule plan diff reports add, change and remove without writing" {
             assert !std.sys.Fs.exists(f0)?
         }
         assert !std.sys.Fs.exists(app.schedule.config_path(home.clone()))?
+    }
+}
+
+test "schedule accepts the --no-color flag emitted into installed jobs" {
+    let o = app.schedule.parse_opts(["schedule".clone(), "run".clone(), "nightly".clone(), "--scheduled".clone(), "--no-color".clone()])
+    assert o.error.is_empty()
+    assert o.scheduled
+    let bad = app.schedule.parse_opts(["schedule".clone(), "history".clone(), "--limit".clone(), "abc".clone()])
+    assert bad.error.contains("invalid --limit")
+}
+
+test "schedule generators honour day-of-month and month fields" {
+    let r = sample_rule()
+    r.when = "0 4 15 6 *".clone()
+    let cals = app.schedule.systemd_calendars(r.when.clone())
+    assert cals.len() == 1u64
+    assert cals[0] == "*-06-15 04:00:00"
+    let multi = app.schedule.systemd_calendars("0 4 1,15 1,7 *".clone())
+    assert multi.len() == 1u64
+    assert multi[0] == "*-01,07-01,15 04:00:00"
+    provide { std.sys.Host } {
+        let plist = app.schedule.launchd_plist(r.clone(), "/usr/bin/dialysis".clone(), "/home/t".clone())
+        assert plist.contains("<key>Month</key>")
+        assert plist.contains("<key>Day</key>")
+        assert plist.contains("<integer>15</integer>")
+    }
+    let args = app.schedule.schtasks_create_args(r, "C:\\dialysis.exe".clone())
+    assert args.contains("MONTHLY".clone())
+    assert args.contains("/D".clone())
+    assert args.contains("15".clone())
+    assert args.contains("/M".clone())
+    assert args.contains("6".clone())
+}
+
+test "schedule edit and enable surface install failures" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let home = "/home/tester".clone()
+        std.sys.Env.Test.set("DIALYSIS_TEST_ROOT", home.clone())
+        std.sys.Env.Test.set("DIALYSIS_SCHEDULE_STATE_DIR", "/home/tester/state".clone())
+        std.sys.Env.Test.set("DIALYSIS_SCHEDULE_OFFLINE", "1".clone())
+        let r = sample_rule()
+        let cfg = app.schedule.Config { rules: [r.clone()] }
+        assert app.schedule.store_config(app.schedule.config_path(home.clone()), cfg)
+        let dir = app.platform.join(app.platform.host(), home.clone(), ".config/systemd".clone())
+        std.sys.Fs.make_dir_all(dir.clone())?
+        let blocker = app.platform.join(app.platform.host(), dir, "user".clone())
+        std.sys.write_text(blocker.clone(), "blocked".clone())?
+        let edit_code = app.schedule.run(["edit".clone(), "nightly".clone(), "--when".clone(), "daily 04:00".clone()])
+        assert edit_code != 0u8
+        r.enabled = false
+        assert app.schedule.store_config(app.schedule.config_path(home.clone()), app.schedule.Config { rules: [r.clone()] })
+        let enable_code = app.schedule.run(["enable".clone(), "nightly".clone()])
+        assert enable_code != 0u8
+    }
+}
+
+test "schedule append log preserves existing entries and appends parsable lines" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-sched-append")?
+        defer t.close()?
+        let state = t.path().clone()
+        let logp = app.schedule.log_path_in(state.clone())
+        std.sys.write_text(logp.clone(), "{\"ts\":\"t0\",\"schedule_run_id\":\"r0\",\"rule\":\"nightly\",\"dry_run\":true,\"status\":\"ok\",\"freed_bytes\":0,\"planned_bytes\":0,\"items\":0,\"budget_skipped\":0,\"exit_code\":0,\"errors\":[]}\n".clone())?
+        let e1 = app.schedule.ScheduleLogEntry { ts: "t1".clone(), schedule_run_id: "r1".clone(), rule: "nightly".clone(), dry_run: true, status: "ok".clone(), freed_bytes: 1u64, planned_bytes: 2u64, items: 3u64, budget_skipped: 4u64, exit_code: 0u64, errors: [] }
+        let e2 = app.schedule.ScheduleLogEntry { ts: "t2".clone(), schedule_run_id: "r2".clone(), rule: "weekly".clone(), dry_run: false, status: "partial".clone(), freed_bytes: 5u64, planned_bytes: 6u64, items: 7u64, budget_skipped: 8u64, exit_code: 4u64, errors: ["warn".clone()] }
+        app.schedule.append_log_at(state.clone(), e1)
+        app.schedule.append_log_at(state.clone(), e2)
+        let logs = app.schedule.read_logs_at(state.clone())
+        assert logs.len() == 3u64
+        assert logs[0].ts == "t0" && logs[0].schedule_run_id == "r0"
+        assert logs[1].ts == "t1" && logs[1].schedule_run_id == "r1" && logs[1].freed_bytes == 1u64
+        assert logs[2].ts == "t2" && logs[2].rule == "weekly" && logs[2].errors[0] == "warn"
+        let text = std.sys.Fs.read_text(logp.clone())?
+        assert text.ends_with("\n".clone())
     }
 }

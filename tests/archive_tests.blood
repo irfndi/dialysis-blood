@@ -267,6 +267,52 @@ test "analyze includes archives only when requested" {
     }
 }
 
+test "analyze archive discovery keeps sorted order and root-level archives" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-archive-order")?
+        defer t.close()?
+        let root = t.path()
+        let sub = app.catalog.join2(root.clone(), "sub".clone())
+        let deep = app.catalog.join2(sub.clone(), "deep".clone())
+        std.sys.Fs.make_dir_all(deep.clone())?
+        let a_zip = app.catalog.join2(root.clone(), "a.zip".clone())
+        let m_zip = app.catalog.join2(sub.clone(), "m.zip".clone())
+        let z_zip = app.catalog.join2(deep.clone(), "z.zip".clone())
+        let txt = app.catalog.join2(deep.clone(), "note.txt".clone())
+        write_file(a_zip.clone(), zip_fixture())
+        write_file(m_zip.clone(), zip_fixture())
+        write_file(z_zip.clone(), zip_fixture())
+        write_file(txt, Vec.new<u8>())
+        let r = app.commands.analyze_dir_full(root.clone(), 4u64, 10u64, 5u64, false, true)
+        assert r.archives.len() == 3u64
+        assert r.archives[0].path == a_zip
+        assert r.archives[1].path == z_zip
+        assert r.archives[2].path == m_zip
+        let direct = app.archive.scan_tree(root.clone(), 5u64)
+        assert direct.len() == 3u64
+        assert direct[0].path == a_zip && direct[1].path == z_zip && direct[2].path == m_zip
+    }
+}
+
+test "analyze archive discovery reaches depth-65 children" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-archive-depth")?
+        defer t.close()?
+        let dir = t.path()
+        let i: u64 = 0
+        while i < 64u64 {
+            dir = app.catalog.join2(dir.clone(), "d".clone())
+            i += 1u64
+        }
+        std.sys.Fs.make_dir_all(dir.clone())?
+        let archive = app.catalog.join2(dir.clone(), "deep.zip".clone())
+        write_file(archive.clone(), zip_fixture())
+        let r = app.commands.analyze_dir_full(t.path(), 100u64, 10u64, 5u64, false, true)
+        assert r.archives.len() == 1u64
+        assert r.archives[0].path == archive
+    }
+}
+
 fn hex_digit(b: u8) -> u64 {
     if b >= 48u8 && b <= 57u8 { return (b - 48u8).to_u64() }
     if b >= 97u8 && b <= 102u8 { return (b - 97u8).to_u64() + 10u64 }
