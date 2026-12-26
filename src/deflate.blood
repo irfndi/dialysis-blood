@@ -1,5 +1,7 @@
 namespace app.deflate
 
+const HUFF_BITS: u64 = 11u64
+
 // Shared DEFLATE decoder: raw streams for gzip/archive parsing and zlib
 // streams for PNG decoding. The raw path reports cap/error details; the zlib
 // wrapper maps every failure to None.
@@ -15,6 +17,7 @@ struct BitState {
 struct Huff {
     counts: Vec<u64>,
     symbols: Vec<u64>,
+    table: Vec<u64>,
 }
 
 pub struct InflateOut {
@@ -34,7 +37,7 @@ fn bit_fill(mut s: BitState, data: Vec<u8>) {
 
 fn take_bits(mut s: BitState, data: Vec<u8>, n: u64) -> u64 {
     if n == 0u64 { return 0u64 }
-    bit_fill(mut s, data)
+    if s.bitcnt < n { bit_fill(mut s, data) }
     if s.bitcnt < n {
         s.ok = false
         return 0u64
@@ -44,6 +47,16 @@ fn take_bits(mut s: BitState, data: Vec<u8>, n: u64) -> u64 {
     s.bitbuf = s.bitbuf >> n.to_u32()
     s.bitcnt -= n
     v
+}
+
+fn reverse_bits(x: u64, n: u64) -> u64 {
+    let out: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        out = (out << 1u64) | ((x >> i.to_u32()) & 1u64)
+        i += 1u64
+    }
+    out
 }
 
 fn build_huff(lengths: Vec<u64>) -> Huff {
@@ -59,6 +72,7 @@ fn build_huff(lengths: Vec<u64>) -> Huff {
         total += counts[li]
         li += 1u64
     }
+    let fill_offs = offs.clone()
     let symbols = Vec.filled<u64>(total, 0u64)
     let si: u64 = 0
     for l in lengths {
@@ -68,10 +82,45 @@ fn build_huff(lengths: Vec<u64>) -> Huff {
         }
         si += 1u64
     }
-    Huff { counts, symbols }
+    let table = Vec.filled<u64>(1u64 << HUFF_BITS.to_u32(), 0u64)
+    let code: u64 = 0
+    let len: u64 = 1
+    while len <= HUFF_BITS {
+        let cnt = counts[len]
+        let idx = fill_offs[len]
+        let j: u64 = 0
+        while j < cnt {
+            let symv = symbols[idx + j]
+            let rev = reverse_bits(code + j, len)
+            let span = 1u64 << (HUFF_BITS - len).to_u32()
+            let k: u64 = 0
+            while k < span {
+                table[rev | (k << len.to_u32())] = (len << 16u64) | symv
+                k += 1u64
+            }
+            j += 1u64
+        }
+        code = (code + cnt) * 2u64
+        len += 1u64
+    }
+    Huff { counts, symbols, table }
 }
 
 fn huff_decode(mut s: BitState, data: Vec<u8>, h: Huff) -> u64 {
+    if s.bitcnt < 15u64 { bit_fill(mut s, data) }
+    if h.table.len() >= (1u64 << HUFF_BITS.to_u32()) {
+        let entry = h.table[s.bitbuf & ((1u64 << HUFF_BITS.to_u32()) - 1u64)]
+        if entry != 0u64 {
+            let l = entry >> 16u64
+            if l > s.bitcnt {
+                s.ok = false
+                return std.u64.MAX
+            }
+            s.bitbuf = s.bitbuf >> l.to_u32()
+            s.bitcnt -= l
+            return entry & 65535u64
+        }
+    }
     let code: u64 = 0
     let first: u64 = 0
     let index: u64 = 0
@@ -211,8 +260,8 @@ pub fn inflate_raw(data: Vec<u8>, start: u64, max_out: u64) -> InflateOut {
             }
             continue
         }
-        let lit = Huff { counts: Vec.new<u64>(), symbols: Vec.new<u64>() }
-        let dist = Huff { counts: Vec.new<u64>(), symbols: Vec.new<u64>() }
+        let lit = Huff { counts: Vec.new<u64>(), symbols: Vec.new<u64>(), table: Vec.new<u64>() }
+        let dist = Huff { counts: Vec.new<u64>(), symbols: Vec.new<u64>(), table: Vec.new<u64>() }
         let tl = lit
         let td = dist
         if btype == 1u64 {
@@ -256,13 +305,15 @@ pub fn inflate_raw(data: Vec<u8>, start: u64, max_out: u64) -> InflateOut {
                     break
                 }
                 let base = out.len() - distance
+                let room = max_out - out.len()
+                let take = if length < room { length } else { room }
                 let k: u64 = 0
-                while k < length {
-                    if out.len() >= max_out { capped = true; break }
+                while k < take {
                     let b = out[base + k]
                     out.push(b)
                     k += 1u64
                 }
+                if take < length { capped = true; break }
             }
         }
         if !s.ok { break }
