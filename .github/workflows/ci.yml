@@ -23,6 +23,11 @@ jobs:
       - name: Coverage matrix matches summary
         run: python3 scripts/measure-coverage.py --check
 
+      - name: Workflow and packaging guards
+        run: |
+          bash scripts/check-workflows.sh
+          bash scripts/check-packaging-aliases.sh
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
