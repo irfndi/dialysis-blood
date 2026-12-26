@@ -1,7 +1,5 @@
 namespace app.deflate
 
-const HUFF_BITS: u64 = 11u64
-
 // Shared DEFLATE decoder: raw streams for gzip/archive parsing and zlib
 // streams for PNG decoding. The raw path reports cap/error details; the zlib
 // wrapper maps every failure to None.
@@ -13,6 +11,9 @@ struct BitState {
     bitcnt: u64,
     ok: bool,
 }
+
+const HUFF_ROOT_BITS: u64 = 9u64
+const HUFF_ROOT_SIZE: u64 = 512u64
 
 struct Huff {
     counts: Vec<u64>,
@@ -49,11 +50,11 @@ fn take_bits(mut s: BitState, data: Vec<u8>, n: u64) -> u64 {
     v
 }
 
-fn reverse_bits(x: u64, n: u64) -> u64 {
+fn reverse_low_bits(code: u64, bits: u64) -> u64 {
     let out: u64 = 0
     let i: u64 = 0
-    while i < n {
-        out = (out << 1u64) | ((x >> i.to_u32()) & 1u64)
+    while i < bits {
+        out = (out << 1u64) | ((code >> i.to_u32()) & 1u64)
         i += 1u64
     }
     out
@@ -72,53 +73,58 @@ fn build_huff(lengths: Vec<u64>) -> Huff {
         total += counts[li]
         li += 1u64
     }
-    let fill_offs = offs.clone()
     let symbols = Vec.filled<u64>(total, 0u64)
+    let next_code = Vec.filled<u64>(16u64, 0u64)
+    let code: u64 = 0
+    let bi: u64 = 1
+    while bi < 16u64 {
+        code = (code + counts[bi - 1u64]) << 1u64
+        next_code[bi] = code
+        bi += 1u64
+    }
+    let table = Vec.filled<u64>(HUFF_ROOT_SIZE, 0u64)
+    let valid = true
+    let avail: u64 = 1
+    let vb: u64 = 1
+    while vb < 16u64 {
+        avail = avail << 1u64
+        let c = counts[vb]
+        if c > avail { valid = false; break }
+        avail -= c
+        vb += 1u64
+    }
     let si: u64 = 0
     for l in lengths {
         if l > 0u64 && l < 16u64 {
             symbols[offs[l]] = si
             offs[l] = offs[l] + 1u64
+            if valid && l <= HUFF_ROOT_BITS {
+                let c = next_code[l]
+                next_code[l] = c + 1u64
+                let entry = (l << 16u64) | si
+                let rev = reverse_low_bits(c, l)
+                let step = 1u64 << l.to_u32()
+                let idx = rev
+                while idx < HUFF_ROOT_SIZE {
+                    table[idx] = entry
+                    idx += step
+                }
+            }
         }
         si += 1u64
-    }
-    let table = Vec.filled<u64>(1u64 << HUFF_BITS.to_u32(), 0u64)
-    let code: u64 = 0
-    let len: u64 = 1
-    while len <= HUFF_BITS {
-        let cnt = counts[len]
-        let idx = fill_offs[len]
-        let j: u64 = 0
-        while j < cnt {
-            let symv = symbols[idx + j]
-            let rev = reverse_bits(code + j, len)
-            let span = 1u64 << (HUFF_BITS - len).to_u32()
-            let k: u64 = 0
-            while k < span {
-                table[rev | (k << len.to_u32())] = (len << 16u64) | symv
-                k += 1u64
-            }
-            j += 1u64
-        }
-        code = (code + cnt) * 2u64
-        len += 1u64
     }
     Huff { counts, symbols, table }
 }
 
 fn huff_decode(mut s: BitState, data: Vec<u8>, h: Huff) -> u64 {
-    if s.bitcnt < 15u64 { bit_fill(mut s, data) }
-    if h.table.len() >= (1u64 << HUFF_BITS.to_u32()) {
-        let entry = h.table[s.bitbuf & ((1u64 << HUFF_BITS.to_u32()) - 1u64)]
-        if entry != 0u64 {
-            let l = entry >> 16u64
-            if l > s.bitcnt {
-                s.ok = false
-                return std.u64.MAX
-            }
+    if s.bitcnt < HUFF_ROOT_BITS { bit_fill(mut s, data) }
+    if s.bitcnt >= HUFF_ROOT_BITS {
+        let e = h.table[(s.bitbuf & (HUFF_ROOT_SIZE - 1u64)).to_u32().to_u64()]
+        if e != 0u64 {
+            let l = e >> 16u64
             s.bitbuf = s.bitbuf >> l.to_u32()
             s.bitcnt -= l
-            return entry & 65535u64
+            return e & 65535u64
         }
     }
     let code: u64 = 0

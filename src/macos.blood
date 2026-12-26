@@ -10,21 +10,12 @@ namespace app.macos
 // removals to the Trash unless --permanent is given.
 
 @derive(std.Json)
-pub struct MacItem {
-    pub category: str,
-    pub path: str,
-    pub bytes: u64,
-    pub status: str,
-    pub reason: str,
-}
-
-@derive(std.Json)
 pub struct MacReport {
     pub command: str,
     pub os: str,
     pub dry_run: bool,
     pub total_bytes: u64,
-    pub items: Vec<MacItem>,
+    pub items: Vec<app.mole_shared.Item>,
     pub refusals: u64,
 }
 
@@ -36,38 +27,10 @@ pub struct OptAction {
     pub detail: str,
 }
 
-fn out(s: str) needs { std.sys.Stdio } {
-    app.compat.out_text(s)
-}
-
-fn eprint(line: str) needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln(line)
-}
-
-fn join(a: str, b: str) -> str {
-    app.platform.join(app.platform.host(), a, b)
-}
-
-fn home_path(home: str, rel: str) -> str {
-    join(home.clone(), rel.clone())
-}
-
-fn parent_of(path: str) -> str {
-    try { std.path.parent_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "".clone() }
-}
-
-fn basename(path: str) -> str {
-    try { std.path.file_name_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "".clone() }
-}
-
-fn path_exists(path: str) -> bool needs { std.sys.Fs } {
-    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
-}
-
 fn expand_home(raw: str, home: str) -> str {
     let s = raw.clone()
     if s.starts_with("~/") {
-        s = join(home.clone(), s[2u64..s.len()].clone())
+        s = app.mole_shared.join(home.clone(), s[2u64..s.len()].clone())
     } else if s == "~" {
         s = home.clone()
     }
@@ -76,83 +39,13 @@ fn expand_home(raw: str, home: str) -> str {
     s
 }
 
-fn read_at_bytes(path: str, offset: u64, max: u64) -> Vec<u8> needs { std.sys.Fs } {
-    let outb = Vec.new<u8>()
-    let fd = try { std.sys.Fs.open(path.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => return outb }
-    defer std.sys.Fs.close_quiet(move fd)
-    let buf = std.bytes.Bytes.with_capacity(max)
-    let got = try { std.sys.Fs.read_at(fd, offset, max, mut buf)? } catch { std.sys.IoError { .. } => return outb }
-    if got == 0u64 { return outb }
-    let view = buf.view_of()
-    let i: u64 = 0
-    while i < view.len() && i < got {
-        outb.push(view[i])
-        i += 1u64
-    }
-    outb
-}
-
 fn concat(a: str, b: str) -> str {
     let s = a.clone()
     s.push(b)
     s
 }
 
-fn prompt_yes(question: str) -> bool needs { std.sys.Stdio } {
-    let res = try { std.sys.Stdio.write_out(std.bytes.of_str(question))? } catch { std.sys.IoError { .. } => return false }
-    let _ = res
-    let buf = std.bytes.Bytes.new()
-    let n = try { std.sys.Stdio.read_in(mut buf)? } catch { std.sys.IoError { .. } => return false }
-    if n == 0u64 { return false }
-    let text = try { buf.to_str()? } catch { std.Malformed { .. } => return false }
-    let t = text.trim()
-    t == "y" || t == "Y" || t == "yes"
-}
-
-fn load_whitelists(home: str) -> app.safety.Whitelist needs { std.sys.Fs } {
-    let own = app.safety.load_whitelist(home.clone())
-    if !own.ok { return own }
-    let mole = app.mole.load_whitelist(home.clone())
-    if !mole.ok { return app.safety.Whitelist { ok: false, entries: [] } }
-    let entries = Vec.new<str>()
-    for e in own.entries { entries.push(e.clone()) }
-    for e in mole.entries { entries.push(e.clone()) }
-    app.safety.Whitelist { ok: true, entries }
-}
-
-fn validate_target(path: str, root: str, home: str, entries: Vec<str>) -> (bool, str) needs { std.sys.Fs } {
-    if app.safety.is_whitelisted(path.clone(), entries.clone()) { return (false, "whitelisted".clone()) }
-    let v = app.safety.validate_candidate(path.clone(), root.clone(), home.clone())
-    if !v.allowed { return (false, v.reason.clone()) }
-    (true, "")
-}
-
-fn delete_candidate(path: str, root: str, home: str, permanent: bool, entries: Vec<str>) -> (bool, str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
-    let check = validate_target(path.clone(), root.clone(), home.clone(), entries)
-    if !check.0 { return (false, check.1.clone()) }
-    if permanent {
-        return app.catalog.remove_path(path, root, home)
-    }
-    app.catalog.move_to_trash(path, home)
-}
-
-fn sum_status_bytes(items: Vec<MacItem>, wanted: str) -> u64 {
-    let total: u64 = 0
-    for it in items {
-        if it.status == wanted { total += it.bytes }
-    }
-    total
-}
-
-fn count_status(items: Vec<MacItem>, wanted: str) -> u64 {
-    let n: u64 = 0
-    for it in items {
-        if it.status == wanted { n += 1u64 }
-    }
-    n
-}
-
-fn count_refusals(items: Vec<MacItem>) -> u64 {
+fn count_refusals(items: Vec<app.mole_shared.Item>) -> u64 {
     let n: u64 = 0
     for it in items {
         if it.status == "refused" { n += 1u64 }
@@ -161,7 +54,7 @@ fn count_refusals(items: Vec<MacItem>) -> u64 {
 }
 
 fn refresh_totals(report: MacReport) -> MacReport {
-    let planned = sum_status_bytes(report.items.clone(), "planned".clone())
+    let planned = app.mole_shared.sum_status_bytes(report.items.clone(), "planned".clone())
     MacReport { command: report.command.clone(), os: report.os.clone(), dry_run: report.dry_run, total_bytes: planned, items: report.items.clone(), refusals: count_refusals(report.items.clone()) }
 }
 
@@ -171,7 +64,7 @@ fn print_report(title: str, report: MacReport) needs { std.sys.Stdio } {
     head.push(app.platform.title(app.platform.host()))
     if report.dry_run { head.push(" · dry run") }
     head.push("\n")
-    out(head)
+    app.mole_shared.out(head)
     for it in report.items {
         let line = "  ".clone()
         line.push(it.status.clone())
@@ -187,33 +80,12 @@ fn print_report(title: str, report: MacReport) needs { std.sys.Stdio } {
             line.push(")")
         }
         line.push("\n")
-        out(line)
+        app.mole_shared.out(line)
     }
     let footer = "Total: ".clone()
     footer.push(app.commands.format_bytes(report.total_bytes))
     footer.push("\n")
-    out(footer)
-}
-
-fn log_item(home: str, run_id: str, ts: str, command: str, category: str, path: str, bytes: u64, result: str, reason: str) needs { std.sys.Fs, std.sys.Env } {
-    if !app.history.logging_enabled() { return }
-    let state_dir = app.safety.user_state_dir(home)
-    let entry = app.history.HistoryEntry {
-        ts: ts.clone()
-        run_id: run_id.clone()
-        command: command.clone()
-        category: category.clone()
-        path: path.clone()
-        bytes
-        result: result.clone()
-        reason: reason.clone()
-    }
-    app.history.append_entry(state_dir, entry)
-}
-
-fn flag_u64(v: str) -> Option<u64> {
-    let n = try { std.num.parse_u64(v.trim())? } catch { _ => return .None }
-    .Some(n)
+    app.mole_shared.out(footer)
 }
 
 // ---------------------------------------------------------------------------
@@ -238,14 +110,14 @@ pub fn installer_kind(name: str) -> str {
 pub fn installer_header_ok(path: str, kind: str, len: u64) -> bool needs { std.sys.Fs } {
     if kind == "dmg" {
         if len < 512u64 { return false }
-        let b = read_at_bytes(path.clone(), len - 512u64, 4u64)
+        let b = app.mole_shared.read_at_bytes(path.clone(), len - 512u64, 4u64)
         return b.len() == 4u64 && b[0] == 107u8 && b[1] == 111u8 && b[2] == 108u8 && b[3] == 121u8
     }
     if kind == "iso" {
-        let b = read_at_bytes(path.clone(), 32769u64, 5u64)
+        let b = app.mole_shared.read_at_bytes(path.clone(), 32769u64, 5u64)
         return b.len() == 5u64 && b[0] == 67u8 && b[1] == 68u8 && b[2] == 48u8 && b[3] == 48u8 && b[4] == 49u8
     }
-    let b = read_at_bytes(path.clone(), 0u64, 8u64)
+    let b = app.mole_shared.read_at_bytes(path.clone(), 0u64, 8u64)
     if kind == "pkg" || kind == "xip" {
         let xar = b.len() >= 4u64 && b[0] == 120u8 && b[1] == 97u8 && b[2] == 114u8 && b[3] == 33u8
         let zip = b.len() >= 4u64 && b[0] == 80u8 && b[1] == 75u8 && b[2] == 3u8 && b[3] == 4u8
@@ -259,17 +131,17 @@ fn default_installer_roots(home: str) -> Vec<str> needs { std.sys.Fs } {
     let roots = Vec.new<str>()
     let names = ["Downloads", "Desktop"]
     for n in names {
-        let p = home_path(home.clone(), n.clone())
-        if path_exists(p.clone()) { roots.push(p) }
+        let p = app.mole_shared.home_path(home.clone(), n.clone())
+        if app.mole_shared.path_exists(p.clone()) { roots.push(p) }
     }
     roots
 }
 
-fn scan_installer_root(root: str, home: str, entries: Vec<str>, mut items: Vec<MacItem>) needs { std.sys.Fs } {
-    if !path_exists(root.clone()) { return }
+fn scan_installer_root(root: str, home: str, entries: Vec<str>, mut items: Vec<app.mole_shared.Item>) needs { std.sys.Fs } {
+    if !app.mole_shared.path_exists(root.clone()) { return }
     let vr = app.safety.validate_root(root.clone(), home.clone())
     if !vr.allowed {
-        items.push(MacItem { category: "installer".clone(), path: root.clone(), bytes: 0u64, status: "refused".clone(), reason: vr.reason.clone() })
+        items.push(app.mole_shared.Item { category: "installer".clone(), path: root.clone(), bytes: 0u64, status: "refused".clone(), reason: vr.reason.clone() })
         return
     }
     let listing = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => return }
@@ -279,25 +151,25 @@ fn scan_installer_root(root: str, home: str, entries: Vec<str>, mut items: Vec<M
         count += 1u64
         let kind = installer_kind(e.name.clone())
         if kind.is_empty() { continue }
-        let path = join(root.clone(), e.name.clone())
+        let path = app.mole_shared.join(root.clone(), e.name.clone())
         let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => continue }
         if st.kind != .File { continue }
         if st.len == 0u64 { continue }
         if app.safety.is_whitelisted(path.clone(), entries.clone()) {
-            items.push(MacItem { category: "installer".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "whitelisted".clone() })
+            items.push(app.mole_shared.Item { category: "installer".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "whitelisted".clone() })
             continue
         }
         if !installer_header_ok(path.clone(), kind.clone(), st.len) {
-            items.push(MacItem { category: "installer".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "invalid installer header".clone() })
+            items.push(app.mole_shared.Item { category: "installer".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "invalid installer header".clone() })
             continue
         }
-        let check = validate_target(path.clone(), root.clone(), home.clone(), entries.clone())
+        let check = app.mole_shared.validate_target(path.clone(), root.clone(), home.clone(), entries.clone())
         if !check.0 {
             let status = if check.1 == "whitelisted" { "skipped".clone() } else { "refused".clone() }
-            items.push(MacItem { category: "installer".clone(), path: path.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
+            items.push(app.mole_shared.Item { category: "installer".clone(), path: path.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
             continue
         }
-        items.push(MacItem { category: "installer".clone(), path: path.clone(), bytes: st.len, status: "planned".clone(), reason: kind.clone() })
+        items.push(app.mole_shared.Item { category: "installer".clone(), path: path.clone(), bytes: st.len, status: "planned".clone(), reason: kind.clone() })
     }
 }
 
@@ -320,31 +192,31 @@ pub fn installers_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
             json = true
         } else if a == "--path" {
             if i + 1u64 >= args.len() {
-                eprint("installers: missing value for --path\n".clone())
+                app.mole_shared.eprint("installers: missing value for --path\n".clone())
                 return 1u8
             }
             custom_roots.push(args[i + 1u64].clone())
             i += 1u64
         } else if a == "--help" || a == "-h" {
-            out("Usage: dialysis installers [--dry-run|-n] [--yes|-y] [--permanent] [--path DIR] [--json]\n\nFinds macOS installers (.dmg/.pkg/.mpkg/.iso/.xip) in ~/Downloads, ~/Desktop or explicit --path directories, validates their header, and moves them to the Trash (or deletes with --permanent).\n".clone())
+            app.mole_shared.out("Usage: dialysis installers [--dry-run|-n] [--yes|-y] [--permanent] [--path DIR] [--json]\n\nFinds macOS installers (.dmg/.pkg/.mpkg/.iso/.xip) in ~/Downloads, ~/Desktop or explicit --path directories, validates their header, and moves them to the Trash (or deletes with --permanent).\n".clone())
             return 0u8
         } else {
             let m = "installers: unknown option: ".clone()
             m.push(a.clone())
             m.push("\n")
-            eprint(m)
+            app.mole_shared.eprint(m)
             return 1u8
         }
         i += 1u64
     }
     let home = app.safety.user_home()
     if home.is_empty() {
-        eprint("installers: HOME is not set\n".clone())
+        app.mole_shared.eprint("installers: HOME is not set\n".clone())
         return 1u8
     }
-    let wl = load_whitelists(home.clone())
+    let wl = app.mole_shared.load_whitelists(home.clone())
     if !wl.ok {
-        eprint("installers: whitelist file exists but is unreadable; refusing to run\n".clone())
+        app.mole_shared.eprint("installers: whitelist file exists but is unreadable; refusing to run\n".clone())
         return 1u8
     }
     let roots = Vec.new<str>()
@@ -353,64 +225,64 @@ pub fn installers_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
     } else {
         for r in default_installer_roots(home.clone()) { roots.push(r.clone()) }
     }
-    let items = Vec.new<MacItem>()
+    let items = Vec.new<app.mole_shared.Item>()
     for r in roots {
         if r.is_empty() || app.safety.has_control(r.clone()) || r.contains("..") || !app.safety.is_absolute_on(app.platform.host(), r.clone()) {
-            items.push(MacItem { category: "installer".clone(), path: r.clone(), bytes: 0u64, status: "refused".clone(), reason: "invalid scan root".clone() })
+            items.push(app.mole_shared.Item { category: "installer".clone(), path: r.clone(), bytes: 0u64, status: "refused".clone(), reason: "invalid scan root".clone() })
             continue
         }
         scan_installer_root(r, home.clone(), wl.entries.clone(), mut items)
     }
     let report = refresh_totals(MacReport { command: "installers".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: dry, total_bytes: 0u64, items: items.clone(), refusals: 0u64 })
     if dry {
-        if json { out(std.json.encode(report.clone())) } else { print_report("dialysis installers".clone(), report.clone()) }
-        if json { out("\n".clone()) }
+        if json { app.mole_shared.out(std.json.encode(report.clone())) } else { print_report("dialysis installers".clone(), report.clone()) }
+        if json { app.mole_shared.out("\n".clone()) }
         if report.refusals > 0u64 { return 3u8 }
         return 0u8
     }
-    if count_status(report.items.clone(), "planned".clone()) == 0u64 {
-        if json { out(std.json.encode(report.clone())) } else { print_report("dialysis installers".clone(), report.clone()) }
-        if json { out("\n".clone()) }
+    if app.mole_shared.count_status(report.items.clone(), "planned".clone()) == 0u64 {
+        if json { app.mole_shared.out(std.json.encode(report.clone())) } else { print_report("dialysis installers".clone(), report.clone()) }
+        if json { app.mole_shared.out("\n".clone()) }
         if report.refusals > 0u64 { return 3u8 }
         return 0u8
     }
     if !yes && !std.sys.Stdio.is_tty(0) {
-        eprint("installers: refusing to remove without --yes in non-interactive mode\n".clone())
+        app.mole_shared.eprint("installers: refusing to remove without --yes in non-interactive mode\n".clone())
         return 3u8
     }
     if !yes {
         print_report("dialysis installers".clone(), report.clone())
-        if !prompt_yes("Move these installer files to the Trash? [y/N] ".clone()) {
-            out("Aborted.\n".clone())
+        if !app.mole_shared.prompt_yes("Move these installer files to the Trash? [y/N] ".clone()) {
+            app.mole_shared.out("Aborted.\n".clone())
             return 0u8
         }
     }
     let run_id = app.history.new_run_id()
     let ts = app.history.now_rfc3339()
-    let final_items = Vec.new<MacItem>()
+    let final_items = Vec.new<app.mole_shared.Item>()
     let failed = false
     for it in report.items.clone() {
         if it.status != "planned" {
             final_items.push(it.clone())
             continue
         }
-        let root = parent_of(it.path.clone())
-        let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
+        let root = app.mole_shared.parent_of(it.path.clone())
+        let (ok, reason) = app.mole_shared.delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
         if ok {
             let how = if permanent { "permanent" } else { "trash" }
-            final_items.push(MacItem { category: "installer".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
-            log_item(home.clone(), run_id.clone(), ts.clone(), "installers".clone(), "installer".clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
+            final_items.push(app.mole_shared.Item { category: "installer".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
+            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "installers".clone(), "installer".clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
         } else if reason == "remove failed" || reason == "cannot move to trash" {
             failed = true
-            final_items.push(MacItem { category: "installer".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
+            final_items.push(app.mole_shared.Item { category: "installer".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
         } else {
             failed = true
-            final_items.push(MacItem { category: "installer".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
+            final_items.push(app.mole_shared.Item { category: "installer".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
         }
     }
     let final_report = refresh_totals(MacReport { command: "installers".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: false, total_bytes: 0u64, items: final_items, refusals: 0u64 })
-    if json { out(std.json.encode(final_report.clone())) } else { print_report("dialysis installers".clone(), final_report.clone()) }
-    if json { out("\n".clone()) }
+    if json { app.mole_shared.out(std.json.encode(final_report.clone())) } else { print_report("dialysis installers".clone(), final_report.clone()) }
+    if json { app.mole_shared.out("\n".clone()) }
     if final_report.refusals > 0u64 { return 3u8 }
     if failed { return 4u8 }
     0u8
@@ -462,62 +334,62 @@ fn tree_has_deploy_key(path: str, depth: u64, max_depth: u64, budget: u64) -> bo
         left -= 1u64
         if has_deploy_key_name(e.name.clone()) { return true }
         if e.kind == .Dir {
-            let child = join(path.clone(), e.name.clone())
+            let child = app.mole_shared.join(path.clone(), e.name.clone())
             if tree_has_deploy_key(child, depth + 1u64, max_depth, left) { return true }
         }
     }
     false
 }
 
-fn scan_purge_dir(dir: str, root: str, home: str, depth: u64, max_depth: u64, min_age_ns: i64, now_ns: i64, include_empty: bool, entries: Vec<str>, mut items: Vec<MacItem>) needs { std.sys.Fs } {
+fn scan_purge_dir(dir: str, root: str, home: str, depth: u64, max_depth: u64, min_age_ns: i64, now_ns: i64, include_empty: bool, entries: Vec<str>, mut items: Vec<app.mole_shared.Item>) needs { std.sys.Fs } {
     if depth > max_depth { return }
-    if depth > 0u64 && path_exists(join(dir.clone(), ".git".clone())) { return }
+    if depth > 0u64 && app.mole_shared.path_exists(app.mole_shared.join(dir.clone(), ".git".clone())) { return }
     let listing = try { std.sys.Fs.list(dir.clone())? } catch { std.sys.IoError { .. } => return }
     let n: u64 = 0
     for e in listing {
         if n >= 2000u64 { break }
         n += 1u64
         let name = e.name.clone()
-        let path = join(dir.clone(), name.clone())
+        let path = app.mole_shared.join(dir.clone(), name.clone())
         if e.kind != .Dir { continue }
         if is_artifact_name(name.clone()) {
             let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => continue }
             if st.kind != .Dir { continue }
-            if path_exists(join(path.clone(), ".git".clone())) {
-                items.push(MacItem { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "contains a nested git repository".clone() })
+            if app.mole_shared.path_exists(app.mole_shared.join(path.clone(), ".git".clone())) {
+                items.push(app.mole_shared.Item { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "contains a nested git repository".clone() })
                 continue
             }
             let age_ns = now_ns - st.modified.ns
             if age_ns < min_age_ns {
-                items.push(MacItem { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "younger than age guard".clone() })
+                items.push(app.mole_shared.Item { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "younger than age guard".clone() })
                 continue
             }
             let inner = try { std.sys.Fs.list(path.clone())? } catch { std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>() }
             if inner.len() == 0u64 && !include_empty {
-                items.push(MacItem { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "empty artifact (use --include-empty)".clone() })
+                items.push(app.mole_shared.Item { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "empty artifact (use --include-empty)".clone() })
                 continue
             }
             if path_has_sensitive_component(path.clone()) {
-                items.push(MacItem { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "deploy key guard".clone() })
+                items.push(app.mole_shared.Item { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "deploy key guard".clone() })
                 continue
             }
             if tree_has_deploy_key(path.clone(), 0u64, 4u64, 200u64) {
-                items.push(MacItem { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "deploy key guard".clone() })
+                items.push(app.mole_shared.Item { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "deploy key guard".clone() })
                 continue
             }
-            let parent = parent_of(path.clone())
+            let parent = app.mole_shared.parent_of(path.clone())
             if !parent.is_empty() && tree_has_deploy_key(parent, 0u64, 1u64, 200u64) {
-                items.push(MacItem { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "deploy key guard".clone() })
+                items.push(app.mole_shared.Item { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "deploy key guard".clone() })
                 continue
             }
-            let check = validate_target(path.clone(), root.clone(), home.clone(), entries.clone())
+            let check = app.mole_shared.validate_target(path.clone(), root.clone(), home.clone(), entries.clone())
             if !check.0 {
                 let status = if check.1 == "whitelisted" { "skipped".clone() } else { "refused".clone() }
-                items.push(MacItem { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
+                items.push(app.mole_shared.Item { category: "purge".clone(), path: path.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
                 continue
             }
             let bytes = app.catalog.measure_path(path.clone())
-            items.push(MacItem { category: "purge".clone(), path: path.clone(), bytes: bytes, status: "planned".clone(), reason: "build artifact".clone() })
+            items.push(app.mole_shared.Item { category: "purge".clone(), path: path.clone(), bytes: bytes, status: "planned".clone(), reason: "build artifact".clone() })
             continue
         }
         if name == ".git" || name == ".hg" || name == ".svn" || name == ".ssh" || name == ".gnupg" { continue }
@@ -525,18 +397,8 @@ fn scan_purge_dir(dir: str, root: str, home: str, depth: u64, max_depth: u64, mi
     }
 }
 
-fn default_purge_roots(home: str) -> Vec<str> needs { std.sys.Fs } {
-    let roots = Vec.new<str>()
-    let names = ["Projects", "Developer", "Code", "src", "workspace"]
-    for n in names {
-        let p = home_path(home.clone(), n.clone())
-        if path_exists(p.clone()) { roots.push(p) }
-    }
-    roots
-}
-
 fn load_purge_paths(home: str) -> (bool, Vec<str>) needs { std.sys.Fs } {
-    let config = home_path(home.clone(), ".config/mole/purge_paths".clone())
+    let config = app.mole_shared.home_path(home.clone(), ".config/mole/purge_paths".clone())
     let out_roots = Vec.new<str>()
     let exists = try { std.sys.Fs.exists(config.clone())? } catch { std.sys.IoError { .. } => return (false, out_roots) }
     if !exists { return (true, out_roots) }
@@ -577,29 +439,29 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
             paths_only = true
         } else if a == "--min-age-days" {
             if i + 1u64 >= args.len() {
-                eprint("purge: missing value for --min-age-days\n".clone())
+                app.mole_shared.eprint("purge: missing value for --min-age-days\n".clone())
                 return 1u8
             }
             let v = args[i + 1u64].clone()
-            if flag_u64(v.clone()) is .None {
-                eprint("purge: --min-age-days expects a non-negative integer\n".clone())
+            if app.mole_shared.parse_u64_flag(v.clone()) is .None {
+                app.mole_shared.eprint("purge: --min-age-days expects a non-negative integer\n".clone())
                 return 1u8
             }
-            let n = flag_u64(v.clone()).unwrap_or(7u64)
+            let n = app.mole_shared.parse_u64_flag(v.clone()).unwrap_or(7u64)
             if n > 3650u64 {
-                eprint("purge: --min-age-days must be 0..3650\n".clone())
+                app.mole_shared.eprint("purge: --min-age-days must be 0..3650\n".clone())
                 return 1u8
             }
             min_age_days = n
             i += 1u64
         } else if a == "--help" || a == "-h" {
-            out("Usage: dialysis purge [DIR ...] [--paths] [--dry-run|-n] [--yes|-y] [--include-empty] [--permanent] [--min-age-days N] [--json]\n\nScans project roots (explicit DIRs, ~/.config/mole/purge_paths, or ~/Projects, ~/Developer, ~/Code, ~/src, ~/workspace) for build artifacts guarded by age, nested-repo, empty and deploy-key checks. Artifacts go to the Trash unless --permanent is given.\n".clone())
+            app.mole_shared.out("Usage: dialysis purge [DIR ...] [--paths] [--dry-run|-n] [--yes|-y] [--include-empty] [--permanent] [--min-age-days N] [--json]\n\nScans project roots (explicit DIRs, ~/.config/mole/purge_paths, or ~/Projects, ~/Developer, ~/Code, ~/src, ~/workspace) for build artifacts guarded by age, nested-repo, empty and deploy-key checks. Artifacts go to the Trash unless --permanent is given.\n".clone())
             return 0u8
         } else if a.starts_with("-") {
             let m = "purge: unknown option: ".clone()
             m.push(a.clone())
             m.push("\n")
-            eprint(m)
+            app.mole_shared.eprint(m)
             return 1u8
         } else {
             roots.push(expand_home(a.clone(), app.safety.user_home()))
@@ -608,22 +470,22 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
     }
     let home = app.safety.user_home()
     if home.is_empty() {
-        eprint("purge: HOME is not set\n".clone())
+        app.mole_shared.eprint("purge: HOME is not set\n".clone())
         return 1u8
     }
     let (ok_paths, configured) = load_purge_paths(home.clone())
     if !ok_paths {
-        eprint("purge: cannot read ~/.config/mole/purge_paths; refusing to guess\n".clone())
+        app.mole_shared.eprint("purge: cannot read ~/.config/mole/purge_paths; refusing to guess\n".clone())
         return 1u8
     }
     if paths_only {
         let head = "purge roots\n".clone()
-        out(head)
+        app.mole_shared.out(head)
         for r in configured.clone() {
             let line = "  ".clone()
             line.push(r.clone())
             line.push("\n")
-            out(line)
+            app.mole_shared.out(line)
         }
         return 0u8
     }
@@ -633,79 +495,79 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
     } else if configured.len() > 0u64 {
         for r in configured { scan_roots.push(r.clone()) }
     } else {
-        for r in default_purge_roots(home.clone()) { scan_roots.push(r.clone()) }
+        for r in app.mole_shared.default_purge_roots(home.clone()) { scan_roots.push(r.clone()) }
     }
-    let wl = load_whitelists(home.clone())
+    let wl = app.mole_shared.load_whitelists(home.clone())
     if !wl.ok {
-        eprint("purge: whitelist file exists but is unreadable; refusing to run\n".clone())
+        app.mole_shared.eprint("purge: whitelist file exists but is unreadable; refusing to run\n".clone())
         return 1u8
     }
-    let items = Vec.new<MacItem>()
+    let items = Vec.new<app.mole_shared.Item>()
     let now_ns = std.sys.Clock.wall().ns
     let min_age_ns = min_age_days.to_i64() * 24i64 * 3600i64 * 1000000000i64
     for r in scan_roots {
         let clean_root = r.clone()
         if clean_root.is_empty() || app.safety.has_control(clean_root.clone()) || clean_root.contains("..") || !app.safety.is_absolute_on(app.platform.host(), clean_root.clone()) {
-            items.push(MacItem { category: "purge".clone(), path: clean_root.clone(), bytes: 0u64, status: "refused".clone(), reason: "invalid scan root".clone() })
+            items.push(app.mole_shared.Item { category: "purge".clone(), path: clean_root.clone(), bytes: 0u64, status: "refused".clone(), reason: "invalid scan root".clone() })
             continue
         }
         let vr = app.safety.validate_root(clean_root.clone(), home.clone())
         if !vr.allowed {
-            items.push(MacItem { category: "purge".clone(), path: clean_root.clone(), bytes: 0u64, status: "refused".clone(), reason: vr.reason.clone() })
+            items.push(app.mole_shared.Item { category: "purge".clone(), path: clean_root.clone(), bytes: 0u64, status: "refused".clone(), reason: vr.reason.clone() })
             continue
         }
         scan_purge_dir(clean_root.clone(), clean_root.clone(), home.clone(), 0u64, 8u64, min_age_ns, now_ns, include_empty, wl.entries.clone(), mut items)
     }
     let report = refresh_totals(MacReport { command: "purge".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: dry, total_bytes: 0u64, items: items.clone(), refusals: 0u64 })
     if dry {
-        if json { out(std.json.encode(report.clone())) } else { print_report("dialysis purge".clone(), report.clone()) }
-        if json { out("\n".clone()) }
+        if json { app.mole_shared.out(std.json.encode(report.clone())) } else { print_report("dialysis purge".clone(), report.clone()) }
+        if json { app.mole_shared.out("\n".clone()) }
         if report.refusals > 0u64 { return 3u8 }
         return 0u8
     }
-    if count_status(report.items.clone(), "planned".clone()) == 0u64 {
-        if json { out(std.json.encode(report.clone())) } else { print_report("dialysis purge".clone(), report.clone()) }
-        if json { out("\n".clone()) }
+    if app.mole_shared.count_status(report.items.clone(), "planned".clone()) == 0u64 {
+        if json { app.mole_shared.out(std.json.encode(report.clone())) } else { print_report("dialysis purge".clone(), report.clone()) }
+        if json { app.mole_shared.out("\n".clone()) }
         if report.refusals > 0u64 { return 3u8 }
         return 0u8
     }
     if !yes && !std.sys.Stdio.is_tty(0) {
-        eprint("purge: refusing to remove without --yes in non-interactive mode\n".clone())
+        app.mole_shared.eprint("purge: refusing to remove without --yes in non-interactive mode\n".clone())
         return 3u8
     }
     if !yes {
         print_report("dialysis purge".clone(), report.clone())
-        if !prompt_yes("Move these project artifacts to the Trash? [y/N] ".clone()) {
-            out("Aborted.\n".clone())
+        if !app.mole_shared.prompt_yes("Move these project artifacts to the Trash? [y/N] ".clone()) {
+            app.mole_shared.out("Aborted.\n".clone())
             return 0u8
         }
     }
     let run_id = app.history.new_run_id()
     let ts = app.history.now_rfc3339()
-    let final_items = Vec.new<MacItem>()
+    let final_items = Vec.new<app.mole_shared.Item>()
     let failed = false
     for it in report.items.clone() {
         if it.status != "planned" {
             final_items.push(it.clone())
             continue
         }
-        let root = parent_of(it.path.clone())
-        let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
+        let root = app.mole_shared.parent_of(it.path.clone())
+        let (ok, reason) = app.mole_shared.delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
         if ok {
             let how = if permanent { "permanent" } else { "trash" }
-            final_items.push(MacItem { category: "purge".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
-            log_item(home.clone(), run_id.clone(), ts.clone(), "purge".clone(), "purge".clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
+            final_items.push(app.mole_shared.Item { category: "purge".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
+            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "purge".clone(), "purge".clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
         } else if reason == "remove failed" || reason == "cannot move to trash" {
             failed = true
-            final_items.push(MacItem { category: "purge".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
+            final_items.push(app.mole_shared.Item { category: "purge".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
         } else {
             failed = true
-            final_items.push(MacItem { category: "purge".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
+            final_items.push(app.mole_shared.Item { category: "purge".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
         }
     }
     let final_report = refresh_totals(MacReport { command: "purge".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: false, total_bytes: 0u64, items: final_items, refusals: 0u64 })
-    if json { out(std.json.encode(final_report.clone())) } else { print_report("dialysis purge".clone(), final_report.clone()) }
-    if json { out("\n".clone()) }
+    if json { app.mole_shared.out(std.json.encode(final_report.clone())) } else { print_report("dialysis purge".clone(), final_report.clone()) }
+    if json { app.mole_shared.out("\n".clone()) }
     if final_report.refusals > 0u64 { return 3u8 }
     if failed { return 4u8 }
     0u8
@@ -742,29 +604,29 @@ pub fn leftover_paths(home: str, bundle_id: str, app_name: str) -> Vec<str> {
     if bundle_id.is_empty() && app_name.is_empty() { return out_paths }
     let low_id = std.text.lower(bundle_id.clone())
     if low_id.starts_with("com.apple.") { return out_paths }
-    let lib = home_path(home.clone(), "Library".clone())
-    let app_support = join(lib.clone(), "Application Support".clone())
+    let lib = app.mole_shared.home_path(home.clone(), "Library".clone())
+    let app_support = app.mole_shared.join(lib.clone(), "Application Support".clone())
     if !bundle_id.is_empty() {
-        out_paths.push(join(app_support.clone(), bundle_id.clone()))
+        out_paths.push(app.mole_shared.join(app_support.clone(), bundle_id.clone()))
     }
     if !app_name.is_empty() {
-        out_paths.push(join(app_support.clone(), app_name.clone()))
+        out_paths.push(app.mole_shared.join(app_support.clone(), app_name.clone()))
     }
     if !bundle_id.is_empty() {
-        out_paths.push(join(join(lib.clone(), "Caches".clone()), bundle_id.clone()))
-        out_paths.push(join(join(lib.clone(), "Containers".clone()), bundle_id.clone()))
-        out_paths.push(join(join(lib.clone(), "Preferences".clone()), concat(bundle_id.clone(), ".plist".clone())))
-        out_paths.push(join(join(lib.clone(), "Saved Application State".clone()), concat(bundle_id.clone(), ".savedState".clone())))
-        out_paths.push(join(join(lib.clone(), "WebKit".clone()), bundle_id.clone()))
-        out_paths.push(join(join(lib.clone(), "HTTPStorages".clone()), bundle_id.clone()))
-        out_paths.push(join(join(lib.clone(), "Application Scripts".clone()), bundle_id.clone()))
-        out_paths.push(join(join(home.clone(), "Library/LaunchAgents".clone()), concat(bundle_id.clone(), ".plist".clone())))
+        out_paths.push(app.mole_shared.join(app.mole_shared.join(lib.clone(), "Caches".clone()), bundle_id.clone()))
+        out_paths.push(app.mole_shared.join(app.mole_shared.join(lib.clone(), "Containers".clone()), bundle_id.clone()))
+        out_paths.push(app.mole_shared.join(app.mole_shared.join(lib.clone(), "Preferences".clone()), concat(bundle_id.clone(), ".plist".clone())))
+        out_paths.push(app.mole_shared.join(app.mole_shared.join(lib.clone(), "Saved Application State".clone()), concat(bundle_id.clone(), ".savedState".clone())))
+        out_paths.push(app.mole_shared.join(app.mole_shared.join(lib.clone(), "WebKit".clone()), bundle_id.clone()))
+        out_paths.push(app.mole_shared.join(app.mole_shared.join(lib.clone(), "HTTPStorages".clone()), bundle_id.clone()))
+        out_paths.push(app.mole_shared.join(app.mole_shared.join(lib.clone(), "Application Scripts".clone()), bundle_id.clone()))
+        out_paths.push(app.mole_shared.join(app.mole_shared.join(home.clone(), "Library/LaunchAgents".clone()), concat(bundle_id.clone(), ".plist".clone())))
     }
     if !app_name.is_empty() {
-        out_paths.push(join(join(lib.clone(), "Logs".clone()), app_name.clone()))
+        out_paths.push(app.mole_shared.join(app.mole_shared.join(lib.clone(), "Logs".clone()), app_name.clone()))
     }
     if !bundle_id.is_empty() {
-        out_paths.push(join(join(lib.clone(), "Logs".clone()), bundle_id.clone()))
+        out_paths.push(app.mole_shared.join(app.mole_shared.join(lib.clone(), "Logs".clone()), bundle_id.clone()))
     }
     out_paths
 }
@@ -772,15 +634,15 @@ pub fn leftover_paths(home: str, bundle_id: str, app_name: str) -> Vec<str> {
 fn group_container_matches(home: str, bundle_id: str) -> Vec<str> needs { std.sys.Fs } {
     let matches = Vec.new<str>()
     if bundle_id.is_empty() { return matches }
-    let base = home_path(home.clone(), "Library/Group Containers".clone())
-    if !path_exists(base.clone()) { return matches }
+    let base = app.mole_shared.home_path(home.clone(), "Library/Group Containers".clone())
+    if !app.mole_shared.path_exists(base.clone()) { return matches }
     let listing = try { std.sys.Fs.list(base.clone())? } catch { std.sys.IoError { .. } => return matches }
     let low = std.text.lower(bundle_id.clone())
     for e in listing {
         if e.kind != .Dir { continue }
         let name_low = std.text.lower(e.name.clone())
         if name_low == low || name_low.ends_with(concat(".".clone(), low.clone())) {
-            matches.push(join(base.clone(), e.name.clone()))
+            matches.push(app.mole_shared.join(base.clone(), e.name.clone()))
         }
     }
     matches
@@ -815,7 +677,7 @@ fn find_sub(text: str, needle: str) -> i64 {
 }
 
 pub fn bundle_info(app_path: str) -> (str, str) needs { std.sys.Fs, std.sys.Process } {
-    let plist_path = join(app_path.clone(), "Contents/Info.plist".clone())
+    let plist_path = app.mole_shared.join(app_path.clone(), "Contents/Info.plist".clone())
     let text = try { std.sys.Fs.read_text(plist_path.clone())? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
     let bid = plist_value(text.clone(), "CFBundleIdentifier".clone())
     let exec = plist_value(text.clone(), "CFBundleExecutable".clone())
@@ -845,20 +707,20 @@ fn exit_ok(status: std.sys.Exit) -> bool {
 }
 
 fn app_display_name(path: str) -> str {
-    let base = basename(path.clone())
+    let base = app.mole_shared.basename(path.clone())
     if base.ends_with(".app") { return base[0u64..base.len() - 4u64].clone() }
     base
 }
 
 fn scan_app_dir(dir: str, source: str, mut apps: Vec<AppEntry>) needs { std.sys.Fs } {
-    if !path_exists(dir.clone()) { return }
+    if !app.mole_shared.path_exists(dir.clone()) { return }
     let listing = try { std.sys.Fs.list(dir.clone())? } catch { std.sys.IoError { .. } => return }
     let n: u64 = 0
     for e in listing {
         if n >= 1000u64 { break }
         n += 1u64
         if e.kind != .Dir || !e.name.ends_with(".app") { continue }
-        let path = join(dir.clone(), e.name.clone())
+        let path = app.mole_shared.join(dir.clone(), e.name.clone())
         apps.push(AppEntry { id: app_display_name(path.clone()), name: app_display_name(path.clone()), source: source.clone(), path: path.clone() })
     }
 }
@@ -873,7 +735,7 @@ pub struct AppEntry {
 
 pub fn list_apps(home: str) -> Vec<AppEntry> needs { std.sys.Fs } {
     let apps = Vec.new<AppEntry>()
-    scan_app_dir(home_path(home.clone(), "Applications".clone()), "user-app".clone(), mut apps)
+    scan_app_dir(app.mole_shared.home_path(home.clone(), "Applications".clone()), "user-app".clone(), mut apps)
     if app.platform.host() == .MacOs {
         scan_app_dir("/Applications".clone(), "system-app".clone(), mut apps)
     }
@@ -887,48 +749,48 @@ fn find_app(apps: Vec<AppEntry>, target: str) -> Option<AppEntry> needs { std.sy
         let path_low = std.text.lower(a.path.clone())
         if low == id_low || low == path_low { return .Some(a.clone()) }
     }
-    if app.safety.is_absolute(target.clone()) && target.ends_with(".app") && path_exists(target.clone()) {
+    if app.safety.is_absolute(target.clone()) && target.ends_with(".app") && app.mole_shared.path_exists(target.clone()) {
         let stem = app_display_name(target.clone())
         return .Some(AppEntry { id: stem.clone(), name: stem.clone(), source: "path".clone(), path: target.clone() })
     }
     .None
 }
 
-pub fn collect_leftovers(entry: AppEntry, home: str, entries: Vec<str>, mut items: Vec<MacItem>) needs { std.sys.Fs, std.sys.Process } {
+pub fn collect_leftovers(entry: AppEntry, home: str, entries: Vec<str>, mut items: Vec<app.mole_shared.Item>) needs { std.sys.Fs, std.sys.Process } {
     let (bundle_id, _exec) = bundle_info(entry.path.clone())
     let candidates = leftover_paths(home.clone(), bundle_id.clone(), entry.name.clone())
     for p in candidates {
-        if !path_exists(p.clone()) { continue }
+        if !app.mole_shared.path_exists(p.clone()) { continue }
         if is_sensitive_leftover(p.clone(), home.clone()) {
-            items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: "skipped".clone(), reason: "sensitive path skip".clone() })
+            items.push(app.mole_shared.Item { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: "skipped".clone(), reason: "sensitive path skip".clone() })
             continue
         }
-        let root = parent_of(p.clone())
+        let root = app.mole_shared.parent_of(p.clone())
         if root.is_empty() { continue }
-        let check = validate_target(p.clone(), root.clone(), home.clone(), entries.clone())
+        let check = app.mole_shared.validate_target(p.clone(), root.clone(), home.clone(), entries.clone())
         if !check.0 {
             let status = if check.1 == "whitelisted" { "skipped".clone() } else { "refused".clone() }
-            items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
+            items.push(app.mole_shared.Item { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
             continue
         }
         let bytes = app.catalog.measure_path(p.clone())
-        items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: bytes, status: "planned".clone(), reason: "leftover data".clone() })
+        items.push(app.mole_shared.Item { category: "uninstall".clone(), path: p.clone(), bytes: bytes, status: "planned".clone(), reason: "leftover data".clone() })
     }
     let groups = group_container_matches(home.clone(), bundle_id.clone())
     for p in groups {
         if is_sensitive_leftover(p.clone(), home.clone()) {
-            items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: "skipped".clone(), reason: "sensitive path skip".clone() })
+            items.push(app.mole_shared.Item { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: "skipped".clone(), reason: "sensitive path skip".clone() })
             continue
         }
-        let root = parent_of(p.clone())
-        let check = validate_target(p.clone(), root.clone(), home.clone(), entries.clone())
+        let root = app.mole_shared.parent_of(p.clone())
+        let check = app.mole_shared.validate_target(p.clone(), root.clone(), home.clone(), entries.clone())
         if !check.0 {
             let status = if check.1 == "whitelisted" { "skipped".clone() } else { "refused".clone() }
-            items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
+            items.push(app.mole_shared.Item { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
             continue
         }
         let bytes = app.catalog.measure_path(p.clone())
-        items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: bytes, status: "planned".clone(), reason: "group container".clone() })
+        items.push(app.mole_shared.Item { category: "uninstall".clone(), path: p.clone(), bytes: bytes, status: "planned".clone(), reason: "group container".clone() })
     }
 }
 
@@ -970,28 +832,28 @@ fn strip_leftover_suffix(name: str) -> str {
 }
 
 fn orphan_scan_roots(home: str) -> Vec<str> {
-    let lib = home_path(home.clone(), "Library".clone())
+    let lib = app.mole_shared.home_path(home.clone(), "Library".clone())
     let roots = Vec.new<str>()
-    roots.push(join(lib.clone(), "Application Support".clone()))
-    roots.push(join(lib.clone(), "Caches".clone()))
-    roots.push(join(lib.clone(), "Containers".clone()))
-    roots.push(join(lib.clone(), "Group Containers".clone()))
-    roots.push(join(lib.clone(), "Preferences".clone()))
-    roots.push(join(lib.clone(), "Saved Application State".clone()))
-    roots.push(join(lib.clone(), "WebKit".clone()))
-    roots.push(join(lib.clone(), "HTTPStorages".clone()))
-    roots.push(join(lib.clone(), "Application Scripts".clone()))
-    roots.push(join(lib.clone(), "LaunchAgents".clone()))
-    roots.push(join(lib.clone(), "Logs".clone()))
+    roots.push(app.mole_shared.join(lib.clone(), "Application Support".clone()))
+    roots.push(app.mole_shared.join(lib.clone(), "Caches".clone()))
+    roots.push(app.mole_shared.join(lib.clone(), "Containers".clone()))
+    roots.push(app.mole_shared.join(lib.clone(), "Group Containers".clone()))
+    roots.push(app.mole_shared.join(lib.clone(), "Preferences".clone()))
+    roots.push(app.mole_shared.join(lib.clone(), "Saved Application State".clone()))
+    roots.push(app.mole_shared.join(lib.clone(), "WebKit".clone()))
+    roots.push(app.mole_shared.join(lib.clone(), "HTTPStorages".clone()))
+    roots.push(app.mole_shared.join(lib.clone(), "Application Scripts".clone()))
+    roots.push(app.mole_shared.join(lib.clone(), "LaunchAgents".clone()))
+    roots.push(app.mole_shared.join(lib.clone(), "Logs".clone()))
     roots
 }
 
-pub fn scan_orphan_leftovers(home: str, entries: Vec<str>) -> Vec<MacItem> needs { std.sys.Fs, std.sys.Process } {
-    let items = Vec.new<MacItem>()
+pub fn scan_orphan_leftovers(home: str, entries: Vec<str>) -> Vec<app.mole_shared.Item> needs { std.sys.Fs, std.sys.Process } {
+    let items = Vec.new<app.mole_shared.Item>()
     let apps = list_apps(home.clone())
     let ids = installed_identities(apps, home.clone())
     for root in orphan_scan_roots(home.clone()) {
-        if !path_exists(root.clone()) { continue }
+        if !app.mole_shared.path_exists(root.clone()) { continue }
         let listing = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => continue }
         for e in listing {
             let is_plist = e.name.ends_with(".plist")
@@ -1002,18 +864,18 @@ pub fn scan_orphan_leftovers(home: str, entries: Vec<str>) -> Vec<MacItem> needs
             if low.starts_with("com.apple.") || low == "cloudkit" || low == "apple" { continue }
             if low.starts_with("diagnosticreports") || low.starts_with("crashreporter") { continue }
             if identity_matches(low.clone(), ids.clone()) { continue }
-            let p = join(root.clone(), e.name.clone())
+            let p = app.mole_shared.join(root.clone(), e.name.clone())
             if is_sensitive_leftover(p.clone(), home.clone()) { continue }
-            let pr = parent_of(p.clone())
+            let pr = app.mole_shared.parent_of(p.clone())
             if pr.is_empty() { continue }
-            let check = validate_target(p.clone(), pr.clone(), home.clone(), entries.clone())
+            let check = app.mole_shared.validate_target(p.clone(), pr.clone(), home.clone(), entries.clone())
             if !check.0 {
                 let status = if check.1 == "whitelisted" { "skipped".clone() } else { "refused".clone() }
-                items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
+                items.push(app.mole_shared.Item { category: "uninstall".clone(), path: p.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
                 continue
             }
             let bytes = app.catalog.measure_path(p.clone())
-            items.push(MacItem { category: "uninstall".clone(), path: p.clone(), bytes: bytes, status: "planned".clone(), reason: "orphan leftover (no installed app)".clone() })
+            items.push(app.mole_shared.Item { category: "uninstall".clone(), path: p.clone(), bytes: bytes, status: "planned".clone(), reason: "orphan leftover (no installed app)".clone() })
         }
     }
     items
@@ -1023,7 +885,7 @@ fn print_apps(apps: Vec<AppEntry>) needs { std.sys.Stdio } {
     let head = "dialysis uninstall · ".clone()
     std.text.push_u64(mut head, apps.len())
     head.push(" app(s)\n")
-    out(head)
+    app.mole_shared.out(head)
     for a in apps {
         let line = "  ".clone()
         line.push(a.id.clone())
@@ -1032,7 +894,7 @@ fn print_apps(apps: Vec<AppEntry>) needs { std.sys.Stdio } {
         line.push("\t")
         line.push(a.path.clone())
         line.push("\n")
-        out(line)
+        app.mole_shared.out(line)
     }
 }
 
@@ -1090,81 +952,81 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         } else if a == "--orphans" {
             orphans = true
         } else if a == "--help" || a == "-h" {
-            out("Usage: dialysis uninstall --list [--json]\n       dialysis uninstall --references [--json]\n       dialysis uninstall --orphans [--dry-run] [--permanent] [--yes] [--json]\n       dialysis uninstall <APP|APP_PATH> [--dry-run|-n] [--with-data|--keep-data] [--permanent] [--yes] [--json]\n\nLists installed application bundles and removes a user-scoped .app bundle plus (with --with-data) validated Pearcleaner-style leftovers (Application Support, Caches, Containers, Group Containers, Preferences, Logs, Saved State, WebKit, HTTPStorages, LaunchAgents). Sensitive locations (Keychains, Cookies, Messages, Mail, Safari, Accounts, AddressBook) are always skipped. System apps are refused and need their vendor uninstaller.\n\n--references previews installed apps that appear in the bundled MIT reference lists (Win11Debloat, WinUtil). It is read-only: reference entries are never removed automatically.\n".clone())
+            app.mole_shared.out("Usage: dialysis uninstall --list [--json]\n       dialysis uninstall --references [--json]\n       dialysis uninstall --orphans [--dry-run] [--permanent] [--yes] [--json]\n       dialysis uninstall <APP|APP_PATH> [--dry-run|-n] [--with-data|--keep-data] [--permanent] [--yes] [--json]\n\nLists installed application bundles and removes a user-scoped .app bundle plus (with --with-data) validated Pearcleaner-style leftovers (Application Support, Caches, Containers, Group Containers, Preferences, Logs, Saved State, WebKit, HTTPStorages, LaunchAgents). Sensitive locations (Keychains, Cookies, Messages, Mail, Safari, Accounts, AddressBook) are always skipped. System apps are refused and need their vendor uninstaller.\n\n--references previews installed apps that appear in the bundled MIT reference lists (Win11Debloat, WinUtil). It is read-only: reference entries are never removed automatically.\n".clone())
             return 0u8
         } else if a.starts_with("-") {
             let m = "uninstall: unknown option: ".clone()
             m.push(a.clone())
             m.push("\n")
-            eprint(m)
+            app.mole_shared.eprint(m)
             return 1u8
         } else if target.is_empty() {
             target = a.clone()
         } else {
-            eprint("uninstall: expected one app name or path\n".clone())
+            app.mole_shared.eprint("uninstall: expected one app name or path\n".clone())
             return 1u8
         }
         i += 1u64
     }
     let home = app.safety.user_home()
     if home.is_empty() {
-        eprint("uninstall: HOME is not set\n".clone())
+        app.mole_shared.eprint("uninstall: HOME is not set\n".clone())
         return 1u8
     }
     if orphans {
-        let wl = load_whitelists(home.clone())
+        let wl = app.mole_shared.load_whitelists(home.clone())
         if !wl.ok {
-            eprint("uninstall: whitelist file exists but is unreadable; refusing to run\n".clone())
+            app.mole_shared.eprint("uninstall: whitelist file exists but is unreadable; refusing to run\n".clone())
             return 1u8
         }
         let found = scan_orphan_leftovers(home.clone(), wl.entries.clone())
         let report = refresh_totals(MacReport { command: "uninstall".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: true, total_bytes: 0u64, items: found.clone(), refusals: 0u64 })
         if dry || !yes {
-            if json { out(std.json.encode(report.clone())) } else { print_report("dialysis uninstall (orphans)".clone(), report.clone()) }
-            if json { out("\n".clone()) }
+            if json { app.mole_shared.out(std.json.encode(report.clone())) } else { print_report("dialysis uninstall (orphans)".clone(), report.clone()) }
+            if json { app.mole_shared.out("\n".clone()) }
             if report.refusals > 0u64 { return 3u8 }
             return 0u8
         }
         let run_id = app.history.new_run_id()
         let ts = app.history.now_rfc3339()
-        let final_items = Vec.new<MacItem>()
+        let final_items = Vec.new<app.mole_shared.Item>()
         let failed = false
         for it in found {
             if it.status != "planned" {
                 final_items.push(it.clone())
                 continue
             }
-            let root = parent_of(it.path.clone())
-            let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
+            let root = app.mole_shared.parent_of(it.path.clone())
+            let (ok, reason) = app.mole_shared.delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
             if ok {
                 let how = if permanent { "permanent" } else { "trash" }
-                final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
-                log_item(home.clone(), run_id.clone(), ts.clone(), "uninstall".clone(), "uninstall".clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
+                final_items.push(app.mole_shared.Item { category: "uninstall".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
+                app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "uninstall".clone(), "uninstall".clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
             } else if reason == "remove failed" || reason == "cannot move to trash" {
                 failed = true
-                final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
+                final_items.push(app.mole_shared.Item { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
             } else {
                 failed = true
-                final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
+                final_items.push(app.mole_shared.Item { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
             }
         }
         let final_report = refresh_totals(MacReport { command: "uninstall".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: false, total_bytes: 0u64, items: final_items, refusals: 0u64 })
-        if json { out(std.json.encode(final_report.clone())) } else { print_report("dialysis uninstall (orphans)".clone(), final_report.clone()) }
-        if json { out("\n".clone()) }
+        if json { app.mole_shared.out(std.json.encode(final_report.clone())) } else { print_report("dialysis uninstall (orphans)".clone(), final_report.clone()) }
+        if json { app.mole_shared.out("\n".clone()) }
         if final_report.refusals > 0u64 { return 3u8 }
         if failed { return 4u8 }
         return 0u8
     }
     if references {
         if !target.is_empty() {
-            eprint("uninstall: --references is a read-only preview and cannot be combined with an app name\n".clone())
+            app.mole_shared.eprint("uninstall: --references is a read-only preview and cannot be combined with an app name\n".clone())
             return 1u8
         }
         let installed = reference_installed(home.clone())
         let rep = app.reference_lists.build_report(app.platform.name(app.platform.host()).clone(), installed)
         if json {
-            out(std.json.encode(rep.clone()))
-            out("\n".clone())
+            app.mole_shared.out(std.json.encode(rep.clone()))
+            app.mole_shared.out("\n".clone())
         } else {
             app.reference_lists.print_report(rep.clone())
         }
@@ -1173,24 +1035,24 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
     if list {
         let apps = list_apps(home.clone())
         if json {
-            out(std.json.encode(apps.clone()))
-            out("\n".clone())
+            app.mole_shared.out(std.json.encode(apps.clone()))
+            app.mole_shared.out("\n".clone())
         } else {
             print_apps(apps)
         }
         return 0u8
     }
     if target.is_empty() {
-        eprint("uninstall: missing app name or path (use --list to see installed apps)\n".clone())
+        app.mole_shared.eprint("uninstall: missing app name or path (use --list to see installed apps)\n".clone())
         return 1u8
     }
     if with_data && keep_data {
-        eprint("uninstall: --with-data and --keep-data are mutually exclusive\n".clone())
+        app.mole_shared.eprint("uninstall: --with-data and --keep-data are mutually exclusive\n".clone())
         return 1u8
     }
-    let wl = load_whitelists(home.clone())
+    let wl = app.mole_shared.load_whitelists(home.clone())
     if !wl.ok {
-        eprint("uninstall: whitelist file exists but is unreadable; refusing to run\n".clone())
+        app.mole_shared.eprint("uninstall: whitelist file exists but is unreadable; refusing to run\n".clone())
         return 1u8
     }
     let apps = list_apps(home.clone())
@@ -1199,28 +1061,28 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         let m = "uninstall: app not found: ".clone()
         m.push(target.clone())
         m.push("\n")
-        eprint(m)
+        app.mole_shared.eprint(m)
         return 1u8
     }
     let selected = found.unwrap_or(AppEntry { id: "".clone(), name: "".clone(), source: "".clone(), path: "".clone() })
     let (_, exec_name) = bundle_info(selected.path.clone())
-    let items = Vec.new<MacItem>()
+    let items = Vec.new<app.mole_shared.Item>()
     let is_user_app = app.safety.is_strict_descendant(selected.path.clone(), home.clone())
     if !is_user_app {
-        items.push(MacItem { category: "uninstall".clone(), path: selected.path.clone(), bytes: 0u64, status: "refused".clone(), reason: "system application; use the vendor uninstaller".clone() })
+        items.push(app.mole_shared.Item { category: "uninstall".clone(), path: selected.path.clone(), bytes: 0u64, status: "refused".clone(), reason: "system application; use the vendor uninstaller".clone() })
     } else {
         let running = if !exec_name.is_empty() { app.catalog.process_running(exec_name.clone()) } else { app.catalog.process_running(selected.name.clone()) }
         if running {
-            items.push(MacItem { category: "uninstall".clone(), path: selected.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "app is running".clone() })
+            items.push(app.mole_shared.Item { category: "uninstall".clone(), path: selected.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "app is running".clone() })
         } else {
-            let root = parent_of(selected.path.clone())
-            let check = validate_target(selected.path.clone(), root.clone(), home.clone(), wl.entries.clone())
+            let root = app.mole_shared.parent_of(selected.path.clone())
+            let check = app.mole_shared.validate_target(selected.path.clone(), root.clone(), home.clone(), wl.entries.clone())
             if !check.0 {
                 let status = if check.1 == "whitelisted" { "skipped".clone() } else { "refused".clone() }
-                items.push(MacItem { category: "uninstall".clone(), path: selected.path.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
+                items.push(app.mole_shared.Item { category: "uninstall".clone(), path: selected.path.clone(), bytes: 0u64, status: status.clone(), reason: check.1.clone() })
             } else {
                 let bytes = app.catalog.measure_path(selected.path.clone())
-                items.push(MacItem { category: "uninstall".clone(), path: selected.path.clone(), bytes: bytes, status: "planned".clone(), reason: "application bundle".clone() })
+                items.push(app.mole_shared.Item { category: "uninstall".clone(), path: selected.path.clone(), bytes: bytes, status: "planned".clone(), reason: "application bundle".clone() })
             }
         }
     }
@@ -1229,54 +1091,54 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
     }
     let report = refresh_totals(MacReport { command: "uninstall".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: dry, total_bytes: 0u64, items: items.clone(), refusals: 0u64 })
     if dry {
-        if json { out(std.json.encode(report.clone())) } else { print_report("dialysis uninstall".clone(), report.clone()) }
-        if json { out("\n".clone()) }
+        if json { app.mole_shared.out(std.json.encode(report.clone())) } else { print_report("dialysis uninstall".clone(), report.clone()) }
+        if json { app.mole_shared.out("\n".clone()) }
         if report.refusals > 0u64 { return 3u8 }
         return 0u8
     }
-    if count_status(report.items.clone(), "planned".clone()) == 0u64 {
-        if json { out(std.json.encode(report.clone())) } else { print_report("dialysis uninstall".clone(), report.clone()) }
-        if json { out("\n".clone()) }
+    if app.mole_shared.count_status(report.items.clone(), "planned".clone()) == 0u64 {
+        if json { app.mole_shared.out(std.json.encode(report.clone())) } else { print_report("dialysis uninstall".clone(), report.clone()) }
+        if json { app.mole_shared.out("\n".clone()) }
         if report.refusals > 0u64 { return 3u8 }
         return 0u8
     }
     if !yes && !std.sys.Stdio.is_tty(0) {
-        eprint("uninstall: refusing to remove without --yes in non-interactive mode\n".clone())
+        app.mole_shared.eprint("uninstall: refusing to remove without --yes in non-interactive mode\n".clone())
         return 3u8
     }
     if !yes {
         print_report("dialysis uninstall".clone(), report.clone())
-        if !prompt_yes("Move this app and the listed leftovers to the Trash? [y/N] ".clone()) {
-            out("Aborted.\n".clone())
+        if !app.mole_shared.prompt_yes("Move this app and the listed leftovers to the Trash? [y/N] ".clone()) {
+            app.mole_shared.out("Aborted.\n".clone())
             return 0u8
         }
     }
     let run_id = app.history.new_run_id()
     let ts = app.history.now_rfc3339()
-    let final_items = Vec.new<MacItem>()
+    let final_items = Vec.new<app.mole_shared.Item>()
     let failed = false
     for it in report.items.clone() {
         if it.status != "planned" {
             final_items.push(it.clone())
             continue
         }
-        let root = parent_of(it.path.clone())
-        let (ok, reason) = delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
+        let root = app.mole_shared.parent_of(it.path.clone())
+        let (ok, reason) = app.mole_shared.delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
         if ok {
             let how = if permanent { "permanent" } else { "trash" }
-            final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
-            log_item(home.clone(), run_id.clone(), ts.clone(), "uninstall".clone(), "uninstall".clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
+            final_items.push(app.mole_shared.Item { category: "uninstall".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
+            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "uninstall".clone(), "uninstall".clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
         } else if reason == "remove failed" || reason == "cannot move to trash" {
             failed = true
-            final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
+            final_items.push(app.mole_shared.Item { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
         } else {
             failed = true
-            final_items.push(MacItem { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
+            final_items.push(app.mole_shared.Item { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
         }
     }
     let final_report = refresh_totals(MacReport { command: "uninstall".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: false, total_bytes: 0u64, items: final_items, refusals: 0u64 })
-    if json { out(std.json.encode(final_report.clone())) } else { print_report("dialysis uninstall".clone(), final_report.clone()) }
-    if json { out("\n".clone()) }
+    if json { app.mole_shared.out(std.json.encode(final_report.clone())) } else { print_report("dialysis uninstall".clone(), final_report.clone()) }
+    if json { app.mole_shared.out("\n".clone()) }
     if final_report.refusals > 0u64 { return 3u8 }
     if failed { return 4u8 }
     0u8
@@ -1298,7 +1160,7 @@ pub fn optimize_actions(include_system: bool) -> Vec<OptAction> needs { std.sys.
     actions.push(OptAction { id: "sqlite-vacuum".clone(), kind: "report".clone(), argv: sq, detail: "live databases are never mutated without an explicit --vacuum PATH".clone() })
     let lib = Vec.new<str>()
     let lib_cache = "/Library/Caches".clone()
-    let detail = if path_exists(lib_cache.clone()) {
+    let detail = if app.mole_shared.path_exists(lib_cache.clone()) {
         let b = app.catalog.measure_path(lib_cache.clone())
         let m = "/Library/Caches is ".clone()
         m.push(app.commands.format_bytes(b))
@@ -1339,7 +1201,7 @@ fn exec_action(argv: Vec<str>) -> (bool, str, bool) needs { std.sys.Process } {
 }
 
 pub fn sqlite_header_ok(path: str) -> bool needs { std.sys.Fs } {
-    let b = read_at_bytes(path.clone(), 0u64, 16u64)
+    let b = app.mole_shared.read_at_bytes(path.clone(), 0u64, 16u64)
     if b.len() < 16u64 { return false }
     let magic = [83u8, 81u8, 76u8, 105u8, 116u8, 101u8, 32u8, 102u8, 111u8, 114u8, 109u8, 97u8, 116u8, 32u8, 51u8, 0u8]
     let i: u64 = 0
@@ -1394,95 +1256,95 @@ pub fn optimize_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std
         } else if a == "--whitelist" {
             let home = app.safety.user_home()
             if home.is_empty() {
-                eprint("optimize: HOME is not set\n".clone())
+                app.mole_shared.eprint("optimize: HOME is not set\n".clone())
                 return 1u8
             }
             return app.mole.show_whitelist(home)
         } else if a == "--vacuum" {
             if i + 1u64 >= args.len() {
-                eprint("optimize: missing path for --vacuum\n".clone())
+                app.mole_shared.eprint("optimize: missing path for --vacuum\n".clone())
                 return 1u8
             }
             vacuum_path = args[i + 1u64].clone()
             i += 1u64
         } else if a == "--help" || a == "-h" {
-            out("Usage: dialysis optimize [--dry-run|-n] [--system] [--vacuum PATH] [--whitelist] [--json]\n\nBounded maintenance: refreshes the user QuickLook cache when qlmanage is available, reports DNS/SQLite/package maintenance without elevating, and lists /Library/Caches as an opt-in clean category. SQLite VACUUM runs only for an explicit validated --vacuum PATH inside the home directory with a SQLite header.\n".clone())
+            app.mole_shared.out("Usage: dialysis optimize [--dry-run|-n] [--system] [--vacuum PATH] [--whitelist] [--json]\n\nBounded maintenance: refreshes the user QuickLook cache when qlmanage is available, reports DNS/SQLite/package maintenance without elevating, and lists /Library/Caches as an opt-in clean category. SQLite VACUUM runs only for an explicit validated --vacuum PATH inside the home directory with a SQLite header.\n".clone())
             return 0u8
         } else {
             let m = "optimize: unknown option: ".clone()
             m.push(a.clone())
             m.push("\n")
-            eprint(m)
+            app.mole_shared.eprint(m)
             return 1u8
         }
         i += 1u64
     }
     let home = app.safety.user_home()
     if home.is_empty() {
-        eprint("optimize: HOME is not set\n".clone())
+        app.mole_shared.eprint("optimize: HOME is not set\n".clone())
         return 1u8
     }
-    let wl = load_whitelists(home.clone())
+    let wl = app.mole_shared.load_whitelists(home.clone())
     if !wl.ok {
-        eprint("optimize: whitelist file exists but is unreadable; refusing to run\n".clone())
+        app.mole_shared.eprint("optimize: whitelist file exists but is unreadable; refusing to run\n".clone())
         return 1u8
     }
-    let items = Vec.new<MacItem>()
+    let items = Vec.new<app.mole_shared.Item>()
     let run_id = app.history.new_run_id()
     let ts = app.history.now_rfc3339()
     let failed = false
     if !vacuum_path.is_empty() {
         let check = validate_sqlite_path(vacuum_path.clone(), home.clone())
         if !check.0 {
-            items.push(MacItem { category: "optimize".clone(), path: vacuum_path.clone(), bytes: 0u64, status: "refused".clone(), reason: check.1.clone() })
+            items.push(app.mole_shared.Item { category: "optimize".clone(), path: vacuum_path.clone(), bytes: 0u64, status: "refused".clone(), reason: check.1.clone() })
             failed = true
         } else if dry {
-            items.push(MacItem { category: "optimize".clone(), path: check.1.clone(), bytes: 0u64, status: "planned".clone(), reason: "sqlite3 VACUUM".clone() })
+            items.push(app.mole_shared.Item { category: "optimize".clone(), path: check.1.clone(), bytes: 0u64, status: "planned".clone(), reason: "sqlite3 VACUUM".clone() })
         } else {
             let (ok, err) = run_vacuum(check.1.clone())
             if ok {
-                items.push(MacItem { category: "optimize".clone(), path: check.1.clone(), bytes: 0u64, status: "done".clone(), reason: "sqlite3 VACUUM".clone() })
-                log_item(home.clone(), run_id.clone(), ts.clone(), "optimize".clone(), "optimize".clone(), check.1.clone(), 0u64, "done".clone(), "sqlite3 VACUUM".clone())
+                items.push(app.mole_shared.Item { category: "optimize".clone(), path: check.1.clone(), bytes: 0u64, status: "done".clone(), reason: "sqlite3 VACUUM".clone() })
+                app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "optimize".clone(), "optimize".clone(), check.1.clone(), 0u64, "done".clone(), "sqlite3 VACUUM".clone())
             } else if err == "sqlite3 not available" {
-                items.push(MacItem { category: "optimize".clone(), path: check.1.clone(), bytes: 0u64, status: "skipped".clone(), reason: err.clone() })
+                items.push(app.mole_shared.Item { category: "optimize".clone(), path: check.1.clone(), bytes: 0u64, status: "skipped".clone(), reason: err.clone() })
             } else {
-                items.push(MacItem { category: "optimize".clone(), path: check.1.clone(), bytes: 0u64, status: "failed".clone(), reason: err.clone() })
+                items.push(app.mole_shared.Item { category: "optimize".clone(), path: check.1.clone(), bytes: 0u64, status: "failed".clone(), reason: err.clone() })
                 failed = true
             }
         }
     }
     for act in optimize_actions(system) {
         if act.kind == "report" {
-            items.push(MacItem { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "report".clone(), reason: act.detail.clone() })
+            items.push(app.mole_shared.Item { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "report".clone(), reason: act.detail.clone() })
             continue
         }
         if dry {
-            items.push(MacItem { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "planned".clone(), reason: act.detail.clone() })
+            items.push(app.mole_shared.Item { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "planned".clone(), reason: act.detail.clone() })
             continue
         }
         if app.platform.host() != .MacOs {
             let why = "macOS-only action; host is ".clone()
             why.push(app.platform.name(app.platform.host()).clone())
-            items.push(MacItem { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "skipped".clone(), reason: why })
+            items.push(app.mole_shared.Item { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "skipped".clone(), reason: why })
             continue
         }
         let (ok, err, timed_out) = exec_action(act.argv.clone())
         if ok {
-            items.push(MacItem { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "done".clone(), reason: act.detail.clone() })
-            log_item(home.clone(), run_id.clone(), ts.clone(), "optimize".clone(), "optimize".clone(), act.id.clone(), 0u64, "done".clone(), act.detail.clone())
+            items.push(app.mole_shared.Item { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "done".clone(), reason: act.detail.clone() })
+            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "optimize".clone(), "optimize".clone(), act.id.clone(), 0u64, "done".clone(), act.detail.clone())
         } else if timed_out {
             failed = true
-            items.push(MacItem { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "timeout".clone(), reason: "timed out".clone() })
+            items.push(app.mole_shared.Item { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "timeout".clone(), reason: "timed out".clone() })
         } else if err == "tool not available" {
-            items.push(MacItem { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "skipped".clone(), reason: err.clone() })
+            items.push(app.mole_shared.Item { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "skipped".clone(), reason: err.clone() })
         } else {
             failed = true
-            items.push(MacItem { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "failed".clone(), reason: err.clone() })
+            items.push(app.mole_shared.Item { category: "optimize".clone(), path: act.id.clone(), bytes: 0u64, status: "failed".clone(), reason: err.clone() })
         }
     }
     let report = refresh_totals(MacReport { command: "optimize".clone(), os: app.platform.name(app.platform.host()).clone(), dry_run: dry, total_bytes: 0u64, items: items.clone(), refusals: 0u64 })
-    if json { out(std.json.encode(report.clone())) } else { print_report("dialysis optimize".clone(), report.clone()) }
-    if json { out("\n".clone()) }
+    if json { app.mole_shared.out(std.json.encode(report.clone())) } else { print_report("dialysis optimize".clone(), report.clone()) }
+    if json { app.mole_shared.out("\n".clone()) }
     if failed { return 4u8 }
     0u8
 }
@@ -1634,10 +1496,10 @@ pub fn parse_gargantua_text(text: str) -> Vec<GargRule> {
 pub fn load_gargantua_dir(dir: str) -> (u64, Vec<GargRule>) needs { std.sys.Fs } {
     let rules = Vec.new<GargRule>()
     let files: u64 = 0
-    if !path_exists(dir.clone()) { return (files, rules) }
+    if !app.mole_shared.path_exists(dir.clone()) { return (files, rules) }
     let listing = try { std.sys.Fs.list(dir.clone())? } catch { std.sys.IoError { .. } => return (files, rules) }
     for e in listing {
-        let child = join(dir.clone(), e.name.clone())
+        let child = app.mole_shared.join(dir.clone(), e.name.clone())
         if e.kind == .Dir {
             let (sub_files, sub_rules) = load_gargantua_dir(child)
             files += sub_files
@@ -1860,49 +1722,49 @@ pub fn audit_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
             json = true
         } else if a == "--rules-dir" {
             if i + 1u64 >= args.len() {
-                eprint("audit: missing value for --rules-dir\n".clone())
+                app.mole_shared.eprint("audit: missing value for --rules-dir\n".clone())
                 return 1u8
             }
             rules_dir = args[i + 1u64].clone()
             i += 1u64
         } else if a == "--help" || a == "-h" {
-            out("Usage: dialysis audit gargantua --rules-dir DIR [--json]\n\nRead-only cross-check of the macOS catalog against a user-supplied Gargantua rules directory (AGPL data is not bundled). Reports how many upstream paths are covered, partial, excluded or missing.\n".clone())
+            app.mole_shared.out("Usage: dialysis audit gargantua --rules-dir DIR [--json]\n\nRead-only cross-check of the macOS catalog against a user-supplied Gargantua rules directory (AGPL data is not bundled). Reports how many upstream paths are covered, partial, excluded or missing.\n".clone())
             return 0u8
         } else if a.starts_with("-") {
             let m = "audit: unknown option: ".clone()
             m.push(a.clone())
             m.push("\n")
-            eprint(m)
+            app.mole_shared.eprint(m)
             return 1u8
         } else if area.is_empty() {
             area = a.clone()
         } else {
-            eprint("audit: expected one area (gargantua)\n".clone())
+            app.mole_shared.eprint("audit: expected one area (gargantua)\n".clone())
             return 1u8
         }
         i += 1u64
     }
     if area != "gargantua" {
-        eprint("audit: unknown area; supported: gargantua\n".clone())
+        app.mole_shared.eprint("audit: unknown area; supported: gargantua\n".clone())
         return 1u8
     }
     let home = app.safety.user_home()
     if home.is_empty() {
-        eprint("audit: HOME is not set\n".clone())
+        app.mole_shared.eprint("audit: HOME is not set\n".clone())
         return 1u8
     }
     if rules_dir.is_empty() {
-        eprint("audit: --rules-dir DIR is required (Gargantua YAML data is user-supplied)\n".clone())
+        app.mole_shared.eprint("audit: --rules-dir DIR is required (Gargantua YAML data is user-supplied)\n".clone())
         return 1u8
     }
-    if !path_exists(rules_dir.clone()) {
-        eprint("audit: rules directory does not exist\n".clone())
+    if !app.mole_shared.path_exists(rules_dir.clone()) {
+        app.mole_shared.eprint("audit: rules directory does not exist\n".clone())
         return 1u8
     }
     let report = audit_gargantua(rules_dir.clone(), home.clone())
     if json {
-        out(std.json.encode(report.clone()))
-        out("\n".clone())
+        app.mole_shared.out(std.json.encode(report.clone()))
+        app.mole_shared.out("\n".clone())
         return 0u8
     }
     let head = "Gargantua cross-check · ".clone()
@@ -1912,7 +1774,7 @@ pub fn audit_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
     head.push(" rules · ")
     std.text.push_u64(mut head, report.paths)
     head.push(" paths\n")
-    out(head)
+    app.mole_shared.out(head)
     let line = "  covered ".clone()
     std.text.push_u64(mut line, report.covered)
     line.push(" · partial ")
@@ -1922,7 +1784,7 @@ pub fn audit_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
     line.push(" · missing ")
     std.text.push_u64(mut line, report.missing)
     line.push("\n")
-    out(line)
+    app.mole_shared.out(line)
     0u8
 }
 
