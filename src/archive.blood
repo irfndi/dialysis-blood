@@ -582,16 +582,20 @@ fn collect_archives(path: str, depth: u64, mut out: Vec<str>) needs { std.sys.Fs
     }
 }
 
-pub fn scan_tree(root: str, largest_n: u64) -> Vec<ArchiveInfo> needs { std.sys.Fs } {
-    let found = Vec.new<str>()
-    collect_archives(root, 0u64, mut found)
-    found.sort()
+pub fn scan_paths(mut paths: Vec<str>, largest_n: u64) -> Vec<ArchiveInfo> needs { std.sys.Fs } {
+    paths.sort()
     let out = Vec.new<ArchiveInfo>()
     let i: u64 = 0
-    for p in found {
+    for p in paths {
         if i >= MAX_ARCHIVES { break }
         out.push(inspect(p.clone(), largest_n))
         i += 1u64
     }
     out
+}
+
+pub fn scan_tree(root: str, largest_n: u64) -> Vec<ArchiveInfo> needs { std.sys.Fs } {
+    let found = Vec.new<str>()
+    collect_archives(root, 0u64, mut found)
+    scan_paths(mut found, largest_n)
 }
