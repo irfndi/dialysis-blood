@@ -93,12 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Blood
-        run: |
-          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
-          sh /tmp/blood-install.sh
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-
+      - uses: ./.github/actions/blood-setup
 
       - name: Build dialysis binary
         shell: bash
