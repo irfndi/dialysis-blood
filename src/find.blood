@@ -1099,16 +1099,49 @@ fn dup_groups(files: Vec<RawFile>, opts: Opts) -> (Vec<FindGroup>, str) needs { 
                     }
                 }
             } else {
-                let hashes = Vec.new<str>()
+                let partials = Vec.new<str>()
                 let usable = Vec.new<RawFile>()
                 for f in bucket.clone() {
-                    let h = hash_file(f.path.clone())
-                    if h.is_empty() { mut_status = "partial".clone() } else {
+                    let ph = partial_hash_file(f.path.clone(), opts.partial_bytes)
+                    if ph.is_empty() { mut_status = "partial".clone() } else {
                         usable.push(f.clone())
-                        hashes.push(h)
+                        partials.push(ph)
                     }
                 }
-                emit_dup_buckets(usable, hashes, size, "size+hash".clone(), opts.clone(), mut groups)
+                let order = Vec.new<u64>()
+                let oi: u64 = 0
+                while oi < usable.len() { order.push(oi); oi += 1u64 }
+                order.sort_by { (a, b) -> std.Ordering => {
+                    let c = std.text.cmp(partials[a].clone(), partials[b].clone())
+                    if c == .Equal { return std.text.cmp(usable[a].path.clone(), usable[b].path.clone()) }
+                    c
+                } }
+                let hashes = Vec.new<str>()
+                let full = Vec.new<RawFile>()
+                let p: u64 = 0
+                while p < order.len() {
+                    let ph = partials[order[p]].clone()
+                    let start = p
+                    while p < order.len() && partials[order[p]] == ph { p += 1u64 }
+                    if p - start >= 2u64 {
+                        let q = start
+                        while q < p {
+                            let f = usable[order[q]].clone()
+                            if size <= opts.partial_bytes {
+                                full.push(f.clone())
+                                hashes.push(partials[order[q]].clone())
+                            } else {
+                                let h = hash_file(f.path.clone())
+                                if h.is_empty() { mut_status = "partial".clone() } else {
+                                    full.push(f.clone())
+                                    hashes.push(h)
+                                }
+                            }
+                            q += 1u64
+                        }
+                    }
+                }
+                emit_dup_buckets(full, hashes, size, "size+hash".clone(), opts.clone(), mut groups)
             }
         }
         i = mut_end
