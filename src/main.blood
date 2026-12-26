@@ -1,7 +1,7 @@
 /// Dialysis — a safe, fast, open-source disk cleaner with a CLI and TUI.
 namespace app
 
-const VERSION: str = "0.0.2"
+const VERSION: str = "0.0.3"
 
 @derive(cli.Command)
 pub struct CleanCmd {
@@ -101,7 +101,7 @@ pub struct CompletionCmd {
     pub shells: Vec<str>,
 }
 
-@cli.Command(name: "dialysis", version: "0.0.2", about: "Safe, fast, open-source disk cleaner")
+@cli.Command(name: "dialysis", version: "0.0.3", about: "Safe, fast, open-source disk cleaner")
 @derive(cli.Command)
 pub enum Cmd {
     Clean(CleanCmd),
