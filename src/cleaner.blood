@@ -158,6 +158,7 @@ fn log_entry(mut pending: Vec<app.history.HistoryEntry>, enabled: bool, run_id: 
     if result != "removed" { return }
     if !app.history.logging_enabled() { return }
     pending.push(app.history.HistoryEntry {
+        schema_version: app.history.HISTORY_SCHEMA_VERSION
         ts: ts.clone()
         run_id: run_id.clone()
         command: "clean".clone()

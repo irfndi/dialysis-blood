@@ -1270,4 +1270,27 @@ lines = open(os.path.join(sys.argv[3], "history.jsonl")).read().strip().splitlin
 assert len(lines) == 800, len(lines)
 PYRACE
 
+# 12b. concurrent schedule add calls are serialized on the config lock
+SC="$TMP/home-schedule-race"
+export DIALYSIS_TEST_ROOT="$SC"
+export DIALYSIS_STATE_DIR="$TMP/state-schedule-race"
+mkdir -p "$SC"
+race_pids=""
+for i in $(seq 1 20); do
+  "$BIN" schedule add "r$i" --when hourly --no-install --json > "$TMP/sched-race-$i.json" &
+  race_pids="$race_pids $!"
+done
+race_failed=0
+for p in $race_pids; do
+  wait "$p" || race_failed=1
+done
+[ "$race_failed" = "0" ] || fail "concurrent schedule add failed"
+"$BIN" schedule list --json > "$TMP/sched-race-list.json"
+python3 - "$TMP" <<'PY'
+import json, os, sys
+tmp = sys.argv[1]
+lst = json.load(open(os.path.join(tmp, "sched-race-list.json")))
+assert lst["count"] == 20, lst["count"]
+PY
+
 echo "e2e: PASS"

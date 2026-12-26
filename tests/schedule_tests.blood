@@ -31,11 +31,23 @@ test "schedule config parses rule blocks, defaults and rejects bad input" {
     let round = app.schedule.parse_config_text(out, "/tmp/x.toml".clone())
     assert round.ok
     assert app.schedule.rule_equal(round.config.rules[0], r)
-    let bad = app.schedule.parse_config_text("[[rule]]\nname = \"a\"\nwhen = \"daily 99:99\"\nbogus = 1\n".clone(), "/tmp/x.toml".clone())
+    let bad = app.schedule.parse_config_text("[[rule]]\nname = \"a\"\nwhen = \"daily 99:99\"\n".clone(), "/tmp/x.toml".clone())
     assert !bad.ok
-    assert bad.errors.len() >= 2u64
+    assert bad.errors.len() >= 1u64
     let dup = app.schedule.parse_config_text("[[rule]]\nname = \"a\"\nwhen = \"hourly\"\n[[rule]]\nname = \"a\"\nwhen = \"hourly\"\n".clone(), "/tmp/x.toml".clone())
     assert !dup.ok
+}
+
+test "schedule config carries a schema version and ignores unknown keys" {
+    let text = "schema_version = 1\nfuture_top = \"ignored\"\n[[rule]]\nname = \"nightly\"\nwhen = \"hourly\"\nunknown_rule_key = true\n"
+    let loaded = app.schedule.parse_config_text(text.clone(), "/tmp/x.toml".clone())
+    assert loaded.ok
+    assert loaded.config.rules.len() == 1u64
+    let header = app.schedule.config_text(loaded.config.clone())
+    assert header.contains("schema_version = 1")
+    let future = app.schedule.parse_config_text("schema_version = 99\n[[rule]]\nname = \"nightly\"\nwhen = \"hourly\"\n".clone(), "/tmp/x.toml".clone())
+    assert !future.ok
+    assert future.errors[0].contains("unsupported schema_version")
 }
 
 test "schedule friendly expressions become cron and validate" {
@@ -275,6 +287,14 @@ test "schedule edit and enable surface install failures" {
         assert app.schedule.store_config(app.schedule.config_path(home.clone()), app.schedule.Config { rules: [r.clone()] })
         let enable_code = app.schedule.run(["enable".clone(), "nightly".clone()])
         assert enable_code != 0u8
+        let install_code = app.schedule.run(["install".clone(), "nightly".clone()])
+        assert install_code != 0u8
+        let add_code = app.schedule.run(["add".clone(), "second".clone(), "--when".clone(), "hourly".clone()])
+        assert add_code != 0u8
+        let cand_rule = sample_rule()
+        cand_rule.name = "third".clone()
+        let applied = app.schedule.apply_candidate(app.schedule.Config { rules: [cand_rule.clone()] }, app.schedule.load_config(home.clone()).config, home.clone(), "/usr/bin/dialysis".clone(), true)
+        assert !applied.ok
     }
 }
 
@@ -285,8 +305,8 @@ test "schedule append log preserves existing entries and appends parsable lines"
         let state = t.path().clone()
         let logp = app.schedule.log_path_in(state.clone())
         std.sys.write_text(logp.clone(), "{\"ts\":\"t0\",\"schedule_run_id\":\"r0\",\"rule\":\"nightly\",\"dry_run\":true,\"status\":\"ok\",\"freed_bytes\":0,\"planned_bytes\":0,\"items\":0,\"budget_skipped\":0,\"exit_code\":0,\"errors\":[]}\n".clone())?
-        let e1 = app.schedule.ScheduleLogEntry { ts: "t1".clone(), schedule_run_id: "r1".clone(), rule: "nightly".clone(), dry_run: true, status: "ok".clone(), freed_bytes: 1u64, planned_bytes: 2u64, items: 3u64, budget_skipped: 4u64, exit_code: 0u64, errors: [] }
-        let e2 = app.schedule.ScheduleLogEntry { ts: "t2".clone(), schedule_run_id: "r2".clone(), rule: "weekly".clone(), dry_run: false, status: "partial".clone(), freed_bytes: 5u64, planned_bytes: 6u64, items: 7u64, budget_skipped: 8u64, exit_code: 4u64, errors: ["warn".clone()] }
+        let e1 = app.schedule.ScheduleLogEntry { schema_version: app.schedule.SCHEMA_VERSION, ts: "t1".clone(), schedule_run_id: "r1".clone(), rule: "nightly".clone(), dry_run: true, status: "ok".clone(), freed_bytes: 1u64, planned_bytes: 2u64, items: 3u64, budget_skipped: 4u64, exit_code: 0u64, errors: [] }
+        let e2 = app.schedule.ScheduleLogEntry { schema_version: app.schedule.SCHEMA_VERSION, ts: "t2".clone(), schedule_run_id: "r2".clone(), rule: "weekly".clone(), dry_run: false, status: "partial".clone(), freed_bytes: 5u64, planned_bytes: 6u64, items: 7u64, budget_skipped: 8u64, exit_code: 4u64, errors: ["warn".clone()] }
         app.schedule.append_log_at(state.clone(), e1)
         app.schedule.append_log_at(state.clone(), e2)
         let logs = app.schedule.read_logs_at(state.clone())
@@ -317,5 +337,75 @@ test "schedule run fails closed before deleting when state is unwritable" {
         assert r.exit_code != 0u64
         assert r.status == "error"
         assert std.sys.Fs.exists(f.clone())?
+    }
+}
+
+test "schedule log rows from older schemas decode with defaults" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-sched-rows")?
+        defer t.close()?
+        let state = t.path().clone()
+        let logp = app.schedule.log_path_in(state.clone())
+        let legacy = "{\"ts\":\"t0\",\"schedule_run_id\":\"r0\",\"rule\":\"nightly\",\"dry_run\":true,\"status\":\"ok\",\"freed_bytes\":4,\"planned_bytes\":0,\"items\":1,\"budget_skipped\":0,\"exit_code\":0}\n"
+        let future = "{\"schema_version\":1,\"ts\":\"t1\",\"schedule_run_id\":\"r1\",\"rule\":\"nightly\",\"dry_run\":false,\"status\":\"ok\",\"freed_bytes\":0,\"planned_bytes\":0,\"items\":0,\"budget_skipped\":0,\"exit_code\":0,\"errors\":[],\"new_field\":\"ignored\"}\n"
+        let content = legacy.clone()
+        content.push(future.clone())
+        std.sys.write_text(logp.clone(), content)?
+        let logs = app.schedule.read_logs_at(state.clone())
+        assert logs.len() == 2u64
+        assert logs[0].schema_version == app.schedule.SCHEMA_VERSION
+        assert logs[0].errors.len() == 0u64 && logs[0].freed_bytes == 4u64
+        assert logs[1].ts == "t1" && logs[1].rule == "nightly"
+    }
+}
+
+test "schedule scheduled runs refuse disabled rules" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.os.Libc } {
+        let home = "/home/tester".clone()
+        std.sys.Env.Test.set("DIALYSIS_TEST_ROOT", home.clone())
+        std.sys.Env.Test.set("DIALYSIS_SCHEDULE_STATE_DIR", "/home/tester/state".clone())
+        std.sys.Env.Test.set("DIALYSIS_SCHEDULE_OFFLINE", "1".clone())
+        std.sys.Fs.make_dir_all(home.clone())?
+        let target = app.platform.join(app.platform.host(), home.clone(), "keep.txt".clone())
+        std.sys.write_text(target.clone(), "data".clone())?
+        let r = sample_rule()
+        r.dry_run = false
+        r.enabled = false
+        r.categories = ["cache.user".clone()]
+        assert app.schedule.store_config(app.schedule.config_path(home.clone()), app.schedule.Config { rules: [r.clone()] })
+        let code = app.schedule.run(["run".clone(), "nightly".clone(), "--scheduled".clone()])
+        assert code != 0u8
+        assert std.sys.Fs.exists(target.clone())?
+        let logs = app.schedule.read_logs_at("/home/tester/state".clone())
+        assert logs.len() == 0u64
+    }
+}
+
+test "schedule toggle removes the installed unit when disabling" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.os.Libc } {
+        let home = "/home/tester".clone()
+        std.sys.Env.Test.set("DIALYSIS_TEST_ROOT", home.clone())
+        std.sys.Env.Test.set("DIALYSIS_SCHEDULE_STATE_DIR", "/home/tester/state".clone())
+        std.sys.Env.Test.set("DIALYSIS_SCHEDULE_OFFLINE", "1".clone())
+        let r = sample_rule()
+        assert app.schedule.store_config(app.schedule.config_path(home.clone()), app.schedule.Config { rules: [r.clone()] })
+        let ir = app.schedule.install_rule(r.clone(), "/usr/bin/dialysis".clone(), home.clone())
+        assert ir.ok
+        let service = if app.platform.host() == .MacOs {
+            let name = app.schedule.launchd_label("nightly".clone())
+            name.push(".plist")
+            app.platform.join(app.platform.host(), app.schedule.launchd_dir(home.clone()), name)
+        } else {
+            app.platform.join(app.platform.host(), app.schedule.unit_dir(home.clone()), app.schedule.systemd_service_name("nightly".clone()))
+        }
+        if app.platform.host() != .Windows {
+            assert std.sys.Fs.exists(service.clone())?
+        }
+        assert app.schedule.toggle_enabled_quiet(home.clone(), "nightly".clone())
+        let loaded = app.schedule.load_config(home.clone())
+        assert !loaded.config.rules[0].enabled
+        if app.platform.host() != .Windows {
+            assert !std.sys.Fs.exists(service.clone())?
+        }
     }
 }

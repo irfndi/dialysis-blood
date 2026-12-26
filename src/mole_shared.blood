@@ -131,6 +131,7 @@ pub fn log_item(home: str, run_id: str, ts: str, command: str, category: str, pa
     if !app.history.logging_enabled() { return }
     let state_dir = app.safety.user_state_dir(home)
     let entry = app.history.HistoryEntry {
+        schema_version: app.history.HISTORY_SCHEMA_VERSION
         ts: ts.clone()
         run_id: run_id.clone()
         command: command.clone()
