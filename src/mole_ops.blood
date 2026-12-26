@@ -280,13 +280,6 @@ complete -c dialysis -n "__fish_use_subcommand" -a completion -d "Print shell co
 complete -c dialysis -n "__fish_seen_subcommand_from completion" -a "bash zsh fish"
 "#
 
-fn env_true(name: str) -> bool needs { std.sys.Env } {
-    if std.sys.Env.var(name.clone()) is .Some(v) {
-        if v == "1" || v == "true" { return true }
-    }
-    false
-}
-
 pub fn expand_home(raw: str, home: str) -> str {
     let s = raw.clone()
     if s.starts_with("~/") {
@@ -475,7 +468,7 @@ pub fn installer_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         app.mole_shared.eprint("mo installer: HOME is not set\n".clone())
         return 1u8
     }
-    let debug_env = env_true("MO_DEBUG".clone())
+    let debug_env = app.compat.env_true("MO_DEBUG".clone())
     if debug_env || debug {
         app.mole_shared.eprint("mo[debug]: installer scan\n".clone())
     }
@@ -745,7 +738,7 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
         app.mole_shared.out(rl) }
         return 0u8
     }
-    let debug_env = env_true("MO_DEBUG".clone())
+    let debug_env = app.compat.env_true("MO_DEBUG".clone())
     if debug_env || debug {
         app.mole_shared.eprint("mo[debug]: purge scan\n".clone())
     }
@@ -1165,7 +1158,7 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         app.mole_shared.eprint("mo uninstall: --with-data and --keep-data are mutually exclusive\n".clone())
         return 1u8
     }
-    let debug_env = env_true("MO_DEBUG".clone())
+    let debug_env = app.compat.env_true("MO_DEBUG".clone())
     if debug_env || debug {
         app.mole_shared.eprint("mo[debug]: uninstall plan\n".clone())
     }
@@ -1323,7 +1316,7 @@ pub fn optimize_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std
         app.mole_shared.eprint("mo optimize: HOME is not set\n".clone())
         return 1u8
     }
-    let debug_env = env_true("MO_DEBUG".clone())
+    let debug_env = app.compat.env_true("MO_DEBUG".clone())
     if debug_env || debug {
         app.mole_shared.eprint("mo[debug]: optimize maintenance\n".clone())
     }
@@ -1431,7 +1424,7 @@ pub fn slim_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
         app.mole_shared.eprint("mo slim: HOME is not set\n".clone())
         return 1u8
     }
-    let debug_env = env_true("MO_DEBUG".clone())
+    let debug_env = app.compat.env_true("MO_DEBUG".clone())
     if debug_env || debug {
         app.mole_shared.eprint("mo[debug]: slim report-only scan\n".clone())
     }

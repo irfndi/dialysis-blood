@@ -117,13 +117,6 @@ fn out_text(s: str) needs { std.sys.Stdio } {
     app.compat.out_text(s)
 }
 
-fn env_true(name: str) -> bool needs { std.sys.Env } {
-    if std.sys.Env.var(name) is .Some(v) {
-        if v == "1" || v == "true" { return true }
-    }
-    false
-}
-
 fn print_error(cmd: str, message: str, json: bool) needs { std.sys.Stdio } {
     if json {
         let r = app.commands.ErrorReport { command: cmd.clone(), error: message.clone() }
@@ -181,7 +174,7 @@ pub fn run_clean_cmd(c: CleanCmd) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys
         return 3u8
     }
     let state_dir = app.safety.user_state_dir(home.clone())
-    let dry = c.dry_run || env_true("DIALYSIS_DRY_RUN".clone())
+    let dry = c.dry_run || app.compat.env_true("DIALYSIS_DRY_RUN".clone())
     let rules = Vec.new<app.rules.Rule>()
     for rp in c.rules_path.clone() {
         let f = app.rules.load_file(rp.clone())

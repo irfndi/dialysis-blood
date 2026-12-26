@@ -983,16 +983,35 @@ pub fn systemd_calendars(when: str) -> Vec<str> {
     out
 }
 
+fn first_set_bit(mask: u64, limit: u64) -> u64 {
+    let i: u64 = 0
+    while i < limit {
+        if ((mask >> i) & 1u64) == 1u64 { return i }
+        i += 1u64
+    }
+    0u64
+}
+
+fn schedule_run_command(exe: str, name: str) -> str {
+    let cmd = exe.clone()
+    cmd.push(" schedule run ")
+    cmd.push(name.clone())
+    cmd.push(" --scheduled --no-color")
+    cmd
+}
+
+fn join_command(parts: Vec<str>) -> str {
+    std.text.join(parts, " ".clone())
+}
+
 pub fn systemd_files(rule: Rule, exe: str, home: str) -> Vec<GeneratedFile> {
     let out = Vec.new<GeneratedFile>()
     let dir = unit_dir(home.clone())
     let svc = "[Unit]\nDescription=Dialysis scheduled cleanup: ".clone()
     svc.push(rule.name.clone())
     svc.push("\n\n[Service]\nType=oneshot\nExecStart=")
-    svc.push(exe.clone())
-    svc.push(" schedule run ")
-    svc.push(rule.name.clone())
-    svc.push(" --scheduled --no-color\n")
+    svc.push(schedule_run_command(exe.clone(), rule.name.clone()))
+    svc.push("\n")
     out.push(GeneratedFile { path: app.platform.join(app.platform.host(), dir.clone(), systemd_service_name(rule.name.clone())), content: svc })
     let timer = "[Unit]\nDescription=Dialysis scheduled cleanup timer: ".clone()
     timer.push(rule.name.clone())
@@ -1020,20 +1039,8 @@ pub fn launchd_plist(rule: Rule, exe: str, home: str) -> str needs { std.sys.Env
     out.push("</string>\n    <string>schedule</string>\n    <string>run</string>\n    <string>")
     out.push(rule.name.clone())
     out.push("</string>\n    <string>--scheduled</string>\n    <string>--no-color</string>\n  </array>\n  <key>StartCalendarInterval</key>\n  <dict>\n")
-    let h: u64 = 0
-    let minute: u64 = 0
-    let first_h = false
-    while h < 24u64 {
-        if ((spec.hour >> h) & 1u64) == 1u64 && !first_h { minute = h; first_h = true }
-        h += 1u64
-    }
-    let m: u64 = 0
-    let first_m = false
-    let first_minute: u64 = 0
-    while m < 60u64 {
-        if ((spec.minute >> m) & 1u64) == 1u64 && !first_m { first_minute = m; first_m = true }
-        m += 1u64
-    }
+    let minute = first_set_bit(spec.hour, 24u64)
+    let first_minute = first_set_bit(spec.minute, 60u64)
     out.push("    <key>Minute</key>\n    <integer>")
     std.text.push_u64(mut out, first_minute)
     out.push("</integer>\n    <key>Hour</key>\n    <integer>")
@@ -1062,13 +1069,7 @@ pub fn launchd_plist(rule: Rule, exe: str, home: str) -> str needs { std.sys.Env
         out.push("</integer>\n")
     }
     if !spec.dow_any {
-        let dow: u64 = 0
-        let found = false
-        let k: u64 = 0
-        while k < 7u64 {
-            if ((spec.dow >> k) & 1u64) == 1u64 && !found { dow = k; found = true }
-            k += 1u64
-        }
+        let dow = first_set_bit(spec.dow, 7u64)
         out.push("    <key>Weekday</key>\n    <integer>")
         std.text.push_u64(mut out, dow)
         out.push("</integer>\n")
@@ -1101,20 +1102,8 @@ fn two_digit_str(n: u64) -> str {
 pub fn schtasks_create_args(rule: Rule, exe: str) -> Vec<str> {
     let p = parse_cron(rule.when.clone())
     let spec = if p.ok { p.spec.clone() } else { empty_spec() }
-    let hour: u64 = 0
-    let first_h = false
-    let i: u64 = 0
-    while i < 24u64 {
-        if ((spec.hour >> i) & 1u64) == 1u64 && !first_h { hour = i; first_h = true }
-        i += 1u64
-    }
-    let minute: u64 = 0
-    let first_m = false
-    let j: u64 = 0
-    while j < 60u64 {
-        if ((spec.minute >> j) & 1u64) == 1u64 && !first_m { minute = j; first_m = true }
-        j += 1u64
-    }
+    let hour = first_set_bit(spec.hour, 24u64)
+    let minute = first_set_bit(spec.minute, 60u64)
     let time = two_digit_str(hour)
     time.push(":")
     time.push(two_digit_str(minute))
@@ -1154,13 +1143,7 @@ pub fn schtasks_create_args(rule: Rule, exe: str) -> Vec<str> {
     } else if weekly {
         args.push("/SC".clone())
         args.push("WEEKLY".clone())
-        let dow: u64 = 0
-        let found = false
-        let k: u64 = 0
-        while k < 7u64 {
-            if ((spec.dow >> k) & 1u64) == 1u64 && !found { dow = k; found = true }
-            k += 1u64
-        }
+        let dow = first_set_bit(spec.dow, 7u64)
         args.push("/D".clone())
         args.push(day_names[dow.clone()].clone())
     } else {
@@ -1174,11 +1157,7 @@ pub fn schtasks_create_args(rule: Rule, exe: str) -> Vec<str> {
     tn.push(rule.name.clone())
     args.push(tn)
     args.push("/TR".clone())
-    let tr = exe.clone()
-    tr.push(" schedule run ")
-    tr.push(rule.name.clone())
-    tr.push(" --scheduled --no-color")
-    args.push(tr)
+    args.push(schedule_run_command(exe.clone(), rule.name.clone()))
     args
 }
 
@@ -1942,14 +1921,14 @@ fn preview_install_commands(rule: Rule, exe: str, home: str) -> Vec<str> {
         a.push("systemctl".clone())
         a.push("--user".clone())
         a.push("daemon-reload".clone())
-        out.push(std.text.join(a, " ".clone()))
+        out.push(join_command(a))
         let b = Vec.new<str>()
         b.push("systemctl".clone())
         b.push("--user".clone())
         b.push("enable".clone())
         b.push("--now".clone())
         b.push(systemd_timer_name(rule.name.clone()))
-        out.push(std.text.join(b, " ".clone()))
+        out.push(join_command(b))
     } else if backend == "launchd" {
         let pfname = launchd_label(rule.name.clone())
         pfname.push(".plist")
@@ -1959,9 +1938,9 @@ fn preview_install_commands(rule: Rule, exe: str, home: str) -> Vec<str> {
         b.push("load".clone())
         b.push("-w".clone())
         b.push(plist)
-        out.push(std.text.join(b, " ".clone()))
+        out.push(join_command(b))
     } else {
-        out.push(std.text.join(schtasks_create_args(rule, exe), " ".clone()))
+        out.push(join_command(schtasks_create_args(rule, exe)))
     }
     out
 }
@@ -1976,7 +1955,7 @@ fn preview_uninstall_commands(name: str, home: str) -> Vec<str> {
         a.push("disable".clone())
         a.push("--now".clone())
         a.push(systemd_timer_name(name.clone()))
-        out.push(std.text.join(a, " ".clone()))
+        out.push(join_command(a))
     } else if backend == "launchd" {
         let pfname = launchd_label(name.clone())
         pfname.push(".plist")
@@ -1985,9 +1964,9 @@ fn preview_uninstall_commands(name: str, home: str) -> Vec<str> {
         a.push("launchctl".clone())
         a.push("unload".clone())
         a.push(plist)
-        out.push(std.text.join(a, " ".clone()))
+        out.push(join_command(a))
     } else {
-        out.push(std.text.join(schtasks_delete_args(name), " ".clone()))
+        out.push(join_command(schtasks_delete_args(name)))
     }
     out
 }
@@ -2022,11 +2001,7 @@ pub fn plan_report(current: Config, candidate: Config, home: str, exe: str, from
         let (okc, cron, _) = cron_text(r.when.clone())
         nexts.push(NextRun { name: r.name.clone(), when: r.when.clone(), cron: if okc { cron } else { "".clone() }, next_run: next_run_label(r.when.clone()) })
         if r.enabled {
-            let cmd = exe.clone()
-            cmd.push(" schedule run ")
-            cmd.push(r.name.clone())
-            cmd.push(" --scheduled --no-color")
-            commands.push(cmd.clone())
+            commands.push(schedule_run_command(exe.clone(), r.name.clone()))
             let cronline = emit_cron_line(r.clone(), exe.clone(), log_path(home.clone()))
             commands.push(cronline)
             for f in unit_paths_for(r.clone(), home.clone()) { files.push(f.clone()) }

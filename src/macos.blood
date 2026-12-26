@@ -619,19 +619,12 @@ pub fn bundle_info(app_path: str) -> (str, str) needs { std.sys.Fs, std.sys.Proc
         std.sys.arg(mut cmd, "-")
         std.sys.arg(mut cmd, plist_path.clone())
         let res = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return (bid.clone(), exec.clone()) }
-        if exit_ok(res.status) {
+        if app.compat.exit_ok(res.status) {
             let v = res.stdout.trim()
             if !v.is_empty() { return (v, exec.clone()) }
         }
     }
     (bid, exec)
-}
-
-fn exit_ok(status: std.sys.Exit) -> bool {
-    match status {
-        .Code { code } => code == 0u8,
-        _ => false,
-    }
 }
 
 fn app_display_name(path: str) -> str {
@@ -1131,7 +1124,7 @@ fn run_vacuum(path: str) -> (bool, str) needs { std.sys.Process } {
     cmd.timeout_ns = 60000000000u64
     let res = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return (false, "sqlite3 not available".clone()) }
     if res.timed_out { return (false, "sqlite3 timed out".clone()) }
-    if exit_ok(res.status) { return (true, "".clone()) }
+    if app.compat.exit_ok(res.status) { return (true, "".clone()) }
     (false, "sqlite3 failed (database may be locked)".clone())
 }
 

@@ -126,7 +126,7 @@ fn walk_stats(path: str, depth: u64, max_depth: u64, tree_depth: u64, want_tree:
     let zero = WalkTotals { apparent: 0u64, disk: 0u64, unique: 0u64, hardlinks: 0u64 }
     if depth > 64u64 { return zero }
     let (st, blocks) = match lstat_blocks(path.clone()) { .Some(x) => x, .None => return zero }
-    let name = app.commands.base_name(path.clone())
+    let name = app.compat.path_base(path.clone())
     if st.kind == .Symlink { return zero }
     if st.kind == .File {
         if want_archives && !app.archive.format_of(name.clone()).is_empty() { archive_paths.push(path.clone()) }
@@ -166,22 +166,6 @@ fn walk_stats(path: str, depth: u64, max_depth: u64, tree_depth: u64, want_tree:
         push_tree(mut tree, path.clone(), name, depth, "dir".clone(), totals.apparent, totals.disk)
     }
     WalkTotals { apparent: totals.apparent, disk: totals.disk + dir_disk, unique: totals.unique, hardlinks: totals.hardlinks }
-}
-
-pub fn base_name(path: str) -> str {
-    let p = path.clone()
-    while p.len() > 1u64 && (p.byte(p.len() - 1u64) == 47u8 || p.byte(p.len() - 1u64) == 92u8) {
-        p = p[0u64..p.len() - 1u64].clone()
-    }
-    let i: u64 = 0
-    let cut: u64 = std.u64.MAX
-    while i < p.len() {
-        let b = p.byte(i)
-        if b == 47u8 || b == 92u8 { cut = i }
-        i += 1u64
-    }
-    if cut == std.u64.MAX { return p }
-    p[cut + 1u64..p.len()].clone()
 }
 
 pub fn analyze_dir_ext(path: str, max_depth: u64, top: u64, largest_n: u64, want_tree: bool) -> AnalyzeReport needs { std.sys.Fs, std.os.Libc } {

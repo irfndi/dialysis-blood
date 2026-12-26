@@ -24,27 +24,12 @@ fn add_name(mut out: Vec<str>, raw: str) {
     if t.is_empty() { return }
     let low = std.text.lower(t.clone())
     let base = std.text.lower(app.compat.base_name(t.clone()))
-    push_unique(mut out, low)
-    if !base.is_empty() { push_unique(mut out, base) }
-}
-
-fn push_unique(mut out: Vec<str>, name: str) {
-    if name.is_empty() { return }
-    for e in out.clone() {
-        if e == name { return }
-    }
-    out.push(name.clone())
+    app.compat.push_unique(mut out, low)
+    if !base.is_empty() { app.compat.push_unique(mut out, base) }
 }
 
 fn unknown_snapshot(source: str) -> ProcessSnapshot {
     ProcessSnapshot { known: false, source: source.clone(), names: [] }
-}
-
-fn exit_ok(status: std.sys.Exit) -> bool {
-    match status {
-        .Code { code } => code == 0u8,
-        _ => false,
-    }
 }
 
 fn all_digits(s: str) -> bool {
@@ -133,7 +118,7 @@ fn run_capture(program: str, args: Vec<str>) -> (bool, str) needs { std.sys.Proc
     let cmd = std.sys.command(program)
     for a in args { std.sys.arg(mut cmd, a.clone()) }
     let out = try { std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => return (false, "".clone()) }
-    if !exit_ok(out.status) { return (false, "".clone()) }
+    if !app.compat.exit_ok(out.status) { return (false, "".clone()) }
     (true, out.stdout.clone())
 }
 

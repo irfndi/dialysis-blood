@@ -105,13 +105,11 @@ fn add_token(mut tokens: Vec<str>, raw: str) {
 }
 
 fn add_word_tokens(mut tokens: Vec<str>, raw: str) {
-    for word in raw.split(" ") {
-        let t = norm_token(word.clone())
-        if t.len() >= 4u64 && !is_generic_token(t.clone()) && !tokens.contains(t.clone()) { tokens.push(t.clone()) }
-    }
-    for word in raw.split("/") {
-        let t = norm_token(word.clone())
-        if t.len() >= 4u64 && !is_generic_token(t.clone()) && !tokens.contains(t.clone()) { tokens.push(t.clone()) }
+    for delim in [" ".clone(), "/".clone()] {
+        for word in raw.split(delim) {
+            let t = norm_token(word.clone())
+            if t.len() >= 4u64 && !is_generic_token(t.clone()) && !tokens.contains(t.clone()) { tokens.push(t.clone()) }
+        }
     }
 }
 
@@ -137,17 +135,6 @@ fn strip_app_ext(name: str) -> str {
     n
 }
 
-fn base_name(path: str) -> str {
-    let cut: u64 = 0
-    let i: u64 = 0
-    while i < path.len() {
-        let c = path.byte(i)
-        if c == 47u8 || c == 92u8 { cut = i + 1u64 }
-        i += 1u64
-    }
-    strip_app_ext(path[cut..path.len()].clone())
-}
-
 fn parse_win11(text: str, mut out: Vec<ReferenceEntry>) {
     for line in text.lines() {
         let t = line.trim()
@@ -164,24 +151,23 @@ fn parse_win11(text: str, mut out: Vec<ReferenceEntry>) {
     }
 }
 
+fn winutil_entry(list: str, key: str, primary: str, name: str, alt: str, category: str) -> ReferenceEntry {
+    let id = if primary.is_empty() { key.clone() } else { primary.clone() }
+    let tokens = Vec.new<str>()
+    add_alias_tokens(mut tokens, primary.clone())
+    add_alias_tokens(mut tokens, name.clone())
+    add_alias_tokens(mut tokens, key.clone())
+    add_alias_tokens(mut tokens, alt.clone())
+    ReferenceEntry { list: list.clone(), id: id.clone(), name: if name.is_empty() { key.clone() } else { name.clone() }, detail: category.clone(), tokens }
+}
+
 fn parse_winutil_apps(text: str, mut out: Vec<ReferenceEntry>) {
     for line in text.lines() {
         let t = line.trim()
         if t.is_empty() || t.starts_with("#".clone()) { continue }
         let parts = t.split("\t")
         if parts.len() < 5u64 { continue }
-        let key = parts[0].clone()
-        let name = parts[1].clone()
-        let winget = parts[2].clone()
-        let choco = parts[3].clone()
-        let category = parts[4].clone()
-        let id = if winget.is_empty() { key.clone() } else { winget.clone() }
-        let tokens = Vec.new<str>()
-        add_alias_tokens(mut tokens, winget.clone())
-        add_alias_tokens(mut tokens, name.clone())
-        add_alias_tokens(mut tokens, key.clone())
-        add_alias_tokens(mut tokens, choco.clone())
-        out.push(ReferenceEntry { list: "winutil".clone(), id: id.clone(), name: if name.is_empty() { key.clone() } else { name.clone() }, detail: category.clone(), tokens })
+        out.push(winutil_entry("winutil".clone(), parts[0].clone(), parts[2].clone(), parts[1].clone(), parts[3].clone(), parts[4].clone()))
     }
 }
 
@@ -191,18 +177,7 @@ fn parse_winutil_appx(text: str, mut out: Vec<ReferenceEntry>) {
         if t.is_empty() || t.starts_with("#".clone()) { continue }
         let parts = t.split("\t")
         if parts.len() < 5u64 { continue }
-        let key = parts[0].clone()
-        let package_id = parts[1].clone()
-        let name = parts[2].clone()
-        let store_id = parts[3].clone()
-        let category = parts[4].clone()
-        let id = if package_id.is_empty() { key.clone() } else { package_id.clone() }
-        let tokens = Vec.new<str>()
-        add_alias_tokens(mut tokens, package_id.clone())
-        add_alias_tokens(mut tokens, name.clone())
-        add_alias_tokens(mut tokens, key.clone())
-        add_alias_tokens(mut tokens, store_id.clone())
-        out.push(ReferenceEntry { list: "winutil-appx".clone(), id: id.clone(), name: if name.is_empty() { key.clone() } else { name.clone() }, detail: category.clone(), tokens })
+        out.push(winutil_entry("winutil-appx".clone(), parts[0].clone(), parts[1].clone(), parts[2].clone(), parts[3].clone(), parts[4].clone()))
     }
 }
 
@@ -249,12 +224,12 @@ pub fn summaries() -> Vec<ReferenceListSummary> {
     out
 }
 
-fn installed_tokens(app: InstalledRef) -> Vec<str> {
+fn installed_tokens(inst: InstalledRef) -> Vec<str> {
     let tokens = Vec.new<str>()
-    add_alias_tokens(mut tokens, app.id.clone())
-    add_alias_tokens(mut tokens, app.name.clone())
-    add_alias_tokens(mut tokens, base_name(app.path.clone()))
-    let low_id = app.id.clone()
+    add_alias_tokens(mut tokens, inst.id.clone())
+    add_alias_tokens(mut tokens, inst.name.clone())
+    add_alias_tokens(mut tokens, app.compat.last_segment(inst.path.clone()))
+    let low_id = inst.id.clone()
     let i: u64 = 0
     while i < low_id.len() && low_id.byte(i) != 95u8 { i += 1u64 }
     if i > 0u64 && i < low_id.len() {
