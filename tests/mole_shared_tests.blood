@@ -1,0 +1,112 @@
+namespace app.mole_shared_tests
+
+test "installer kinds and header validation for both front-ends" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-mole-inst")?
+        defer t.close()?
+        let root = t.path()
+        assert app.macos.installer_kind("App.dmg".clone()) == "dmg"
+        assert app.macos.installer_kind("pkg.PKG".clone()) == "pkg"
+        assert app.macos.installer_kind("tool.mpkg".clone()) == "pkg"
+        assert app.macos.installer_kind("disk.iso".clone()) == "iso"
+        assert app.macos.installer_kind("Xcode.xip".clone()) == "xip"
+        assert app.macos.installer_kind("notes.txt".clone()).is_empty()
+        assert app.macos.installer_kind("archive.zip".clone()).is_empty()
+        assert app.mole_ops.installer_kind("Setup.EXE".clone()) == "exe"
+        assert app.mole_ops.installer_kind("pkg.deb".clone()) == "deb"
+        assert app.mole_ops.installer_kind("disk.DMG".clone()) == "dmg"
+        assert app.mole_ops.installer_kind("notes.txt".clone()).is_empty()
+
+        let dmg = app.catalog.join2(root.clone(), "real.dmg".clone())
+        let body = "koly".clone()
+        let pad: u64 = 0
+        while pad < 508u64 { body.push("x"); pad += 1u64 }
+        std.sys.write_text(dmg.clone(), body.clone())?
+        assert app.macos.installer_header_ok(dmg.clone(), "dmg".clone(), 512u64)
+        assert app.mole_ops.header_matches(dmg.clone(), "dmg".clone(), body.len())
+        let bad = app.catalog.join2(root.clone(), "bad.dmg".clone())
+        std.sys.write_text(bad.clone(), "not-a-dmg")?
+        assert !app.macos.installer_header_ok(bad.clone(), "dmg".clone(), 9u64)
+        let short = app.catalog.join2(root.clone(), "short.dmg".clone())
+        std.sys.write_text(short.clone(), "koly")?
+        assert !app.mole_ops.header_matches(short, "dmg".clone(), 4u64)
+
+        let pkg = app.catalog.join2(root.clone(), "real.pkg".clone())
+        std.sys.write_text(pkg.clone(), "xar!rest")?
+        assert app.macos.installer_header_ok(pkg.clone(), "pkg".clone(), 8u64)
+        let fake = app.catalog.join2(root.clone(), "fake.pkg".clone())
+        std.sys.write_text(fake.clone(), "plain text")?
+        assert !app.macos.installer_header_ok(fake.clone(), "pkg".clone(), 10u64)
+
+        let deb = app.catalog.join2(root.clone(), "a.deb".clone())
+        std.sys.write_text(deb.clone(), "!<arch>\nrest")?
+        assert app.mole_ops.header_matches(deb.clone(), "deb".clone(), 13u64)
+        assert !app.mole_ops.header_matches(deb.clone(), "exe".clone(), 13u64)
+        let exe = app.catalog.join2(root.clone(), "a.exe".clone())
+        std.sys.write_text(exe.clone(), "MZbinary")?
+        assert app.mole_ops.header_matches(exe.clone(), "exe".clone(), 8u64)
+        let bad_exe = app.catalog.join2(root.clone(), "bad.exe".clone())
+        std.sys.write_text(bad_exe.clone(), "not-an-exe")?
+        assert !app.mole_ops.header_matches(bad_exe, "exe".clone(), 10u64)
+    }
+}
+
+test "artifact names and deploy-key guards for both front-ends" {
+    assert app.macos.is_artifact_name("node_modules".clone())
+    assert app.macos.is_artifact_name("target".clone())
+    assert app.macos.is_artifact_name("DerivedData".clone())
+    assert app.macos.is_artifact_name("xcuserdata".clone())
+    assert app.macos.is_artifact_name(".build".clone())
+    assert !app.macos.is_artifact_name("src".clone())
+    assert !app.macos.is_artifact_name("Documents".clone())
+    assert app.macos.has_deploy_key_name("id_ed25519".clone())
+    assert app.macos.has_deploy_key_name("deploy_key".clone())
+    assert app.macos.has_deploy_key_name("server.pem".clone())
+    assert !app.macos.has_deploy_key_name("readme.md".clone())
+    assert app.macos.path_has_sensitive_component("/Users/me/proj/.ssh/key".clone())
+    assert app.macos.path_has_sensitive_component("/Users/me/proj/.gnupg/pubring".clone())
+    assert !app.macos.path_has_sensitive_component("/Users/me/proj/node_modules/a".clone())
+    assert app.mole_ops.is_artifact_name("node_modules".clone())
+    assert app.mole_ops.is_artifact_name("target".clone())
+    assert app.mole_ops.is_artifact_name("dist".clone())
+    assert !app.mole_ops.is_artifact_name("src".clone())
+    assert app.mole_ops.has_deploy_key_name("deploy_key".clone())
+    assert app.mole_ops.has_deploy_key_name("ID_RSA".clone())
+    assert app.mole_ops.has_deploy_key_name("server.pem".clone())
+    assert !app.mole_ops.has_deploy_key_name("main.rs".clone())
+    assert app.mole_ops.path_has_sensitive_component("/home/u/proj/.ssh/node_modules".clone())
+    assert app.mole_ops.path_has_sensitive_component("/home/u/proj/deploy_key/x".clone())
+    assert !app.mole_ops.path_has_sensitive_component("/home/u/proj/node_modules".clone())
+}
+
+test "shared mole helpers parse flags, read bytes and validate targets" {
+    assert app.mole_shared.parse_u64_flag("42".clone()).unwrap_or(0u64) == 42u64
+    assert app.mole_shared.parse_u64_flag("x".clone()).is_none()
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-mole-shared")?
+        defer t.close()?
+        let home = t.path()
+        let root = app.catalog.join2(home.clone(), ".cache/thumbnails".clone())
+        std.sys.Fs.make_dir_all(root.clone())?
+        let file = app.catalog.join2(root.clone(), "data.bin".clone())
+        std.sys.write_text(file.clone(), "0123456789".clone())?
+        let bytes = app.mole_shared.read_at_bytes(file.clone(), 2u64, 3u64)
+        assert bytes.len() == 3u64
+        assert bytes[0] == 50u8
+        assert bytes[2] == 52u8
+        assert app.mole_shared.path_exists(file.clone())
+        assert !app.mole_shared.path_exists(app.catalog.join2(root.clone(), "missing".clone()))
+        assert app.mole_shared.basename(file.clone()) == "data.bin"
+        assert app.mole_shared.parent_of(file.clone()) == root.clone()
+        assert app.mole_shared.home_path(home.clone(), "a".clone()) == app.catalog.join2(home.clone(), "a".clone())
+        assert app.mole_shared.load_whitelists(home.clone()).ok
+
+        let entries = Vec.new<str>()
+        assert app.mole_shared.validate_target(file.clone(), root.clone(), home.clone(), entries.clone()).0
+        let link = app.catalog.join2(root.clone(), "link.bin".clone())
+        std.sys.Fs.symlink(file.clone(), link.clone())?
+        let rejected = app.mole_shared.validate_target(link, root.clone(), home.clone(), entries)
+        assert !rejected.0
+        assert rejected.1 == "candidate is a symlink"
+    }
+}

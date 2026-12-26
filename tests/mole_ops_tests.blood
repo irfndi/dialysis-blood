@@ -15,50 +15,6 @@ test "completion scripts cover all shells for mole and dialysis" {
     assert app.mole_ops.completion_script("mole".clone(), "powershell".clone()).is_empty()
 }
 
-test "installer extensions and header magic validation" {
-    assert app.mole_ops.installer_kind("Setup.EXE".clone()) == "exe"
-    assert app.mole_ops.installer_kind("pkg.deb".clone()) == "deb"
-    assert app.mole_ops.installer_kind("disk.DMG".clone()) == "dmg"
-    assert app.mole_ops.installer_kind("notes.txt".clone()).is_empty()
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("dialysis-inst")?
-        defer t.close()?
-        let deb = t.join("a.deb")?
-        std.sys.Fs.write(deb.clone(), std.bytes.of_str("!<arch>\nrest".clone()))?
-        let exe = t.join("a.exe")?
-        std.sys.Fs.write(exe.clone(), std.bytes.of_str("MZbinary".clone()))?
-        let bad = t.join("bad.exe")?
-        std.sys.Fs.write(bad.clone(), std.bytes.of_str("not-an-exe".clone()))?
-        assert app.mole_ops.header_matches(deb.clone(), "deb".clone(), 13u64)
-        assert !app.mole_ops.header_matches(deb.clone(), "exe".clone(), 13u64)
-        assert app.mole_ops.header_matches(exe.clone(), "exe".clone(), 8u64)
-        assert !app.mole_ops.header_matches(bad, "exe".clone(), 10u64)
-        let dmg = t.join("a.dmg")?
-        let body = "koly".clone()
-        let pad: u64 = 0
-        while pad < 508u64 { body.push("x"); pad += 1u64 }
-        std.sys.Fs.write(dmg.clone(), std.bytes.of_str(body.clone()))?
-        assert app.mole_ops.header_matches(dmg.clone(), "dmg".clone(), body.len())
-        let short = t.join("short.dmg")?
-        std.sys.Fs.write(short.clone(), std.bytes.of_str("koly".clone()))?
-        assert !app.mole_ops.header_matches(short, "dmg".clone(), 4u64)
-    }
-}
-
-test "artifact names and deploy-key guards" {
-    assert app.mole_ops.is_artifact_name("node_modules".clone())
-    assert app.mole_ops.is_artifact_name("target".clone())
-    assert app.mole_ops.is_artifact_name("dist".clone())
-    assert !app.mole_ops.is_artifact_name("src".clone())
-    assert app.mole_ops.has_deploy_key_name("deploy_key".clone())
-    assert app.mole_ops.has_deploy_key_name("ID_RSA".clone())
-    assert app.mole_ops.has_deploy_key_name("server.pem".clone())
-    assert !app.mole_ops.has_deploy_key_name("main.rs".clone())
-    assert app.mole_ops.path_has_sensitive_component("/home/u/proj/.ssh/node_modules".clone())
-    assert app.mole_ops.path_has_sensitive_component("/home/u/proj/deploy_key/x".clone())
-    assert !app.mole_ops.path_has_sensitive_component("/home/u/proj/node_modules".clone())
-}
-
 test "app slug matching is exact and case-insensitive" {
     let entry = app.mole_ops.AppEntry { id: "org.example.App".clone(), name: "Example App".clone(), source: "desktop".clone(), path: "/x/org.example.App.desktop".clone(), uninstall: "".clone() }
     let slugs = app.mole_ops.app_slugs(entry)
