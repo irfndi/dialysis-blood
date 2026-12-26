@@ -23,6 +23,11 @@ jobs:
       - name: Coverage matrix matches summary
         run: python3 scripts/measure-coverage.py --check
 
+      - name: Workflow and packaging guards
+        run: |
+          bash scripts/check-workflows.sh
+          bash scripts/check-packaging-aliases.sh
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -38,14 +43,6 @@ jobs:
       - name: Fetch Blood dependencies
         shell: bash
         run: blood pkg fetch
-
-      - name: Install Lean 4
-        run: |
-          if ! command -v lean >/dev/null 2>&1; then
-            curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh
-            sh /tmp/elan-init.sh -y --default-toolchain leanprover/lean4:v4.20.0
-          fi
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - uses: actions/setup-node@v4
         with:

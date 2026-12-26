@@ -174,7 +174,6 @@ test "schedule run is dry-run by default and applies budget and age guards" {
         assert dry.freed_bytes == 0u64 && dry.planned_bytes == 8u64
         assert dry.budget_skipped == 1u64
         assert std.sys.Fs.exists(fa.clone())?
-        let now = try { std.sys.Fs.lstat(fa.clone())? }
         rule.min_age_days = 2u64
         let old = app.schedule.execute_rule(rule.clone(), false, home.clone(), state.clone())
         assert old.freed_bytes == 0u64
@@ -276,5 +275,26 @@ test "schedule edit and enable surface install failures" {
         assert app.schedule.store_config(app.schedule.config_path(home.clone()), app.schedule.Config { rules: [r.clone()] })
         let enable_code = app.schedule.run(["enable".clone(), "nightly".clone()])
         assert enable_code != 0u8
+    }
+}
+
+test "schedule append log preserves existing entries and appends parsable lines" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-sched-append")?
+        defer t.close()?
+        let state = t.path().clone()
+        let logp = app.schedule.log_path_in(state.clone())
+        std.sys.write_text(logp.clone(), "{\"ts\":\"t0\",\"schedule_run_id\":\"r0\",\"rule\":\"nightly\",\"dry_run\":true,\"status\":\"ok\",\"freed_bytes\":0,\"planned_bytes\":0,\"items\":0,\"budget_skipped\":0,\"exit_code\":0,\"errors\":[]}\n".clone())?
+        let e1 = app.schedule.ScheduleLogEntry { ts: "t1".clone(), schedule_run_id: "r1".clone(), rule: "nightly".clone(), dry_run: true, status: "ok".clone(), freed_bytes: 1u64, planned_bytes: 2u64, items: 3u64, budget_skipped: 4u64, exit_code: 0u64, errors: [] }
+        let e2 = app.schedule.ScheduleLogEntry { ts: "t2".clone(), schedule_run_id: "r2".clone(), rule: "weekly".clone(), dry_run: false, status: "partial".clone(), freed_bytes: 5u64, planned_bytes: 6u64, items: 7u64, budget_skipped: 8u64, exit_code: 4u64, errors: ["warn".clone()] }
+        app.schedule.append_log_at(state.clone(), e1)
+        app.schedule.append_log_at(state.clone(), e2)
+        let logs = app.schedule.read_logs_at(state.clone())
+        assert logs.len() == 3u64
+        assert logs[0].ts == "t0" && logs[0].schedule_run_id == "r0"
+        assert logs[1].ts == "t1" && logs[1].schedule_run_id == "r1" && logs[1].freed_bytes == 1u64
+        assert logs[2].ts == "t2" && logs[2].rule == "weekly" && logs[2].errors[0] == "warn"
+        let text = std.sys.Fs.read_text(logp.clone())?
+        assert text.ends_with("\n".clone())
     }
 }

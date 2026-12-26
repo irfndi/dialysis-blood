@@ -263,10 +263,6 @@ fn installed_tokens(app: InstalledRef) -> Vec<str> {
     tokens
 }
 
-fn tokens_match(a: str, b: str) -> bool {
-    a == b
-}
-
 pub fn entry_matches(entry: ReferenceEntry, installed: InstalledRef, installed_tokens: Vec<str>) -> bool {
     if entry.tokens.len() == 0u64 || installed_tokens.len() == 0u64 { return false }
     if entry.list == "win11debloat" && (installed.source == "desktop" || installed.source == "user-app" || installed.source == "system-app") {
@@ -281,7 +277,7 @@ pub fn entry_matches(entry: ReferenceEntry, installed: InstalledRef, installed_t
     }
     for rt in entry.tokens.clone() {
         for it in installed_tokens.clone() {
-            if tokens_match(rt.clone(), it.clone()) { return true }
+            if rt == it { return true }
         }
     }
     false
