@@ -139,7 +139,7 @@ pub fn select_categories(opts: CleanOpts, cats: Vec<app.catalog.Category>) -> Se
         }
     }
     let final = Vec.new<app.catalog.Category>()
-    for c in app.catalog.categories() {
+    for c in cats {
         let wanted = false
         for s in selected {
             if s.id == c.id { wanted = true }
@@ -365,7 +365,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
     let sel = select_categories(opts, cats)
     if !sel.error.is_empty() {
         return CleanOutcome {
-            report: CleanReport { command: "clean", os: app.platform.name(app.platform.host()), version: "0.0.1", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
+            report: CleanReport { command: "clean", os: app.platform.name(app.platform.host()), version: "0.0.2", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
             exit_code: 2u8
             error: sel.error
         }
@@ -373,7 +373,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
     let wl = app.safety.load_whitelist(home.clone())
     if !wl.ok {
         return CleanOutcome {
-            report: CleanReport { command: "clean", os: app.platform.name(app.platform.host()), version: "0.0.1", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
+            report: CleanReport { command: "clean", os: app.platform.name(app.platform.host()), version: "0.0.2", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
             exit_code: 3u8
             error: "whitelist file exists but is unreadable; refusing to run".clone()
         }
@@ -384,7 +384,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
         let mwl = app.mole.load_whitelist(home.clone())
         if !mwl.ok {
             return CleanOutcome {
-                report: CleanReport { command: "clean", os: app.platform.name(app.platform.host()), version: "0.0.1", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
+                report: CleanReport { command: "clean", os: app.platform.name(app.platform.host()), version: "0.0.2", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
                 exit_code: 3u8
                 error: "~/.config/mole/whitelist exists but is unreadable; refusing to run".clone()
             }
@@ -424,7 +424,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
             results.push(cr)
             continue
         }
-        let scan = app.catalog.scan_category_with_ctx(cat.clone(), home, entries.clone(), opts.gpu_shaders, scope_markers(opts.scopes.clone(), cat.id.clone()), scan_ctx.clone())
+        let scan = app.catalog.scan_category_with_ctx(cat.clone(), home, entries.clone(), scope_markers(opts.scopes.clone(), cat.id.clone()), scan_ctx.clone())
         if !scan.skipped_reason.is_empty() {
             let reason = scan.skipped_reason.clone()
             results.push(CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason: reason.clone() })
@@ -605,7 +605,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
         exit_code = 4u8
     }
     CleanOutcome {
-        report: CleanReport { command: "clean".clone(), os: app.platform.name(app.platform.host()), version: "0.0.1".clone(), dry_run: opts.dry_run, total_bytes: total, categories: results, items, not_cleaned }
+        report: CleanReport { command: "clean".clone(), os: app.platform.name(app.platform.host()), version: "0.0.2".clone(), dry_run: opts.dry_run, total_bytes: total, categories: results, items, not_cleaned }
         exit_code
         error: ""
     }

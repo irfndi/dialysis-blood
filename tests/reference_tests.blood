@@ -1,0 +1,65 @@
+namespace app.reference_tests
+
+fn inst(id: str, name: str, source: str, path: str) -> app.reference_lists.InstalledRef {
+    app.reference_lists.InstalledRef { id: id.clone(), name: name.clone(), source: source.clone(), path: path.clone() }
+}
+
+test "bundled reference lists carry counts and MIT attribution" {
+    let s = app.reference_lists.summaries()
+    assert s.len() == 3u64
+    assert s[0].name == "win11debloat" && s[0].entries == 164u64 && s[0].license == "MIT"
+    assert s[1].name == "winutil" && s[1].entries == 242u64 && s[1].license == "MIT"
+    assert s[2].name == "winutil-appx" && s[2].entries == 34u64 && s[2].license == "MIT"
+    assert s[0].source.contains("Win11Debloat")
+    assert s[1].source.contains("winutil")
+}
+
+test "reference preview matches Store, registry and desktop apps read-only" {
+    let installed = Vec.new<app.reference_lists.InstalledRef>()
+    installed.push(inst("Microsoft.Copilot_1.0_x64__8wekyb3d8bbwe".clone(), "Microsoft.Copilot".clone(), "store".clone(), "C:\\Program Files\\WindowsApps\\Microsoft.Copilot".clone()))
+    installed.push(inst("firefox.desktop".clone(), "Firefox".clone(), "desktop".clone(), "/home/u/.local/share/applications/firefox.desktop".clone()))
+    installed.push(inst("ExampleKey".clone(), "Mozilla Firefox (x64 en-US)".clone(), "registry".clone(), "C:\\Program Files\\Mozilla Firefox".clone()))
+    installed.push(inst("example-app".clone(), "Example App".clone(), "desktop".clone(), "/home/u/.local/share/applications/example-app.desktop".clone()))
+    let rep = app.reference_lists.build_report("linux".clone(), installed)
+    assert rep.command == "uninstall" && rep.mode == "references"
+    assert rep.read_only
+    assert rep.lists.len() == 3u64
+    let copilot = rep.matches.filter { m => m.installed_id == "Microsoft.Copilot_1.0_x64__8wekyb3d8bbwe" }
+    assert copilot.len() == 1u64
+    assert copilot[0].list == "winutil-appx" && copilot[0].id == "Microsoft.Copilot"
+    let ff_desktop = rep.matches.filter { m => m.installed_id == "firefox.desktop" }
+    assert ff_desktop.len() == 1u64 && ff_desktop[0].id == "Mozilla.Firefox"
+    let ff_registry = rep.matches.filter { m => m.installed_id == "ExampleKey" }
+    assert ff_registry.len() >= 1u64
+    let example = rep.matches.filter { m => m.installed_id == "example-app" }
+    assert example.len() == 0u64
+}
+
+test "win11debloat edge entry expands multiple app ids and matches edge" {
+    let entries = app.reference_lists.entries()
+    let edge = entries.filter { e => e.list == "win11debloat" && e.detail == "Remove-Edge" }
+    assert edge.len() == 1u64
+    assert edge[0].id.contains("Microsoft.Edge")
+    let installed = Vec.new<app.reference_lists.InstalledRef>()
+    installed.push(inst("Microsoft Edge".clone(), "Microsoft Edge".clone(), "registry".clone(), "C:\\Program Files (x86)\\Microsoft\\Edge".clone()))
+    let rep = app.reference_lists.build_report("windows".clone(), installed)
+    let m = rep.matches.filter { x => x.list == "win11debloat" && x.detail == "Remove-Edge" }
+    assert m.len() == 1u64
+}
+
+test "bundled corpora tsv stays in sync with embedded data" {
+    provide { std.sys.Host } {
+        let w11 = try { std.sys.Fs.read_text("corpora/win11debloat/apps.tsv".clone())? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
+        if !w11.is_empty() {
+            let rows = w11.lines().filter { l => !l.starts_with("#".clone()) && !l.trim().is_empty() }
+            assert rows.len() == 164u64
+        }
+        let wt = try { std.sys.Fs.read_text("corpora/winutil/apps.tsv".clone())? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
+        if !wt.is_empty() {
+            let rows = wt.lines().filter { l => !l.starts_with("#".clone()) && !l.trim().is_empty() }
+            assert rows.len() == 242u64
+        }
+        let lic = try { std.sys.Fs.read_text("corpora/winutil/LICENSE".clone())? } catch { std.sys.IoError { .. } => "".clone(), std.Malformed { .. } => "".clone() }
+        if !lic.is_empty() { assert lic.contains("MIT License") }
+    }
+}

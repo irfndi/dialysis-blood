@@ -1,7 +1,7 @@
 /// Dialysis — a safe, fast, open-source disk cleaner with a CLI and TUI.
 namespace app
 
-const VERSION: str = "0.0.1"
+const VERSION: str = "0.0.2"
 
 @derive(cli.Command)
 pub struct CleanCmd {
@@ -57,6 +57,8 @@ pub struct AnalyzeCmd {
     pub interactive: bool,
     @cli.Command(long: "csv", help: "Write CSV rows of entries")
     pub csv: bool,
+    @cli.Command(long: "archives", help: "Read-only scan of zip/tar/tgz archives under the path")
+    pub archives: bool,
     @cli.Command(positional: true, help: "Directory to analyze (default: home)")
     paths: Vec<str>,
 }
@@ -99,7 +101,7 @@ pub struct CompletionCmd {
     pub shells: Vec<str>,
 }
 
-@cli.Command(name: "dialysis", version: "0.0.1", about: "Safe, fast, open-source disk cleaner")
+@cli.Command(name: "dialysis", version: "0.0.2", about: "Safe, fast, open-source disk cleaner")
 @derive(cli.Command)
 pub enum Cmd {
     Clean(CleanCmd),
@@ -112,8 +114,7 @@ pub enum Cmd {
 }
 
 fn out_text(s: str) needs { std.sys.Stdio } {
-    let res = try { std.sys.Stdio.write_out(std.bytes.of_str(s))? } catch { std.sys.IoError { .. } => return }
-    let _ = res
+    app.compat.out_text(s)
 }
 
 fn env_true(name: str) -> bool needs { std.sys.Env } {
@@ -247,9 +248,9 @@ pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
         return 1u8
     }
     if c.interactive {
-        return app.commands.run_interactive_tree(path, c.depth, c.largest)
+        return app.commands.run_interactive_tree(path)
     }
-    let report = app.commands.analyze_dir_ext(path, c.depth, c.top, c.largest, c.tree)
+    let report = app.commands.analyze_dir_full(path, c.depth, c.top, c.largest, c.tree, c.archives)
     if c.json {
         out_text(std.json.encode(report))
         out_text("\n")
@@ -261,6 +262,9 @@ pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
         app.commands.print_analyze_treemap(report)
     } else {
         app.commands.print_analyze(report)
+    }
+    if c.archives && !c.json && !c.csv {
+        app.commands.print_analyze_archives(report)
     }
     if report.scan_status == "unavailable" { 1u8 } else if report.scan_status == "partial" { 4u8 } else { 0u8 }
 }
@@ -320,17 +324,7 @@ pub fn run_history_cmd(c: HistoryCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
         return 1u8
     }
     let state_dir = app.safety.user_state_dir(home)
-    let report = app.commands.history_report(state_dir)
-    if c.limit > 0u64 && c.limit < report.count {
-        let start = report.count - c.limit
-        let kept = Vec.new<app.history.HistoryEntry>()
-        let idx: u64 = 0
-        for e in report.entries {
-            if idx >= start { kept.push(e.clone()) }
-            idx += 1u64
-        }
-        report = app.commands.HistoryReport { command: report.command.clone(), log_path: report.log_path.clone(), count: kept.len(), entries: kept }
-    }
+    let report = app.commands.history_report_limited(state_dir, c.limit)
     if c.json {
         out_text(std.json.encode(report))
         out_text("\n")

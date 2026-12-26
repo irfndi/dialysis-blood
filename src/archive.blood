@@ -1,0 +1,601 @@
+namespace app.archive
+
+const MAX_ARCHIVE_FILE_BYTES: u64 = 33554432u64
+const MAX_ARCHIVES: u64 = 200u64
+const MAX_MEMBERS: u64 = 5000u64
+const MAX_INFLATED_BYTES: u64 = 67108864u64
+
+@derive(std.Json)
+pub struct ArchiveMember {
+    pub path: str,
+    pub bytes: u64,
+    pub compressed_bytes: u64,
+}
+
+@derive(std.Json)
+pub struct ArchiveInfo {
+    pub path: str,
+    pub format: str,
+    pub compressed_bytes: u64,
+    pub uncompressed_bytes: u64,
+    pub entries: u64,
+    pub files: u64,
+    pub largest: Vec<ArchiveMember>,
+    pub status: str,
+    pub note: str,
+}
+
+struct ParseState {
+    bytes: u64,
+    entries: u64,
+    files: u64,
+    members: Vec<ArchiveMember>,
+    status: str,
+    note: str,
+}
+
+fn new_state() -> ParseState {
+    ParseState {
+        bytes: 0u64,
+        entries: 0u64,
+        files: 0u64,
+        members: Vec.new<ArchiveMember>(),
+        status: "ok".clone(),
+        note: "".clone(),
+    }
+}
+
+pub fn format_of(name: str) -> str {
+    let low = std.text.lower(name.clone())
+    if low.ends_with(".zip".clone()) { return "zip".clone() }
+    if low.ends_with(".tar.gz".clone()) || low.ends_with(".tgz".clone()) { return "tar.gz".clone() }
+    if low.ends_with(".tar".clone()) { return "tar".clone() }
+    "".clone()
+}
+
+fn base_name(path: str) -> str {
+    let p = path.clone()
+    while p.len() > 1u64 && (p.byte(p.len() - 1u64) == 47u8 || p.byte(p.len() - 1u64) == 92u8) {
+        p = p[0u64..p.len() - 1u64].clone()
+    }
+    let i: u64 = 0
+    let cut: u64 = std.u64.MAX
+    while i < p.len() {
+        let b = p.byte(i)
+        if b == 47u8 || b == 92u8 { cut = i }
+        i += 1u64
+    }
+    if cut == std.u64.MAX { return p }
+    p[cut + 1u64..p.len()].clone()
+}
+
+fn le16(d: Vec<u8>, off: u64) -> u64 {
+    if off + 2u64 > d.len() { return 0u64 }
+    d[off].to_u64() | (d[off + 1u64].to_u64() << 8u64)
+}
+
+fn le32(d: Vec<u8>, off: u64) -> u64 {
+    if off + 4u64 > d.len() { return 0u64 }
+    d[off].to_u64() | (d[off + 1u64].to_u64() << 8u64) | (d[off + 2u64].to_u64() << 16u64) | (d[off + 3u64].to_u64() << 24u64)
+}
+
+fn le64(d: Vec<u8>, off: u64) -> u64 {
+    if off + 8u64 > d.len() { return 0u64 }
+    le32(d, off) | (le32(d, off + 4u64) << 32u64)
+}
+
+fn ascii_fallback(raw: Vec<u8>) -> str {
+    let s = "".clone()
+    for b in raw {
+        if b >= 32u8 && b < 127u8 {
+            let ch = try { std.text.from_utf8_slice([b])? } catch { std.Malformed { .. } => "?" }
+            s.push(ch)
+        } else {
+            s.push("?")
+        }
+    }
+    s
+}
+
+fn name_from_bytes(raw: Vec<u8>) -> str {
+    try { std.text.from_utf8(raw.clone())? } catch { std.Malformed { .. } => ascii_fallback(raw) }
+}
+
+fn nul_trimmed(d: Vec<u8>, start: u64, end: u64) -> str {
+    if start >= end || start >= d.len() { return "".clone() }
+    let stop = if end > d.len() { d.len() } else { end }
+    let i = start
+    let cut = stop
+    while i < stop {
+        if d[i] == 0u8 { cut = i; break }
+        i += 1u64
+    }
+    if cut <= start { return "".clone() }
+    name_from_bytes(d.slice(start, cut))
+}
+
+fn sort_members(mut items: Vec<ArchiveMember>) -> Vec<ArchiveMember> {
+    items.sort_by { (a, b) -> std.Ordering => {
+        let c = b.bytes.cmp(a.bytes)
+        if c != .Equal { return c }
+        std.text.cmp(a.path.clone(), b.path.clone())
+    } }
+    items.clone()
+}
+
+fn finalize(path: str, format: str, compressed_bytes: u64, st: ParseState, member_limit: u64) -> ArchiveInfo {
+    let sorted = sort_members(mut st.members.clone())
+    let kept = Vec.new<ArchiveMember>()
+    let i: u64 = 0
+    for m in sorted {
+        if member_limit > 0u64 && i >= member_limit { break }
+        kept.push(m.clone())
+        i += 1u64
+    }
+    ArchiveInfo {
+        path: path.clone(),
+        format: format.clone(),
+        compressed_bytes,
+        uncompressed_bytes: st.bytes,
+        entries: st.entries,
+        files: st.files,
+        largest: kept,
+        status: st.status.clone(),
+        note: st.note.clone(),
+    }
+}
+
+fn simple_info(path: str, format: str, size: u64, status: str, note: str) -> ArchiveInfo {
+    ArchiveInfo {
+        path: path.clone(),
+        format: format.clone(),
+        compressed_bytes: size,
+        uncompressed_bytes: 0u64,
+        entries: 0u64,
+        files: 0u64,
+        largest: Vec.new<ArchiveMember>(),
+        status: status.clone(),
+        note: note.clone(),
+    }
+}
+
+fn add_file(mut st: ParseState, path: str, bytes: u64, compressed: u64) -> bool {
+    if st.entries >= MAX_MEMBERS {
+        st.status = "partial".clone()
+        st.note = "stopped at 5000 member cap".clone()
+        return false
+    }
+    st.entries += 1u64
+    st.files += 1u64
+    st.bytes += bytes
+    st.members.push(ArchiveMember { path: path.clone(), bytes, compressed_bytes: compressed })
+    true
+}
+
+fn add_other(mut st: ParseState) -> bool {
+    if st.entries >= MAX_MEMBERS {
+        st.status = "partial".clone()
+        st.note = "stopped at 5000 member cap".clone()
+        return false
+    }
+    st.entries += 1u64
+    true
+}
+
+// ---- zip ----
+
+fn zip64_extra(d: Vec<u8>, start: u64, end: u64, uncomp_in: u64, comp_in: u64) -> (u64, u64) {
+    let u_val = uncomp_in
+    let c_val = comp_in
+    let p = start
+    while p + 4u64 <= end {
+        let id = le16(d, p)
+        let sz = le16(d, p + 2u64)
+        let body = p + 4u64
+        if body + sz > end { break }
+        if id == 1u64 {
+            let cur = body
+            if u_val == 4294967295u64 && cur + 8u64 <= body + sz {
+                u_val = le64(d, cur)
+                if c_val == 4294967295u64 && cur + 16u64 <= body + sz { c_val = le64(d, cur + 8u64) }
+            } else if c_val == 4294967295u64 && cur + 8u64 <= body + sz {
+                c_val = le64(d, cur)
+            }
+            return (u_val, c_val)
+        }
+        p = body + sz
+    }
+    (u_val, c_val)
+}
+
+fn parse_zip(data: Vec<u8>) -> ParseState {
+    let st = new_state()
+    if data.len() < 22u64 {
+        st.status = "corrupt".clone()
+        st.note = "missing zip end-of-central-directory (truncated?)".clone()
+        return st
+    }
+    let min_start = if data.len() > 65557u64 { data.len() - 65557u64 } else { 0u64 }
+    let p = data.len() - 22u64
+    let eocd = std.u64.MAX
+    let searching = true
+    while searching {
+        if le32(data, p) == 0x06054b50u64 {
+            eocd = p
+            searching = false
+        } else if p <= min_start {
+            searching = false
+        } else {
+            p -= 1u64
+        }
+    }
+    if eocd == std.u64.MAX {
+        st.status = "corrupt".clone()
+        st.note = "missing zip end-of-central-directory (truncated?)".clone()
+        return st
+    }
+    let total = le16(data, eocd + 10u64)
+    let cd_size = le32(data, eocd + 12u64)
+    let cd_off = le32(data, eocd + 16u64)
+    if total == 65535u64 || cd_size == 4294967295u64 || cd_off == 4294967295u64 {
+        if eocd >= 20u64 && le32(data, eocd - 20u64) == 0x07064b50u64 {
+            let zoff = le64(data, eocd - 12u64)
+            if zoff + 56u64 <= data.len() && le32(data, zoff) == 0x06064b50u64 {
+                total = le64(data, zoff + 32u64)
+                cd_size = le64(data, zoff + 40u64)
+                cd_off = le64(data, zoff + 48u64)
+            } else {
+                st.status = "corrupt".clone()
+                st.note = "zip64 central directory record is missing or truncated".clone()
+                return st
+            }
+        } else {
+            st.status = "corrupt".clone()
+            st.note = "zip64 locator is missing".clone()
+            return st
+        }
+    }
+    if cd_off >= data.len() {
+        st.status = "corrupt".clone()
+        st.note = "zip central directory offset is past end of archive".clone()
+        return st
+    }
+    let cd_end = if cd_off + cd_size > data.len() { data.len() } else { cd_off + cd_size }
+    let pos = cd_off
+    let count: u64 = 0
+    while count < total {
+        if st.entries >= MAX_MEMBERS {
+            st.status = "partial".clone()
+            st.note = "stopped at 5000 member cap".clone()
+            break
+        }
+        if pos + 46u64 > cd_end || le32(data, pos) != 0x02014b50u64 {
+            st.status = "corrupt".clone()
+            if st.note.is_empty() { st.note = "corrupt zip central directory entry".clone() }
+            break
+        }
+        let uncomp = le32(data, pos + 24u64)
+        let comp = le32(data, pos + 20u64)
+        let nlen = le16(data, pos + 28u64)
+        let elen = le16(data, pos + 30u64)
+        let clen = le16(data, pos + 32u64)
+        let name_end = pos + 46u64 + nlen
+        let extra_end = name_end + elen
+        let next = extra_end + clen
+        if next > data.len() || name_end > data.len() {
+            st.status = "corrupt".clone()
+            if st.note.is_empty() { st.note = "zip central directory entry runs past end of archive".clone() }
+            break
+        }
+        if uncomp == 4294967295u64 || comp == 4294967295u64 {
+            let z = zip64_extra(data, name_end, extra_end, uncomp, comp)
+            uncomp = z.0
+            comp = z.1
+        }
+        let name = nul_trimmed(data, pos + 46u64, name_end)
+        let is_dir = name.ends_with("/".clone())
+        let ok = true
+        if is_dir {
+            ok = add_other(mut st)
+        } else {
+            ok = add_file(mut st, name, uncomp, comp)
+        }
+        if !ok { break }
+        count += 1u64
+        pos = next
+    }
+    st
+}
+
+// ---- tar ----
+
+fn parse_octal_at(d: Vec<u8>, off: u64, count: u64) -> u64 {
+    if off + count > d.len() { return std.u64.MAX }
+    let val: u64 = 0
+    let seen = false
+    let i: u64 = 0
+    while i < count {
+        let b = d[off + i]
+        if b == 0u8 { break }
+        if b >= 48u8 && b <= 55u8 {
+            if val > 1844674407370955161u64 { return std.u64.MAX }
+            val = val * 8u64 + (b - 48u8).to_u64()
+            seen = true
+        } else if b == 32u8 {
+            // padding
+        } else {
+            return std.u64.MAX
+        }
+        i += 1u64
+    }
+    if !seen { return 0u64 }
+    val
+}
+
+fn tar_number(d: Vec<u8>, off: u64, count: u64) -> u64 {
+    if off >= d.len() { return std.u64.MAX }
+    if d[off] == 128u8 {
+        let val: u64 = 0
+        let i: u64 = 1
+        while i < count {
+            if off + i >= d.len() { return std.u64.MAX }
+            val = (val << 8u64) | d[off + i].to_u64()
+            i += 1u64
+        }
+        return val
+    }
+    parse_octal_at(d, off, count)
+}
+
+fn tar_checksum_ok(d: Vec<u8>, pos: u64) -> bool {
+    let want = parse_octal_at(d, pos + 148u64, 8u64)
+    if want == std.u64.MAX { return false }
+    let sum: u64 = 0
+    let i: u64 = 0
+    while i < 512u64 {
+        let b = if i >= 148u64 && i < 156u64 { 32u64 } else { d[pos + i].to_u64() }
+        sum += b
+        i += 1u64
+    }
+    sum == want
+}
+
+fn pax_path(d: Vec<u8>, start: u64, len: u64) -> str {
+    let end = if start + len > d.len() { d.len() } else { start + len }
+    let i = start
+    while i < end {
+        let line_end = i
+        let found_nl = false
+        let le = i
+        while le < end {
+            if d[le] == 10u8 { line_end = le; found_nl = true; break }
+            le += 1u64
+        }
+        let stop = if found_nl { line_end } else { end }
+        // skip leading decimal length
+        let q = i
+        while q < stop && d[q] >= 48u8 && d[q] <= 57u8 { q += 1u64 }
+        if q < stop && d[q] == 32u8 { q += 1u64 }
+        let prefix = "path=".clone()
+        if q + prefix.len() <= stop {
+            let same = true
+            let pi: u64 = 0
+            while pi < prefix.len() {
+                if d[q + pi] != prefix.byte(pi) { same = false; break }
+                pi += 1u64
+            }
+            if same {
+                return nul_trimmed(d, q + prefix.len(), stop)
+            }
+        }
+        if !found_nl { break }
+        i = stop + 1u64
+    }
+    "".clone()
+}
+
+fn parse_tar(data: Vec<u8>) -> ParseState {
+    let st = new_state()
+    if data.len() == 0u64 {
+        st.status = "corrupt".clone()
+        st.note = "empty tar archive".clone()
+        return st
+    }
+    let pos: u64 = 0
+    let long_name = "".clone()
+    let pax_name = "".clone()
+    let saw_header = false
+    while pos + 512u64 <= data.len() {
+        let all_zero = true
+        let zi: u64 = 0
+        while zi < 512u64 {
+            if data[pos + zi] != 0u8 { all_zero = false; break }
+            zi += 1u64
+        }
+        if all_zero { break }
+        if !tar_checksum_ok(data, pos) {
+            st.status = "corrupt".clone()
+            if st.note.is_empty() { st.note = "invalid tar header checksum".clone() }
+            break
+        }
+        saw_header = true
+        let size = tar_number(data, pos + 124u64, 12u64)
+        if size == std.u64.MAX {
+            st.status = "corrupt".clone()
+            if st.note.is_empty() { st.note = "invalid tar member size field".clone() }
+            break
+        }
+        let typeflag = data[pos + 156u64]
+        let name = nul_trimmed(data, pos, pos + 100u64)
+        let prefix = nul_trimmed(data, pos + 345u64, pos + 500u64)
+        let data_start = pos + 512u64
+        if size > data.len() - data_start {
+            st.status = "partial".clone()
+            if st.note.is_empty() { st.note = "tar member extends past end of archive (truncated)".clone() }
+            break
+        }
+        let padded = ((size + 511u64) / 512u64) * 512u64
+        if typeflag == 76u8 {
+            long_name = nul_trimmed(data, data_start, data_start + size)
+            pos = data_start + padded
+            continue
+        }
+        if typeflag == 120u8 {
+            let p = pax_path(data, data_start, size)
+            if !p.is_empty() { pax_name = p }
+            pos = data_start + padded
+            continue
+        }
+        if typeflag == 103u8 || typeflag == 88u8 {
+            pos = data_start + padded
+            continue
+        }
+        let full = name.clone()
+        if !pax_name.is_empty() {
+            full = pax_name.clone()
+        } else if !long_name.is_empty() {
+            full = long_name.clone()
+        } else if !prefix.is_empty() {
+            full = "".clone()
+            full.push(prefix.clone())
+            full.push("/")
+            full.push(name.clone())
+        }
+        pax_name = "".clone()
+        long_name = "".clone()
+        let is_file = typeflag == 0u8 || typeflag == 48u8 || typeflag == 55u8
+        let ok = true
+        if is_file {
+            if full.is_empty() || full.ends_with("/".clone()) {
+                ok = add_other(mut st)
+            } else {
+                ok = add_file(mut st, full, size, 0u64)
+            }
+        } else {
+            ok = add_other(mut st)
+        }
+        if !ok { break }
+        pos = data_start + padded
+    }
+    if !saw_header && st.status == "ok" {
+        st.status = "corrupt".clone()
+        st.note = "no valid tar header found".clone()
+    }
+    st
+}
+
+// ---- deflate / gzip ----
+
+fn gzip_payload(data: Vec<u8>) -> (u64, bool) {
+    if data.len() < 18u64 { return (0u64, false) }
+    if data[0] != 31u8 || data[1] != 139u8 || data[2] != 8u8 { return (0u64, false) }
+    let flags = data[3]
+    let pos: u64 = 10
+    if flags & 4u8 != 0u8 {
+        if pos + 2u64 > data.len() { return (0u64, false) }
+        let xlen = le16(data, pos)
+        pos += 2u64 + xlen
+    }
+    if flags & 8u8 != 0u8 {
+        let found = false
+        while pos < data.len() {
+            let b = data[pos]
+            pos += 1u64
+            if b == 0u8 { found = true; break }
+        }
+        if !found { return (0u64, false) }
+    }
+    if flags & 16u8 != 0u8 {
+        let found = false
+        while pos < data.len() {
+            let b = data[pos]
+            pos += 1u64
+            if b == 0u8 { found = true; break }
+        }
+        if !found { return (0u64, false) }
+    }
+    if flags & 2u8 != 0u8 { pos += 2u64 }
+    if pos >= data.len() { return (0u64, false) }
+    (pos, true)
+}
+
+fn parse_tar_gz(data: Vec<u8>) -> ParseState {
+    let off = gzip_payload(data)
+    if !off.1 {
+        let st = new_state()
+        st.status = "corrupt".clone()
+        st.note = "invalid gzip header".clone()
+        return st
+    }
+    let inf = app.deflate.inflate_raw(data, off.0, MAX_INFLATED_BYTES)
+    let st = parse_tar(inf.data)
+    if !inf.ok && !inf.capped {
+        st.status = "corrupt".clone()
+        if st.note.is_empty() { st.note = "invalid gzip stream".clone() }
+        if !inf.note.is_empty() { st.note = inf.note.clone() }
+    } else if inf.capped {
+        st.status = "partial".clone()
+        if st.note.is_empty() { st.note = inf.note.clone() }
+    }
+    st
+}
+
+pub fn inspect(path: str, largest_n: u64) -> ArchiveInfo needs { std.sys.Fs } {
+    let name = base_name(path.clone())
+    let format = format_of(name.clone())
+    let meta = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => {
+        return simple_info(path, format, 0u64, "skipped".clone(), "cannot stat archive".clone())
+    } }
+    let size = meta.len
+    if format.is_empty() {
+        return simple_info(path, format, size, "skipped".clone(), "unsupported archive type".clone())
+    }
+    if size > MAX_ARCHIVE_FILE_BYTES {
+        return simple_info(path, format, size, "skipped".clone(), "archive exceeds 32 MiB read limit".clone())
+    }
+    let data = try { std.sys.Fs.read(path.clone())? } catch { std.sys.IoError { .. } => {
+        return simple_info(path, format, size, "corrupt".clone(), "cannot read archive".clone())
+    } }
+    let st = if format == "zip" {
+        parse_zip(data)
+    } else if format == "tar" {
+        parse_tar(data)
+    } else {
+        parse_tar_gz(data)
+    }
+    finalize(path, format, size, st, largest_n)
+}
+
+fn collect_archives(path: str, depth: u64, mut out: Vec<str>) needs { std.sys.Fs } {
+    if depth > 64u64 { return }
+    let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => return }
+    if st.kind != .Dir { return }
+    let entries = try { std.sys.Fs.list(path.clone())? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        let child = app.catalog.join2(path.clone(), e.name.clone())
+        let cst = try { std.sys.Fs.lstat(child)? } catch { std.sys.IoError { .. } => continue }
+        if cst.kind == .Dir {
+            collect_archives(child, depth + 1u64, mut out)
+        } else if cst.kind == .File {
+            if !format_of(e.name.clone()).is_empty() { out.push(child) }
+        }
+    }
+}
+
+pub fn scan_paths(mut paths: Vec<str>, largest_n: u64) -> Vec<ArchiveInfo> needs { std.sys.Fs } {
+    paths.sort()
+    let out = Vec.new<ArchiveInfo>()
+    let i: u64 = 0
+    for p in paths {
+        if i >= MAX_ARCHIVES { break }
+        out.push(inspect(p.clone(), largest_n))
+        i += 1u64
+    }
+    out
+}
+
+pub fn scan_tree(root: str, largest_n: u64) -> Vec<ArchiveInfo> needs { std.sys.Fs } {
+    let found = Vec.new<str>()
+    collect_archives(root, 0u64, mut found)
+    scan_paths(mut found, largest_n)
+}

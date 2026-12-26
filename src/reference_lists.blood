@@ -1,0 +1,369 @@
+namespace app.reference_lists
+
+// Read-only installed-app matching against the bundled MIT reference lists
+// (Win11Debloat Apps.json and WinUtil applications.json/appx.json). The data
+// lives in corpora/ and is embedded through src/reference_data.blood so the
+// standalone binary works without a checked-out repository. Nothing from these
+// lists is ever removed automatically; `uninstall --references` is preview-only.
+
+@derive(std.Json)
+pub struct InstalledRef {
+    pub id: str,
+    pub name: str,
+    pub source: str,
+    pub path: str,
+}
+
+@derive(std.Json)
+pub struct ReferenceListSummary {
+    pub name: str,
+    pub entries: u64,
+    pub license: str,
+    pub source: str,
+    pub attribution: str,
+}
+
+@derive(std.Json)
+pub struct ReferenceMatch {
+    pub list: str,
+    pub id: str,
+    pub name: str,
+    pub detail: str,
+    pub reference: str,
+    pub installed_id: str,
+    pub installed_name: str,
+    pub installed_source: str,
+    pub installed_path: str,
+}
+
+@derive(std.Json)
+pub struct ReferenceReport {
+    pub command: str,
+    pub mode: str,
+    pub os: str,
+    pub read_only: bool,
+    pub lists: Vec<ReferenceListSummary>,
+    pub matches: Vec<ReferenceMatch>,
+}
+
+pub struct ReferenceEntry {
+    pub list: str,
+    pub id: str,
+    pub name: str,
+    pub detail: str,
+    pub tokens: Vec<str>,
+}
+
+pub fn norm_token(s: str) -> str {
+    let low = std.text.lower(s.clone())
+    let out = ""
+    let depth: u64 = 0
+    let i: u64 = 0
+    while i < low.len() {
+        let c = low.byte(i)
+        if c == 40u8 {
+            depth += 1u64
+        } else if c == 41u8 {
+            if depth > 0u64 { depth -= 1u64 }
+        } else if depth == 0u64 && ((c >= 97u8 && c <= 122u8) || (c >= 48u8 && c <= 57u8)) {
+            out.push(low[i..i + 1u64].clone())
+        }
+        i += 1u64
+    }
+    out
+}
+
+fn is_generic_token(t: str) -> bool {
+    if t.len() < 2u64 { return true }
+    let generic = ["desktop", "app", "apps", "application", "exe", "na", "x64", "x86", "client", "manager", "tool", "tools", "launcher", "reader", "player", "browser", "studio", "community", "edition", "free", "pro", "plus", "portable", "server", "portal", "files", "file", "system", "security", "assistant", "viewer", "editor", "image", "video", "music", "photo", "notes", "mail", "calendar", "maps", "store", "search", "shell", "calculator", "terminal", "update", "updater", "runtime", "driver", "utility", "utilities", "beta", "insider", "preview"]
+    for g in generic {
+        if t == g { return true }
+    }
+    false
+}
+
+fn last_segment_token(s: str) -> str {
+    let low = std.text.lower(s.clone())
+    let cut: u64 = 0
+    let i: u64 = 0
+    while i < low.len() {
+        let c = low.byte(i)
+        if c == 46u8 || c == 95u8 || c == 47u8 || c == 92u8 {
+            cut = i + 1u64
+        }
+        i += 1u64
+    }
+    if cut == 0u64 || cut >= low.len() { return "".clone() }
+    norm_token(low[cut..low.len()].clone())
+}
+
+fn add_token(mut tokens: Vec<str>, raw: str) {
+    let t = norm_token(raw.clone())
+    if !is_generic_token(t.clone()) && !tokens.contains(t.clone()) { tokens.push(t.clone()) }
+    let seg = last_segment_token(raw.clone())
+    if seg.len() >= 3u64 && !is_generic_token(seg.clone()) && !tokens.contains(seg.clone()) { tokens.push(seg.clone()) }
+}
+
+fn add_word_tokens(mut tokens: Vec<str>, raw: str) {
+    for word in raw.split(" ") {
+        let t = norm_token(word.clone())
+        if t.len() >= 4u64 && !is_generic_token(t.clone()) && !tokens.contains(t.clone()) { tokens.push(t.clone()) }
+    }
+    for word in raw.split("/") {
+        let t = norm_token(word.clone())
+        if t.len() >= 4u64 && !is_generic_token(t.clone()) && !tokens.contains(t.clone()) { tokens.push(t.clone()) }
+    }
+}
+
+fn add_alias_tokens(mut tokens: Vec<str>, raw: str) {
+    add_token(mut tokens, raw.clone())
+    add_word_tokens(mut tokens, raw.clone())
+    let t = norm_token(raw.clone())
+    if t.len() >= 4u64 && t.starts_with("microsoft".clone()) && t.len() > 9u64 {
+        let rest = t[9u64..t.len()].clone()
+        if !tokens.contains(rest.clone()) { tokens.push(rest.clone()) }
+    }
+    if t.len() >= 4u64 && t.starts_with("google".clone()) && t.len() > 6u64 {
+        let rest = t[6u64..t.len()].clone()
+        if !tokens.contains(rest.clone()) { tokens.push(rest.clone()) }
+    }
+}
+
+fn strip_app_ext(name: str) -> str {
+    let n = name.clone()
+    if n.len() > 8u64 && n.ends_with(".desktop") { return n[0u64..n.len() - 8u64].clone() }
+    if n.len() > 4u64 && n.ends_with(".app") { return n[0u64..n.len() - 4u64].clone() }
+    if n.len() > 4u64 && n.ends_with(".exe") { return n[0u64..n.len() - 4u64].clone() }
+    n
+}
+
+fn base_name(path: str) -> str {
+    let cut: u64 = 0
+    let i: u64 = 0
+    while i < path.len() {
+        let c = path.byte(i)
+        if c == 47u8 || c == 92u8 { cut = i + 1u64 }
+        i += 1u64
+    }
+    strip_app_ext(path[cut..path.len()].clone())
+}
+
+fn parse_win11(text: str, mut out: Vec<ReferenceEntry>) {
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() || t.starts_with("#".clone()) { continue }
+        let parts = t.split("\t")
+        if parts.len() < 4u64 { continue }
+        let app_id = parts[0].clone()
+        let removal = parts[1].clone()
+        let tokens = Vec.new<str>()
+        for idpart in app_id.split(",") {
+            add_alias_tokens(mut tokens, idpart.clone())
+        }
+        out.push(ReferenceEntry { list: "win11debloat".clone(), id: app_id.clone(), name: app_id.clone(), detail: removal.clone(), tokens })
+    }
+}
+
+fn parse_winutil_apps(text: str, mut out: Vec<ReferenceEntry>) {
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() || t.starts_with("#".clone()) { continue }
+        let parts = t.split("\t")
+        if parts.len() < 5u64 { continue }
+        let key = parts[0].clone()
+        let name = parts[1].clone()
+        let winget = parts[2].clone()
+        let choco = parts[3].clone()
+        let category = parts[4].clone()
+        let id = if winget.is_empty() { key.clone() } else { winget.clone() }
+        let tokens = Vec.new<str>()
+        add_alias_tokens(mut tokens, winget.clone())
+        add_alias_tokens(mut tokens, name.clone())
+        add_alias_tokens(mut tokens, key.clone())
+        add_alias_tokens(mut tokens, choco.clone())
+        out.push(ReferenceEntry { list: "winutil".clone(), id: id.clone(), name: if name.is_empty() { key.clone() } else { name.clone() }, detail: category.clone(), tokens })
+    }
+}
+
+fn parse_winutil_appx(text: str, mut out: Vec<ReferenceEntry>) {
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() || t.starts_with("#".clone()) { continue }
+        let parts = t.split("\t")
+        if parts.len() < 5u64 { continue }
+        let key = parts[0].clone()
+        let package_id = parts[1].clone()
+        let name = parts[2].clone()
+        let store_id = parts[3].clone()
+        let category = parts[4].clone()
+        let id = if package_id.is_empty() { key.clone() } else { package_id.clone() }
+        let tokens = Vec.new<str>()
+        add_alias_tokens(mut tokens, package_id.clone())
+        add_alias_tokens(mut tokens, name.clone())
+        add_alias_tokens(mut tokens, key.clone())
+        add_alias_tokens(mut tokens, store_id.clone())
+        out.push(ReferenceEntry { list: "winutil-appx".clone(), id: id.clone(), name: if name.is_empty() { key.clone() } else { name.clone() }, detail: category.clone(), tokens })
+    }
+}
+
+pub fn entries() -> Vec<ReferenceEntry> {
+    let out = Vec.new<ReferenceEntry>()
+    parse_win11(app.reference_data.WIN11DEBLOAT_TSV.clone(), mut out)
+    parse_winutil_apps(app.reference_data.WINUTIL_APPS_TSV.clone(), mut out)
+    parse_winutil_appx(app.reference_data.WINUTIL_APPX_TSV.clone(), mut out)
+    out
+}
+
+fn count_list(entries: Vec<ReferenceEntry>, name: str) -> u64 {
+    let n: u64 = 0
+    for e in entries {
+        if e.list == name { n += 1u64 }
+    }
+    n
+}
+
+pub fn summaries() -> Vec<ReferenceListSummary> {
+    let all = entries()
+    let out = Vec.new<ReferenceListSummary>()
+    out.push(ReferenceListSummary {
+        name: "win11debloat".clone()
+        entries: count_list(all.clone(), "win11debloat".clone())
+        license: "MIT".clone()
+        source: "https://github.com/Raphire/Win11Debloat".clone()
+        attribution: "Copyright (c) 2020 Raphire".clone()
+    })
+    out.push(ReferenceListSummary {
+        name: "winutil".clone()
+        entries: count_list(all.clone(), "winutil".clone())
+        license: "MIT".clone()
+        source: "https://github.com/ChrisTitusTech/winutil".clone()
+        attribution: "Copyright (c) 2022 CT Tech Group LLC".clone()
+    })
+    out.push(ReferenceListSummary {
+        name: "winutil-appx".clone()
+        entries: count_list(all.clone(), "winutil-appx".clone())
+        license: "MIT".clone()
+        source: "https://github.com/ChrisTitusTech/winutil".clone()
+        attribution: "Copyright (c) 2022 CT Tech Group LLC".clone()
+    })
+    out
+}
+
+fn installed_tokens(app: InstalledRef) -> Vec<str> {
+    let tokens = Vec.new<str>()
+    add_alias_tokens(mut tokens, app.id.clone())
+    add_alias_tokens(mut tokens, app.name.clone())
+    add_alias_tokens(mut tokens, base_name(app.path.clone()))
+    let low_id = app.id.clone()
+    let i: u64 = 0
+    while i < low_id.len() && low_id.byte(i) != 95u8 { i += 1u64 }
+    if i > 0u64 && i < low_id.len() {
+        add_alias_tokens(mut tokens, low_id[0u64..i].clone())
+    }
+    tokens
+}
+
+pub fn entry_matches(entry: ReferenceEntry, installed: InstalledRef, installed_tokens: Vec<str>) -> bool {
+    if entry.tokens.len() == 0u64 || installed_tokens.len() == 0u64 { return false }
+    if entry.list == "win11debloat" && (installed.source == "desktop" || installed.source == "user-app" || installed.source == "system-app") {
+        // Win11Debloat ids target Windows Store/WinGet packages; allow name
+        // matching on other hosts only when the full id token matches exactly.
+        for rt in entry.tokens.clone() {
+            for it in installed_tokens.clone() {
+                if rt == it && rt.len() >= 6u64 { return true }
+            }
+        }
+        return false
+    }
+    for rt in entry.tokens.clone() {
+        for it in installed_tokens.clone() {
+            if rt == it { return true }
+        }
+    }
+    false
+}
+
+pub fn build_report(os_name: str, installed: Vec<InstalledRef>) -> ReferenceReport {
+    let all = entries()
+    let matches = Vec.new<ReferenceMatch>()
+    let installed_tok = Vec.new<Vec<str>>()
+    for a in installed.clone() {
+        installed_tok.push(installed_tokens(a.clone()))
+    }
+    let i: u64 = 0
+    while i < installed.len() {
+        let a = installed[i].clone()
+        let toks = installed_tok[i].clone()
+        for e in all.clone() {
+            if entry_matches(e.clone(), a.clone(), toks.clone()) {
+                matches.push(ReferenceMatch {
+                    list: e.list.clone()
+                    id: e.id.clone()
+                    name: e.name.clone()
+                    detail: e.detail.clone()
+                    reference: e.id.clone()
+                    installed_id: a.id.clone()
+                    installed_name: a.name.clone()
+                    installed_source: a.source.clone()
+                    installed_path: a.path.clone()
+                })
+                break
+            }
+        }
+        i += 1u64
+    }
+    ReferenceReport {
+        command: "uninstall".clone()
+        mode: "references".clone()
+        os: os_name.clone()
+        read_only: true
+        lists: summaries()
+        matches: matches.clone()
+    }
+}
+
+pub fn print_report(report: ReferenceReport) needs { std.sys.Stdio } {
+    let total: u64 = 0
+    for l in report.lists.clone() { total += l.entries }
+    let head = "uninstall references (read-only preview) · ".clone()
+    std.text.push_u64(mut head, total)
+    head.push(" reference entries in ")
+    std.text.push_u64(mut head, report.lists.len())
+    head.push(" bundled MIT list(s)\n")
+    app.compat.out_text(head)
+    for l in report.lists.clone() {
+        let line = "  ".clone()
+        line.push(l.name.clone())
+        line.push("\t")
+        std.text.push_u64(mut line, l.entries)
+        line.push(" entries\t")
+        line.push(l.license.clone())
+        line.push("\t")
+        line.push(l.source.clone())
+        line.push("\n")
+        app.compat.out_text(line)
+    }
+    let sub = "installed reference matches · ".clone()
+    std.text.push_u64(mut sub, report.matches.len())
+    sub.push(" (preview only; nothing is removed)\n")
+    app.compat.out_text(sub)
+    for m in report.matches {
+        let line = "  ".clone()
+        line.push(m.list.clone())
+        line.push("\t")
+        line.push(m.id.clone())
+        line.push("\t")
+        line.push(m.name.clone())
+        line.push("\tinstalled: ")
+        line.push(m.installed_id.clone())
+        line.push(" (")
+        line.push(m.installed_source.clone())
+        line.push(")")
+        if !m.installed_path.is_empty() {
+            line.push("\t")
+            line.push(m.installed_path.clone())
+        }
+        line.push("\n")
+        app.compat.out_text(line)
+    }
+}

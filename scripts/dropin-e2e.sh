@@ -123,16 +123,29 @@ else
   HOME_FS="$(readlink -f "$(win_unix "$WINPROFILE")")"
   TEMP_FS="$(readlink -f "$(win_unix "$WINTEMP")")"
 
-  ALIASES="$TMP/winbin"
-  mkdir -p "$ALIASES"
-  cp "$BIN" "$ALIASES/dialysis.exe"
-  for a in mo mole bleachbit; do cp "$BIN" "$ALIASES/$a.exe"; done
+  step "windows release zip ships alias copies"
+  WINZIP="$TMP/winzip"
+  mkdir -p "$WINZIP"
+  bash "$ROOT/scripts/package-windows-zip.sh" "$BIN" "$TMP/dialysis-windows-x64.zip" > "$TMP/winzip.log"
+  python3 - "$TMP/dialysis-windows-x64.zip" "$WINZIP" "$BIN" <<'PY'
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = set(z.namelist())
+want = {"dialysis.exe", "mo.exe", "mole.exe", "bleachbit.exe"}
+assert names == want, names
+data = open(sys.argv[3], "rb").read()
+for n in sorted(names):
+    assert z.read(n) == data, f"{n} is not a copy of dialysis.exe"
+z.extractall(sys.argv[2])
+PY
+  chmod +x "$WINZIP"/*.exe
   python3 - "$ROOT/packaging/scoop/dialysis.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))
-names = {entry[1] for entry in m["bin"]}
-assert {"dialysis", "mo", "mole", "bleachbit"} <= names, names
+assert m["bin"] == [["dialysis.exe", "dialysis"]], m["bin"]
+assert m.get("notes"), "scoop manifest should document opt-in aliases"
 PY
+  ALIASES="$WINZIP"
   MO_CMD=(wine "$ALIASES/mo.exe")
   MOLE_CMD=(wine "$ALIASES/mole.exe")
   BB_CMD=(wine "$ALIASES/bleachbit.exe")
@@ -166,7 +179,7 @@ export DIALYSIS_STATE_DIR="$STATE_ARG"
 export NO_COLOR=1
 
 python3 - "$HOME_FS" "$FIX_FS" "$TEMP_FS" <<'PY'
-import os, sys, time
+import os, sys, time, zlib, struct
 home, fix, temp = sys.argv[1:4]
 old = time.time() - 30 * 86400
 def write(base, rel, data, mtime=None):
@@ -190,6 +203,8 @@ write(home, "Downloads/keep.txt", b"keep")
 write(home, ".local/share/applications/example-app.desktop",
       "[Desktop Entry]\nName=Example App\nExec=/opt/example\n")
 write(home, ".local/share/applications/keep.desktop", "[Desktop Entry]\nName=Keep\nExec=/opt/keep\n")
+write(home, ".local/share/applications/firefox.desktop",
+      "[Desktop Entry]\nName=Firefox\nExec=/usr/bin/firefox\n")
 write(home, ".cache/example-app/cache.bin", b"y" * 500)
 write(home, ".config/example-app/settings.json", b"{}")
 write(home, "Projects/proj/node_modules/pkg/a.js", b"a" * 1000, old)
@@ -209,8 +224,34 @@ write(fix, "empty.txt", b"")
 write(fix, "sub/work.tmp", b"temp")
 write(fix, "node_modules/skip.tmp", b"temp")
 write(fix, "big.bin", b"z" * (1024 * 1024 + 9))
-write(fix, "photo_1.jpg", b"aaa")
-write(fix, "photo_2.jpg", b"bbb")
+write(fix, "photo_1.jpg", b"\xff\xd8\xff\xe0aaa\xff\xd9")
+write(fix, "photo_2.jpg", b"\xff\xd8\xff\xe0bbb\xff\xd9")
+def _png_chunk(t, d):
+    return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+def _png(mode):
+    w = h = 16
+    rows = b""
+    for y in range(h):
+        row = bytearray()
+        for x in range(w):
+            base = (x * 25 + y * 50) % 256
+            if mode == 1 and x == 3 and y == 4:
+                val = (base + 80) % 256
+            elif mode == 2:
+                val = ((w - 1 - x) * 30 + y * 7) % 256
+            else:
+                val = base
+            row.append(val)
+        rows += b"\x00" + bytes(row)
+    return (b"\x89PNG\r\n\x1a\n"
+            + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
+            + _png_chunk(b"IDAT", zlib.compress(rows))
+            + _png_chunk(b"IEND", b""))
+write(fix, "percept-a.png", _png(0))
+write(fix, "percept-b.png", _png(1))
+write(fix, "percept-c.png", _png(2))
+write(fix, "truncated.png", _png(0)[:40])
+write(fix, "mislabelled.gif", b"\xff\xd8\xff\xe0not-a-gif\xff\xd9")
 write(fix, "bad name.txt", b"x")
 os.makedirs(os.path.join(fix, "empty-dir"), exist_ok=True)
 os.symlink("/nonexistent/target", os.path.join(fix, "broken-link"))
@@ -375,6 +416,31 @@ assert any(i["path"].endswith("example-app.desktop") for i in d["items"] if i["s
 PY
   [ -d "$HOME_FS/.config/example-app" ] || fail "mo uninstall dry run removed leftovers"
 fi
+step "uninstall reference-list preview"
+"${MO_CMD[@]}" uninstall --references > "$TMP/mo-uninstall-refs.out" || fail "mo uninstall --references"
+grep -q "uninstall references (read-only preview)" "$TMP/mo-uninstall-refs.out" || fail "mo uninstall --references text header"
+grep -q "nothing is removed" "$TMP/mo-uninstall-refs.out" || fail "mo uninstall --references preview note"
+"${MO_CMD[@]}" uninstall --references --json > "$TMP/mo-uninstall-refs.json" || fail "mo uninstall --references --json"
+"${DIA_CMD[@]}" uninstall --references --json > "$TMP/dialysis-uninstall-refs.json" || fail "dialysis uninstall --references --json"
+python3 - "$TMP/mo-uninstall-refs.json" "$TMP/dialysis-uninstall-refs.json" "$MODE" "$HOME_FS" <<'PY'
+import json, sys
+for path in sys.argv[1:3]:
+    d = json.load(open(path))
+    assert d["command"] == "uninstall" and d["mode"] == "references" and d["read_only"] is True, d
+    lists = {l["name"]: l for l in d["lists"]}
+    assert lists["win11debloat"]["entries"] == 164, lists
+    assert lists["winutil"]["entries"] == 242, lists
+    assert lists["winutil-appx"]["entries"] == 34, lists
+    assert all(l["license"] == "MIT" for l in d["lists"]), d["lists"]
+    if sys.argv[3] == "native":
+        m = [x for x in d["matches"] if x["installed_name"] == "Firefox" and x["installed_path"].endswith("/firefox.desktop") and x["installed_path"].startswith(sys.argv[4])]
+        assert len(m) == 1 and m[0]["id"] == "Mozilla.Firefox" and m[0]["list"] == "winutil", d["matches"]
+PY
+if [ "$MODE" = "native" ]; then
+  grep -q "firefox" "$TMP/mo-uninstall-refs.out" || fail "uninstall --references did not report the installed fixture app"
+  [ -f "$HOME_FS/.local/share/applications/firefox.desktop" ] || fail "uninstall --references mutated fixture apps"
+fi
+expect_exit 1 "mo uninstall --references with app" -- "${MO_CMD[@]}" uninstall --references firefox
 "${MO_CMD[@]}" completion bash | grep -q "mo mole" || fail "mo completion bash"
 "${MO_CMD[@]}" completion zsh | grep -q "mo mole" || fail "mo completion zsh"
 "${MO_CMD[@]}" completion fish | grep -q "mole" || fail "mo completion fish"
@@ -511,8 +577,18 @@ assert any(norm(i["path"]).endswith("/empty.txt") for i in load("find-empty-file
 assert any(norm(i["path"]).endswith("/empty-dir") for i in load("find-empty-folders.json")["items"])
 if mode == "native":
     assert load("find-symlinks.json")["total_files"] == 2, load("find-symlinks.json")
-    broken = load("find-broken.json")
-    assert len(broken["items"]) == 1 and norm(broken["items"][0]["path"]).endswith("/broken-link"), broken
+broken = load("find-broken.json")
+bpaths = [norm(i["path"]) for i in broken["items"]]
+if mode == "native":
+    assert any(p.endswith("/broken-link") for p in bpaths), broken
+assert any(p.endswith("/truncated.png") for p in bpaths), broken
+assert any(p.endswith("/mislabelled.gif") for p in bpaths), broken
+assert not any(p.endswith("/percept-a.png") or p.endswith("/percept-b.png") or p.endswith("/percept-c.png") for p in bpaths), broken
+simimg = load("find-similar-images.json")
+pgroups = [g for g in simimg["groups"] if g["key"] == "perceptual image hash"]
+assert len(pgroups) == 1, simimg
+pnames = sorted(norm(i["path"]).rsplit("/", 1)[-1] for i in pgroups[0]["files"])
+assert pnames == ["percept-a.png", "percept-b.png"], pnames
 assert any(norm(i["path"]).endswith("/bad name.txt") for i in load("find-bad-names.json")["items"])
 assert any(g["key"] == "photo.jpg" for g in load("find-similar.json")["groups"])
 TEMP = load("find-temp.json")

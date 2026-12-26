@@ -31,5 +31,5 @@
     <circle cx="24" cy="23" r="5" fill="#34d399"/>
     <text x="42" y="30" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">$ dialysis clean --dry-run</text>
   </g>
-  <text x="1128" y="52" text-anchor="end" fill="#64748b" font-size="16">v0.0.1 · Linux · macOS · Windows</text>
+  <text x="1128" y="52" text-anchor="end" fill="#64748b" font-size="16">v0.0.2 · Linux · macOS · Windows</text>
 </svg>

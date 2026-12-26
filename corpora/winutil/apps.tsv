@@ -1,0 +1,248 @@
+# WinUtil reference application list (read-only debloat reference)
+# Copyright (c) 2022 CT Tech Group LLC (https://github.com/ChrisTitusTech/winutil)
+# License: MIT — see corpora/winutil/LICENSE
+# Source: https://github.com/ChrisTitusTech/winutil/blob/aae45786e58737aa1eb8d6694d20100178a07895/config/applications.json
+# 242 application entries
+# Format: key<TAB>name<TAB>winget<TAB>choco<TAB>category
+1password	1Password	AgileBits.1Password	1password	Utilities
+7zip	7-Zip	7zip.7zip	7zip	Utilities
+abdownloadmanager	AB Download Manager	amir1376.ABDownloadManager	ab-download-manager	Utilities
+adobe	Adobe Acrobat Reader	Adobe.Acrobat.Reader.64-bit	adobereader	Document
+advancedip	Advanced IP Scanner	Famatech.AdvancedIPScanner	advanced-ip-scanner	Pro Tools
+aimp	AIMP (Music Player)	AIMP.AIMP	aimp	Multimedia Tools
+angryipscanner	Angry IP Scanner	angryziber.AngryIPScanner	angryip	Pro Tools
+anydesk	AnyDesk	AnyDesk.AnyDesk	anydesk	Utilities
+audacity	Audacity	Audacity.Audacity	audacity	Multimedia Tools
+autoruns	Autoruns	Microsoft.Sysinternals.Autoruns	autoruns	Microsoft Tools
+rdcman	RDCMan	Microsoft.Sysinternals.RDCMan	rdcman	Microsoft Tools
+autohotkey	AutoHotkey	AutoHotkey.AutoHotkey	autohotkey	Utilities
+battlenet	Battle.net	Blizzard.BattleNet	na	Games
+bitwarden	Bitwarden	Bitwarden.Bitwarden	bitwarden	Utilities
+blender	Blender (3D Graphics)	BlenderFoundation.Blender	blender	Multimedia Tools
+brave	Brave	Brave.Brave	brave	Browsers
+bruno	Bruno	Bruno.Bruno	bruno	Development
+bulkcrapuninstaller	Bulk Crap Uninstaller	Klocman.BulkCrapUninstaller	bulk-crap-uninstaller	Utilities
+blurautoclicker	BlurAutoClicker	Blur009.BlurAutoClicker	na	Utilities
+calibre	Calibre	calibre.calibre	calibre	Multimedia Tools
+cemu	Cemu	Cemu.Cemu	cemu	Games
+chatgpt	ChatGPT Desktop	msstore:9NT1R1C2HH7J	na	Development
+chatterino	Chatterino	ChatterinoTeam.Chatterino	chatterino	Communications
+chrome	Chrome	Google.Chrome	googlechrome	Browsers
+chromium	Chromium	Hibbiki.Chromium	chromium	Browsers
+cinebenchr23	Cinebench R23	Maxon.CinebenchR23	na	Pro Tools
+claude	Claude Desktop	Anthropic.Claude	claude	Development
+claude-code	Claude Code	Anthropic.ClaudeCode	claude-code	Development
+cmake	CMake	Kitware.CMake	cmake	Development
+codex	Codex	OpenAI.Codex	codex	Development
+cpuz	CPU-Z	CPUID.CPU-Z	cpu-z	Pro Tools
+crystaldiskinfo	Crystal Disk Info	CrystalDewWorld.CrystalDiskInfo	crystaldiskinfo	Utilities
+crystaldiskmark	Crystal Disk Mark	CrystalDewWorld.CrystalDiskMark	crystaldiskmark	Utilities
+cursor	Cursor	Anysphere.Cursor	cursoride	Development
+ddu	Display Driver Uninstaller	Wagnardsoft.DisplayDriverUninstaller	ddu	Pro Tools
+discord	Discord	Discord.Discord	discord	Communications
+dismtools	DISMTools	CodingWondersSoftware.DISMTools.Stable	dismtools	Microsoft Tools
+ntlite	NTLite	Nlitesoft.NTLite	ntlite-free	Microsoft Tools
+dorion	Dorion	SpikeHD.Dorion	dorion	Communications
+dockerdesktop	Docker Desktop	Docker.DockerDesktop	docker-desktop	Development
+dotnet6	.NET Desktop Runtime 6	Microsoft.DotNet.DesktopRuntime.6	dotnet-6.0-runtime	Microsoft Tools
+dotnet8	.NET Desktop Runtime 8	Microsoft.DotNet.DesktopRuntime.8	dotnet-8.0-runtime	Microsoft Tools
+dotnet9	.NET Desktop Runtime 9	Microsoft.DotNet.DesktopRuntime.9	dotnet-9.0-runtime	Microsoft Tools
+dotnet10	.NET Desktop Runtime 10	Microsoft.DotNet.DesktopRuntime.10	dotnet-10.0-runtime	Microsoft Tools
+dropbox	Dropbox	Dropbox.Dropbox	dropbox	Utilities
+duckduckgo	DuckDuckGo	DuckDuckGo.DesktopBrowser	na	Browsers
+eaapp	EA App	ElectronicArts.EADesktop	ea-app	Games
+eartrumpet	EarTrumpet (Audio)	File-New-Project.EarTrumpet	eartrumpet	Multimedia Tools
+edge	Edge	Microsoft.Edge	microsoft-edge	Browsers
+es-de	EmulationStation Desktop Edition	ES-DE.EmulationStation-DE		Games
+enteauth	Ente Auth	ente-io.auth-desktop	ente-auth	Utilities
+epicgames	Epic Games Launcher	EpicGames.EpicGamesLauncher	epicgameslauncher	Games
+files	Files	FilesCommunity.Files	files	Utilities
+fileconverter	File Converter	AdrienAllard.FileConverter	file-converter	Multimedia Tools
+firefox	Firefox	Mozilla.Firefox	firefox	Browsers
+firefoxesr	Firefox ESR	Mozilla.Firefox.ESR	FirefoxESR	Browsers
+floorp	Floorp	Ablaze.Floorp	floorp	Browsers
+flux	F.lux	flux.flux	f.lux	Utilities
+foobar	foobar2000 (Music Player)	PeterPawlowski.foobar2000	foobar2000	Multimedia Tools
+fnm	Fast Node Manager	Schniz.fnm	fnm	Development
+foxpdfreader	Foxit PDF Reader	Foxit.FoxitReader	foxitreader	Document
+geforcenow	GeForce NOW	Nvidia.GeForceNow	nvidia-geforce-now	Games
+gimp	GIMP (Image Editor)	GIMP.GIMP.3	gimp	Multimedia Tools
+git	Git	Git.Git	git	Development
+gitextensions	Git Extensions	GitExtensionsTeam.GitExtensions	gitextensions	Development
+githubcli	GitHub CLI	GitHub.cli	gh	Development
+githubdesktop	GitHub Desktop	GitHub.GitHubDesktop	git;github-desktop	Development
+gog	GOG Galaxy	GOG.Galaxy	goggalaxy	Games
+golang	Go	GoLang.Go	golang	Development
+googledrive	Google Drive	Google.GoogleDrive	googledrive	Utilities
+gpuz	GPU-Z	TechPowerUp.GPU-Z	gpu-z	Pro Tools
+gsudo	gsudo	gerardog.gsudo	gsudo	Pro Tools
+helium	Helium	ImputNet.Helium	helium	Browsers
+hugo	Hugo	Hugo.Hugo.Extended	hugo-extended	Development
+handbrake	HandBrake	HandBrake.HandBrake	handbrake	Multimedia Tools
+heroiclauncher	Heroic Games Launcher	HeroicGamesLauncher.HeroicGamesLauncher	heroic-games-launcher	Games
+hwinfo	HWiNFO	REALiX.HWiNFO	hwinfo	Pro Tools
+hwmonitor	HWMonitor	CPUID.HWMonitor	hwmonitor	Pro Tools
+imhex	ImHex	WerWolv.ImHex	imhex	Pro Tools
+imageglass	ImageGlass (Image Viewer)	DuongDieuPhap.ImageGlass	imageglass	Multimedia Tools
+internetdownloadmanager	Internet Download Manager	Tonec.InternetDownloadManager	internet-download-manager	Utilities
+irfanview	IrfanView	IrfanSkiljan.IrfanView	irfanview	Multimedia Tools
+itch	Itch.io	ItchIo.Itch	itch	Games
+itunes	iTunes	Apple.iTunes	itunes	Multimedia Tools
+java8	Amazon Corretto 8 (LTS)	Amazon.Corretto.8.JDK	corretto8jdk	Development
+java21	Amazon Corretto 21 (LTS)	Amazon.Corretto.21.JDK	corretto21jdk	Development
+java25	Amazon Corretto 25 (LTS)	Amazon.Corretto.25.JDK	corretto25jdk	Development
+jellyfinmediaplayer	Jellyfin Media Player	Jellyfin.JellyfinMediaPlayer	jellyfin-media-player	Selfhosted Tools
+jellyfinserver	Jellyfin Server	Jellyfin.Server	jellyfin	Selfhosted Tools
+jetbrains	Jetbrains Toolbox	JetBrains.Toolbox	jetbrainstoolbox	Development
+jpegview	JPEG View	sylikc.JPEGView	jpegview	Utilities
+joplin	Joplin	Joplin.Joplin	joplin	Document
+keepassxc	KeePassXC	KeePassXCTeam.KeePassXC	keepassxc	Utilities
+klite	K-Lite Codec Standard	CodecGuide.K-LiteCodecPack.Standard	k-litecodecpack-standard	Multimedia Tools
+kodi	Kodi Media Center	XBMCFoundation.Kodi	kodi	Selfhosted Tools
+krita	Krita (Image Editor)	KDE.Krita	krita	Multimedia Tools
+lazygit	Lazygit	JesseDuffield.lazygit	lazygit	Development
+libreoffice	LibreOffice	TheDocumentFoundation.LibreOffice	libreoffice-fresh	Document
+librewolf	LibreWolf	LibreWolf.LibreWolf	librewolf	Browsers
+localsend	LocalSend	LocalSend.LocalSend	localsend.install	Selfhosted Tools
+mpc-qt	mpc-qt	mpc-qt.mpc-qt	mpc-qt	Multimedia Tools
+mpv	mpv	shinchiro.mpv		Multimedia Tools
+matrix	Element	Element.Element	element-desktop	Communications
+minitoolpartitionwizard	MiniTool Partition Wizard	MiniTool.PartitionWizard.Free	partitionwizard	Utilities
+modrinth	Modrinth App	Modrinth.ModrinthApp	modrinth-app	Games
+moonlight	Moonlight/GameStream Client	MoonlightGameStreamingProject.Moonlight	moonlight-qt	Selfhosted Tools
+mpchc	Media Player Classic - Home Cinema	clsid2.mpc-hc	mpc-hc-clsid2	Multimedia Tools
+msedgeredirect	MSEdgeRedirect	rcmaehl.MSEdgeRedirect	msedgeredirect	Utilities
+msiafterburner	MSI Afterburner	Guru3D.Afterburner	msiafterburner	Pro Tools
+mullvadvpn	Mullvad VPN	MullvadVPN.MullvadVPN	mullvad-app	Pro Tools
+mullvadbrowser	Mullvad Browser	MullvadVPN.MullvadBrowser	na	Browsers
+nomacs	nomacs	nomacs.nomacs	nomacs	Multimedia Tools
+nanazip	NanaZip	M2Team.NanaZip	nanazip	Utilities
+netbird	NetBird	Netbird.Netbird	netbird	Selfhosted Tools
+tailscale	Tailscale	Tailscale.Tailscale	tailscale	Pro Tools
+naps2	NAPS2 (Scanner)	Cyanfish.NAPS2	naps2	Document
+neovim	Neovim	Neovim.Neovim	neovim	Development
+nextclouddesktop	Nextcloud Desktop	Nextcloud.NextcloudDesktop	nextcloud-client	Selfhosted Tools
+nmap	Nmap	Insecure.Nmap	nmap	Pro Tools
+nodejs	NodeJS	OpenJS.NodeJS	nodejs	Development
+nodejslts	NodeJS LTS	OpenJS.NodeJS.LTS	nodejs-lts	Development
+pnpm	pnpm	pnpm.pnpm		Development
+notepadplus	Notepad++	Notepad++.Notepad++	notepadplusplus	Development
+nuget	NuGet	Microsoft.NuGet	nuget.commandline	Microsoft Tools
+nvclean	NVCleanstall	TechPowerUp.NVCleanstall	na	Utilities
+obs	OBS Studio	OBSProject.OBSStudio	obs-studio	Multimedia Tools
+obsidian	Obsidian	Obsidian.Obsidian	obsidian	Document
+okular	Okular	KDE.Okular	okular	Document
+onedrive	OneDrive	Microsoft.OneDrive	onedrive	Microsoft Tools
+onlyoffice	ONLYOFFICE Desktop	ONLYOFFICE.DesktopEditors	onlyoffice	Document
+OPAutoClicker	OPAutoClicker	OPAutoClicker.OPAutoClicker	autoclicker	Utilities
+opencode	OpenCode	Anomaly.OpenCode	opencode	Development
+openrgb	OpenRGB	OpenRGB.OpenRGB	openrgb	Utilities
+OpenVPN	OpenVPN Connect	OpenVPNTechnologies.OpenVPNConnect	openvpn-connect	Pro Tools
+OVirtualBox	Oracle VirtualBox	Oracle.VirtualBox	virtualbox	Utilities
+policyplus	Policy Plus	Fleex255.PolicyPlus	na	Utilities
+processexplorer	Process Explorer	Microsoft.Sysinternals.ProcessExplorer	procexp	Microsoft Tools
+Paintdotnet	Paint.NET	dotPDN.PaintDotNet	paint.net	Multimedia Tools
+parsec	Parsec	Parsec.Parsec	parsec	Utilities
+peazip	PeaZip	Giorgiotani.Peazip	peazip	Utilities
+pdf-xchange	PDF-XChange Editor	TrackerSoftware.PDF-XChangeEditor	pdfxchangeeditor	Document
+pdf24creator	PDF24 Creator	geeksoftwareGmbH.PDF24Creator	pdf24	Document
+pdfgear	PDFgear	PDFgear.PDFgear	pdfgear	Document
+pdfsam	PDFsam Basic	PDFsam.PDFsam	pdfsam	Document
+playnite	Playnite	Playnite.Playnite	playnite	Games
+plex	Plex Media Server	Plex.PlexMediaServer	plexmediaserver	Selfhosted Tools
+plexdesktop	Plex Desktop	Plex.Plex	plex	Selfhosted Tools
+posh	Oh My Posh (Prompt)	JanDeDobbeleer.OhMyPosh	oh-my-posh	Development
+postman	Postman	Postman.Postman	postman	Development
+powershell	PowerShell	Microsoft.PowerShell	powershell-core	Microsoft Tools
+powertoys	PowerToys	Microsoft.PowerToys	powertoys	Microsoft Tools
+prismlauncher	Prism Launcher	PrismLauncher.PrismLauncher	prismlauncher	Games
+processlasso	Process Lasso	BitSum.ProcessLasso	plasso	Utilities
+protonauth	Proton Authenticator	Proton.ProtonAuthenticator	protonauth	Utilities
+protonmail	Proton Mail	Proton.ProtonMail	protonmail	Communications
+protondrive	Proton Drive	Proton.ProtonDrive	protondrive	Utilities
+protonpass	Proton Pass	Proton.ProtonPass	protonpass	Utilities
+protonvpn	Proton VPN	Proton.ProtonVPN	protonvpn	Pro Tools
+processmonitor	Process Monitor	Microsoft.Sysinternals.ProcessMonitor	procmon	Microsoft Tools
+pstools	PsTools	Microsoft.Sysinternals.PsTools	pstools	Microsoft Tools
+putty	PuTTY	PuTTY.PuTTY	putty	Pro Tools
+python3	Python3	Python.Python.3.14	python	Development
+qbittorrent	qBittorrent	qBittorrent.qBittorrent	qbittorrent	Utilities
+qownnotes	QOwnNotes	pbek.QOwnNotes	qownnotes	Document
+qtox	QTox	Tox.qTox	qtox	Communications
+revo	Revo Uninstaller	RevoUninstaller.RevoUninstaller	revo-uninstaller	Utilities
+WiseProgramUninstaller	Wise Program Uninstaller (WiseCleaner)	WiseCleaner.WiseProgramUninstaller	na	Utilities
+rufus	Rufus Imager	Rufus.Rufus	rufus	Pro Tools
+rustlang	Rust	Rustlang.Rust.MSVC	rust	Development
+sdio	Snappy Driver Installer Origin	GlennDelahoy.SnappyDriverInstallerOrigin	sdio	Utilities
+sharex	ShareX (Screenshots)	ShareX.ShareX	sharex	Multimedia Tools
+nilesoftShell	Nilesoft Shell	Nilesoft.Shell	nilesoft-shell	Utilities
+systeminformer	System Informer	WinsiderSS.SystemInformer	systeminformer	Pro Tools
+signal	Signal	OpenWhisperSystems.Signal	signal	Communications
+signalrgb	SignalRGB	WhirlwindFX.SignalRgb	na	Utilities
+simplenote	Simplenote	Automattic.Simplenote	simplenote	Document
+simplewall	Simplewall	Henry++.simplewall	simplewall	Pro Tools
+slack	Slack	SlackTechnologies.Slack	slack	Communications
+startallback	StartAllBack	StartIsBack.StartAllBack	StartAllBack	Utilities
+starship	Starship (Shell Prompt)	Starship.Starship	starship	Development
+steam	Steam	Valve.Steam	steam-client	Games
+roblox	Roblox	Roblox.Roblox	na	Games
+sublimetext	Sublime Text	SublimeHQ.SublimeText.4	sublimetext4	Development
+sumatra	Sumatra PDF	SumatraPDF.SumatraPDF	sumatrapdf	Document
+sunshine	Sunshine/GameStream Server	LizardByte.Sunshine	sunshine	Selfhosted Tools
+synctrayzor	SyncTrayzor	GermanCoding.SyncTrayzor	synctrayzor	Selfhosted Tools
+syncthing	Syncthing (CLI / Web UI)	Syncthing.Syncthing	syncthing	Selfhosted Tools
+tcpview	TCPView	Microsoft.Sysinternals.TCPView	tcpview	Microsoft Tools
+teams	Teams	Microsoft.Teams	microsoft-teams	Communications
+teamviewer	TeamViewer	TeamViewer.TeamViewer	teamviewer	Utilities
+teamspeak3	TeamSpeak 3	TeamSpeakSystems.TeamSpeakClient	teamspeak	Communications
+teamspeak6	TeamSpeak 6	TeamSpeakSystems.TeamSpeakClient.Beta.6	na	Communications
+telegram	Telegram	Telegram.TelegramDesktop	telegram	Communications
+terminal	Windows Terminal	Microsoft.WindowsTerminal	microsoft-windows-terminal	Microsoft Tools
+thunderbird	Thunderbird	Mozilla.Thunderbird	thunderbird	Communications
+betterbird	Betterbird	Betterbird.Betterbird	betterbird	Communications
+tor	Tor Browser	TorProject.TorBrowser	tor-browser	Browsers
+totalcommander	Total Commander	Ghisler.TotalCommander	TotalCommander	Utilities
+treesize	TreeSize Free	JAMSoftware.TreeSize.Free	treesizefree	Utilities
+ttaskbar	TranslucentTB	CharlesMilette.TranslucentTB	translucenttb	Utilities
+ubisoft	Ubisoft Connect	Ubisoft.Connect	ubisoft-connect	Games
+ungoogled	Ungoogled Chromium	eloston.ungoogled-chromium	ungoogled-chromium	Browsers
+unity	Unity Game Engine	Unity.UnityHub	unity-hub	Development
+vagrant	Vagrant	Hashicorp.Vagrant	vagrant	Development
+everything	Everything	voidtools.Everything	everything	Utilities
+vc2015_32	Visual C++ 2015-2022 32-bit	Microsoft.VCRedist.2015+.x86	vcredist2015	Microsoft Tools
+vc2015_64	Visual C++ 2015-2022 64-bit	Microsoft.VCRedist.2015+.x64	vcredist2015	Microsoft Tools
+ventoy	Ventoy	Ventoy.Ventoy	ventoy	Pro Tools
+vesktop	Vesktop	Vencord.Vesktop	na	Communications
+viber	Viber	Rakuten.Viber	viber	Communications
+visualstudio2022	Visual Studio 2022	Microsoft.VisualStudio.2022.Community	visualstudio2022community	Development
+visualstudio2026	Visual Studio 2026	Microsoft.VisualStudio.Community	visualstudio2026community	Development
+vivaldi	Vivaldi	Vivaldi.Vivaldi	vivaldi	Browsers
+vlc	VLC (Video Player)	VideoLAN.VLC	vlc	Multimedia Tools
+vrdesktopstreamer	Virtual Desktop Streamer	VirtualDesktop.Streamer	na	Games
+vscode	VS Code	Microsoft.VisualStudioCode	vscode	Development
+vscodium	VS Codium	VSCodium.VSCodium	vscodium	Development
+waterfox	Waterfox	Waterfox.Waterfox	waterfox	Browsers
+whatsapp	WhatsApp Desktop	msstore:9NKSQGP7F2NH	na	Communications
+windirstat	WinDirStat	WinDirStat.WinDirStat	windirstat	Utilities
+wingetui	UniGetUI	Devolutions.UniGetUI	wingetui	Utilities
+winrar	WinRAR	RARLab.WinRAR	winrar	Utilities
+winscp	WinSCP	WinSCP.WinSCP	winscp	Pro Tools
+wireguard	WireGuard	WireGuard.WireGuard	wireguard	Pro Tools
+wireshark	Wireshark	WiresharkFoundation.Wireshark	wireshark	Pro Tools
+wiztree	WizTree	AntibodySoftware.WizTree	wiztree	Utilities
+xeheditor	HxD Hex Editor	MHNexus.HxD	HxD	Utilities
+xournal	Xournal++	Xournal++.Xournal++	xournalplusplus	Document
+yarn	Yarn	Yarn.Yarn	yarn	Development
+zoom	Zoom	Zoom.Zoom	zoom	Communications
+uv	uv	astral-sh.uv	uv	Development
+tightvnc	TightVNC	GlavSoft.TightVNC	TightVNC	Utilities
+glazewm	GlazeWM	glzr-io.glazewm	glazewm	Utilities
+Overwolf	CurseForge	Overwolf.CurseForge		Games
+OFGB	OFGB (Oh Frick Go Back)	xM4ddy.OFGB	ofgb	Utilities
+ZenBrowser	Zen Browser	Zen-Team.Zen-Browser	na	Browsers
+Zed	Zed	ZedIndustries.Zed	zed	Development
+zotero	Zotero	DigitalScholar.Zotero	zotero	Document
+deskflow	Deskflow	Deskflow.Deskflow	deskflow	Utilities
+Ruby	Ruby	RubyInstallerTeam.Ruby.4.0	ruby	Development
+Lua	Lua	rjpcomputing.luaforwindows	lua	Development
+CloudflareWARP	Cloudflare WARP	Cloudflare.Warp	warp	Utilities

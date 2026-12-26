@@ -1,0 +1,276 @@
+namespace app.selectors
+
+// Declarative candidate selectors shared by the built-in catalog and the
+// ingestible rule engine (INF-02). Every selector list evaluates on the same
+// fail-closed funnel: unknown forms reject the candidate/rule instead of
+// widening it.
+//   versions:<symlink>  keep active symlink target + newest other version
+//   obsolete            editor extension .obsolete marker files
+//   suffix:.ext         only names ending with the extension
+//   except:<name>       exclude a name (exact or glob, case-insensitive)
+//   tool:<uv|go>        rule precondition: tool must be installed
+
+pub struct Selector {
+    pub kind: str,
+    pub arg: str,
+    pub raw: str,
+}
+
+fn first_colon(s: str) -> u64 {
+    let in_dq = false
+    let in_sq = false
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == 34u8 && !in_sq {
+            in_dq = !in_dq
+        } else if b == 39u8 && !in_dq {
+            in_sq = !in_sq
+        } else if b == 58u8 && !in_dq && !in_sq {
+            return i
+        }
+        i += 1u64
+    }
+    std.u64.MAX
+}
+
+pub fn make_selector(kind: str, arg: str) -> Selector {
+    let raw = kind.clone()
+    if !arg.is_empty() {
+        raw.push(":".clone())
+        raw.push(arg.clone())
+    }
+    Selector { kind: kind.clone(), arg: arg.clone(), raw }
+}
+
+pub fn parse_selector(raw: str) -> Selector {
+    let t = raw.trim()
+    let idx = first_colon(t.clone())
+    if idx == std.u64.MAX {
+        let k = std.text.lower(t.clone())
+        if k == "obsolete" {
+            return Selector { kind: k, arg: "".clone(), raw: t.clone() }
+        }
+        return Selector { kind: "".clone(), arg: "".clone(), raw: t.clone() }
+    }
+    let k = std.text.lower(t[0u64..idx].trim().clone())
+    let arg = t[idx + 1u64..t.len()].trim().clone()
+    Selector { kind: k, arg, raw: t.clone() }
+}
+
+pub fn parse_selectors(items: Vec<str>) -> Vec<Selector> {
+    let out = Vec.new<Selector>()
+    for item in items {
+        let s = parse_selector(item.clone())
+        if !s.kind.is_empty() { out.push(s) }
+    }
+    out
+}
+
+fn bad_path_arg(arg: str) -> bool {
+    if arg.is_empty() { return true }
+    if app.safety.has_control(arg.clone()) { return true }
+    if arg.contains("..") { return true }
+    false
+}
+
+fn bad_name_arg(arg: str) -> bool {
+    if arg.is_empty() { return true }
+    if app.safety.has_control(arg.clone()) { return true }
+    if arg.contains("..") || arg.contains("/") || arg.contains("\\") { return true }
+    false
+}
+
+pub fn selector_valid(sel: Selector) -> bool {
+    if sel.kind == "versions" { return !bad_path_arg(sel.arg.clone()) }
+    if sel.kind == "obsolete" { return sel.arg.is_empty() }
+    if sel.kind == "suffix" {
+        if sel.arg.len() < 2u64 || sel.arg.byte(0) != 46u8 { return false }
+        return !bad_name_arg(sel.arg.clone())
+    }
+    if sel.kind == "except" { return !bad_name_arg(sel.arg.clone()) }
+    if sel.kind == "tool" { return !bad_name_arg(sel.arg.clone()) }
+    false
+}
+
+pub fn expand_link_arg(arg: str, home: str) -> str {
+    let s = arg.trim()
+    if s == "~" { return home.clone() }
+    if s.starts_with("~/") || s.starts_with("~\\") {
+        let p = app.platform.host()
+        return app.platform.join(p, home.clone(), s[2u64..s.len()].clone())
+    }
+    s.clone()
+}
+
+fn parent_sep_trim(s: str) -> str {
+    let start: u64 = 0
+    while start < s.len() && (s.byte(start) == 47u8 || s.byte(start) == 92u8) { start += 1u64 }
+    let end: u64 = s.len()
+    let i = start
+    let saved = false
+    while i < s.len() && !saved {
+        if s.byte(i) == 47u8 || s.byte(i) == 92u8 {
+            end = i
+            saved = true
+        }
+        i += 1u64
+    }
+    s[start..end].clone()
+}
+
+fn settings_active_toolchain(text: str) -> str {
+    let active = "".clone()
+    for line in text.lines() {
+        let t = line.trim()
+        if t.starts_with("default_toolchain") {
+            let parts = t.split("\"")
+            let idx: u64 = 0
+            for part in parts {
+                if idx == 1u64 { active = part.clone() }
+                idx += 1u64
+            }
+        }
+    }
+    active
+}
+
+/// Shared `versions:<symlink>` guard. Mirrors the historical
+/// cache.ai_versions/rustup behaviour exactly: the newest directory and the
+/// active target are kept; a missing link keeps only the newest; a link that
+/// is not a symlink or escapes the root fails closed and keeps everything.
+pub fn versions_candidate_ok(root: str, home: str, name: str, link_arg: str) -> bool needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => return false }
+    let newest = "".clone()
+    let newest_ns: i64 = -9223372036854775807i64
+    for e in entries {
+        if e.kind != .Dir { continue }
+        let p = app.platform.join(app.platform.host(), root.clone(), e.name.clone())
+        let st = try { std.sys.Fs.lstat(p)? } catch { std.sys.IoError { .. } => continue }
+        if st.modified.ns > newest_ns {
+            newest_ns = st.modified.ns
+            newest = e.name.clone()
+        }
+    }
+    if name == newest { return false }
+    let link = expand_link_arg(link_arg.clone(), home.clone())
+    if link.is_empty() { return false }
+    if std.text.lower(link.clone()).ends_with(".toml") {
+        let text = try { std.sys.Fs.read_text(link)? } catch {
+            std.sys.IoError { .. } => return true,
+            std.Malformed { .. } => return true,
+        }
+        let active = settings_active_toolchain(text)
+        return active != name
+    }
+    let link_exists = try { std.sys.Fs.exists(link.clone())? } catch { std.sys.IoError { .. } => return false }
+    if !link_exists { return true }
+    let lst = try { std.sys.Fs.lstat(link.clone())? } catch { std.sys.IoError { .. } => return false }
+    if lst.kind != .Symlink { return false }
+    let target = try { std.sys.Fs.resolve(link)? } catch { std.sys.IoError { .. } => return false }
+    let rroot = try { std.sys.Fs.resolve(root.clone())? } catch { std.sys.IoError { .. } => return false }
+    if target.len() <= rroot.len() + 1u64 { return false }
+    if !target.starts_with(rroot.clone()) { return false }
+    let sep = target.byte(rroot.len())
+    if sep != 47u8 && sep != 92u8 { return false }
+    let rest = target[rroot.len()..target.len()].clone()
+    let active = parent_sep_trim(rest)
+    active != name
+}
+
+fn lower(s: str) -> str {
+    std.text.lower(s)
+}
+
+fn name_excluded(name: str, pattern: str) -> bool {
+    let n = lower(name.clone())
+    let p = lower(pattern.clone())
+    if n == p { return true }
+    app.safety.glob_match(p, n)
+}
+
+fn positive_matches(sel: Selector, name: str, root: str, home: str) -> bool needs { std.sys.Fs } {
+    if sel.kind == "suffix" {
+        let n = lower(name.clone())
+        let s = lower(sel.arg.clone())
+        if n.len() < s.len() { return false }
+        return n.ends_with(s)
+    }
+    if sel.kind == "obsolete" {
+        return name.ends_with(".obsolete".clone())
+    }
+    if sel.kind == "versions" {
+        return versions_candidate_ok(root, home, name, sel.arg)
+    }
+    false
+}
+
+/// True when an entry name survives the selector list. Tool selectors are a
+/// rule-level precondition handled before scanning.
+pub fn candidate_allowed(sels: Vec<Selector>, name: str, root: str, home: str) -> bool needs { std.sys.Fs } {
+    if sels.len() == 0u64 { return true }
+    let has_positive = false
+    let matched_positive = false
+    for sel in sels.clone() {
+        if sel.kind == "except" {
+            if name_excluded(name.clone(), sel.arg.clone()) { return false }
+        } else if sel.kind == "suffix" || sel.kind == "obsolete" || sel.kind == "versions" {
+            has_positive = true
+            if positive_matches(sel.clone(), name.clone(), root.clone(), home.clone()) { matched_positive = true }
+        } else if sel.kind == "tool" {
+            // precondition only
+        } else {
+            return false
+        }
+    }
+    if has_positive && !matched_positive { return false }
+    true
+}
+
+fn is_tool_file(path: str) -> bool needs { std.sys.Fs } {
+    let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => return false }
+    st.kind == .File || st.kind == .Symlink
+}
+
+fn dir_has_tool(dir: str, tool: str) -> bool needs { std.sys.Fs } {
+    if dir.is_empty() { return false }
+    let p = app.platform.host()
+    let direct = app.platform.join(p, dir.clone(), tool.clone())
+    if is_tool_file(direct) { return true }
+    if p == .Windows {
+        let exe = tool.clone()
+        exe.push(".exe".clone())
+        let wexe = app.platform.join(p, dir.clone(), exe)
+        return is_tool_file(wexe)
+    }
+    false
+}
+
+/// Resolves a tool via PATH plus common user/system bin directories.
+pub fn tool_available(tool: str, home: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let t = tool.trim()
+    if t.is_empty() { return false }
+    let p = app.platform.host()
+    if std.sys.Env.var("PATH".clone()) is .Some(path_var) {
+        let sep = if p == .Windows { ";".clone() } else { ":".clone() }
+        for entry in path_var.split(sep.clone()) {
+            if dir_has_tool(entry.trim().clone(), t.clone()) { return true }
+        }
+    }
+    let dirs = [
+        app.platform.join(p, home.clone(), ".local/bin".clone()),
+        app.platform.join(p, home.clone(), ".cargo/bin".clone()),
+        app.platform.join(p, home.clone(), "go/bin".clone()),
+        app.platform.join(p, home.clone(), ".asdf/shims".clone()),
+        app.platform.join(p, home.clone(), ".local/share/mise/shims".clone()),
+        "/usr/local/bin".clone(),
+        "/usr/local/go/bin".clone(),
+        "/opt/homebrew/bin".clone(),
+        "/usr/bin".clone(),
+        "/bin".clone(),
+    ]
+    for d in dirs {
+        if dir_has_tool(d, t.clone()) { return true }
+    }
+    false
+}
