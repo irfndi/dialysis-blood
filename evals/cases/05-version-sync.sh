@@ -29,13 +29,20 @@ if grep -q '9.9.9' "$work/src/main.blood"; then
 fi
 eval_repro "old sync-version.mjs left src/main.blood at $(grep -m1 -oE 'VERSION: str = "[^"]*"' "$work/src/main.blood") while package.json is 9.9.9"
 
+# Guard: --check catches the drift before any rewrite.
+if (cd "$work" && node scripts/sync-version.mjs --check) >/dev/null 2>&1; then
+  eval_fail "sync-version.mjs --check passed on a drifted tree"
+fi
+
 # Guard: current script updates every owned literal and is idempotent.
 before_main="$(cat "$work/src/main.blood")"
 (cd "$work" && node scripts/sync-version.mjs)
 grep -q '9.9.9' "$work/package.blood" || eval_fail "package.blood not synced"
 grep -q 'VERSION: str = "9.9.9"' "$work/src/main.blood" || eval_fail "src/main.blood VERSION not synced"
-grep -q 'version: "9.9.9"' "$work/src/main.blood" || eval_fail "src/main.blood CLI version not synced"
+! grep -q 'version: "0\.0\.' "$work/src/main.blood" || eval_fail "src/main.blood still carries a second version literal"
 grep -q '9\.9\.9' "$work/README.md" || eval_fail "README badge not synced"
+grep -q 'Current version is \*\*9\.9\.9\*\*' "$work/README.md" || eval_fail "README current-version prose not synced"
+grep -q 'mole 9\.9\.9 (Dialysis' "$work/README.md" || eval_fail "README alias prose not synced"
 grep -q 'v9\.9\.9' "$work/assets/banner.svg" || eval_fail "banner version not synced"
 if [ "$before_main" = "$(cat "$work/src/main.blood")" ]; then
   eval_fail "src/main.blood was not rewritten"
@@ -44,5 +51,12 @@ hash1="$(sha256sum "$work/src/main.blood" "$work/README.md" "$work/package.blood
 (cd "$work" && node scripts/sync-version.mjs)
 hash2="$(sha256sum "$work/src/main.blood" "$work/README.md" "$work/package.blood" | sha256sum)"
 [ "$hash1" = "$hash2" ] || eval_fail "sync-version.mjs is not idempotent"
+(cd "$work" && node scripts/sync-version.mjs --check) || eval_fail "sync-version.mjs --check fails after sync"
 
-eval_pass "version drift reproduced and current sync-version.mjs updates all literals idempotently"
+# Guard: agent-doc drift is caught.
+printf '\nDrifted line.\n' >> "$work/docs/agent-usage.md"
+if (cd "$work" && node scripts/sync-version.mjs --check) >/dev/null 2>&1; then
+  eval_fail "sync-version.mjs --check missed docs/agent-usage.md drift from AGENT_DOC"
+fi
+
+eval_pass "version and agent-doc drift reproduced, sync-version.mjs rewrites and checks every source"

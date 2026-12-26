@@ -24,6 +24,9 @@ jobs:
       - name: Coverage matrix matches summary
         run: python3 scripts/measure-coverage.py --check
 
+      - name: Version and agent-doc sources match
+        run: node scripts/sync-version.mjs --check
+
       - name: Workflow and packaging guards
         run: |
           bash scripts/check-workflows.sh

@@ -101,7 +101,7 @@ pub struct CompletionCmd {
     pub shells: Vec<str>,
 }
 
-@cli.Command(name: "dialysis", version: "0.0.3", about: "Safe, fast, open-source disk cleaner")
+@cli.Command(name: "dialysis", about: "Safe, fast, open-source disk cleaner")
 @derive(cli.Command)
 pub enum Cmd {
     Clean(CleanCmd),

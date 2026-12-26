@@ -81,7 +81,7 @@ $ dialysis analyze ~ --json | jq '.scan_status, .total_bytes'
 
 Binaries are the primary channel: Blood compiles to a single native executable.
 
-Supported release assets for **v0.0.2**: `linux-x64`, `linux-arm64`,
+Supported release assets for **v0.0.3**: `linux-x64`, `linux-arm64`,
 `windows-x64`, and `macos-arm64` (Apple Silicon). Linux assets are built on
 Ubuntu 22.04 runners and require at most glibc 2.35 (Ubuntu 22.04 LTS and
 newer). Intel macOS (`macos-x64`) is not built: `macos-13` runners are retired,
@@ -95,12 +95,14 @@ curl -fsSL https://raw.githubusercontent.com/irfndi/dialysis-blood/main/install.
 
 The script detects your OS/arch, downloads `dialysis-<os>-<arch>.tar.gz` from
 GitHub Releases, verifies it against `SHA256SUMS.txt`, and installs to
-`~/.local/bin/dialysis`. It refuses unsupported combinations such as Intel
+`~/.local/bin/dialysis`. If `SHA256SUMS.txt` cannot be downloaded or lacks the
+asset, it aborts instead of installing unverified (pass `--no-verify` to skip
+verification explicitly). It refuses unsupported combinations such as Intel
 macOS. Options:
 
 ```sh
 # Pin a version and a prefix
-curl -fsSL https://raw.githubusercontent.com/irfndi/dialysis-blood/main/install.sh | sh -s -- --version v0.0.2 --prefix /usr/local/bin
+curl -fsSL https://raw.githubusercontent.com/irfndi/dialysis-blood/main/install.sh | sh -s -- --version v0.0.3 --prefix /usr/local/bin
 ```
 
 ### Homebrew (macOS arm64 & Linux x64/arm64)
@@ -123,7 +125,7 @@ brew install --formula irfndi/tap/dialysis
 
 Both install only the `dialysis` binary so `brew install` and linking never
 collide with an existing `mole` or BleachBit installation. Intel macOS is not
-supported by v0.0.2.
+supported by v0.0.3.
 
 To opt into the `mo`, `mole`, and `bleachbit` drop-in aliases (the formula
 prints this in its caveats), symlink them to the installed binary:
@@ -206,9 +208,9 @@ sudo ln -sf /usr/bin/dialysis /usr/local/bin/bleachbit
 All three manifests are generated from the release's `SHA256SUMS.txt`:
 
 ```sh
-scripts/update-packaging.sh v0.0.2                      # fetch from GitHub Releases
-scripts/update-packaging.sh v0.0.2 path/to/SHA256SUMS.txt
-scripts/update-packaging.sh --check v0.0.2 path/to/SHA256SUMS.txt
+scripts/update-packaging.sh v0.0.3                      # fetch from GitHub Releases
+scripts/update-packaging.sh v0.0.3 path/to/SHA256SUMS.txt
+scripts/update-packaging.sh --check v0.0.3 path/to/SHA256SUMS.txt
 ```
 
 The release workflow runs the script after publishing the GitHub Release and
@@ -241,7 +243,7 @@ Publishing is optional and driven by **Actions → Publish packaging**:
    git clone ssh://aur@aur.archlinux.org/dialysis.git
    cp packaging/aur/PKGBUILD dialysis/ && cd dialysis
    makepkg --printsrcinfo > .SRCINFO
-   git add PKGBUILD .SRCINFO && git commit -m "dialysis 0.0.2" && git push
+   git add PKGBUILD .SRCINFO && git commit -m "dialysis 0.0.3" && git push
    ```
 
 ### winget
@@ -252,7 +254,7 @@ Publishing to `microsoft/winget-pkgs` is a manual step requiring a fork and PR.
 
 ### Build from source
 
-Requires Blood 0.0.21 or newer (verified with 0.0.21 and 0.0.22) and Clang 16+.
+Requires Blood 0.0.21 or newer (verified with 0.0.23) and Clang 16+.
 The installer below fetches the current Blood release.
 
 ```sh
@@ -263,7 +265,7 @@ blood build -o dialysis
 ./dialysis --version
 ```
 
-The checked-in `package.lock` is current for Blood 0.0.22. `blood pkg lock`
+The checked-in `package.lock` is current for Blood 0.0.23. `blood pkg lock`
 resolves the `tui`/`terminal` packages against the Blood repo and rewrites the
 pinned commits there when your Blood version points at different package
 revisions (0.0.21 rewrites all 9 pins); that is a local lock refresh, not a
@@ -280,8 +282,8 @@ manifest install only `dialysis` by default so they never collide with an
 existing `mole` or BleachBit, and document how to opt into the aliases. The
 binary checks `argv[0]` (or `DIALYSIS_FRONTEND`) and switches front-end, so
 existing scripts keep working unchanged. Version probes stay compatible too:
-`mo --version` and `mole --version` print `mole 0.0.2 (Dialysis compatibility
-front-end)`, and `bleachbit --version` prints `bleachbit 0.0.2 (Dialysis
+`mo --version` and `mole --version` print `mole 0.0.3 (Dialysis compatibility
+front-end)`, and `bleachbit --version` prints `bleachbit 0.0.3 (Dialysis
 compatibility front-end)`.
 
 | Replaces | Invoke as | Installed by | Notes |
@@ -537,7 +539,7 @@ scan cache keyed by directory mtime; a later run reuses unchanged directories
 (`cache_hits` in the JSON report) while `--refresh-cache` rebuilds and
 `--no-cache` disables it. Nothing is ever deleted: `-D/--delete-files` exits 1
 with a clear message. Exit codes are `0` ok, `1` refused/runtime error, `2`
-usage error.
+usage error, `4` partial (some paths could not be scanned).
 
 ### Rule corpora
 
@@ -778,7 +780,7 @@ how to reproduce from an issue.
 
 ## Release and versioning
 
-- Current version is **0.0.2** (`package.blood`, `package.json`, `CHANGELOG.md`).
+- Current version is **0.0.3** (`package.blood`, `package.json`, `CHANGELOG.md`).
 - [Changesets](https://github.com/changesets/changesets) tracks changes in
   `.changeset/`; `.github/workflows/changesets.yml` opens a version PR on
   `main`. Merging it bumps the version and runs `scripts/publish-tag.sh`, which
@@ -787,12 +789,13 @@ how to reproduce from an issue.
 - Pushing a `v*` tag (or dispatching `release.yml` with a tag) builds
   `linux-x64`, `linux-arm64`, `windows-x64`, and `macos-arm64`, archives them,
   writes `SHA256SUMS.txt`, and attaches everything to the GitHub Release.
-- Manual release: bump `package.blood`, `package.json`, and `CHANGELOG.md`, then
-  `git tag vX.Y.Z && git push origin vX.Y.Z`.
+- Manual release: bump `package.json` and `CHANGELOG.md`, run
+  `node scripts/sync-version.mjs` to update `package.blood`, the `src/` literal,
+  README prose and the banner, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
 - Cross-compiling notes: Linux builds natively (arm64 on an arm64 runner);
   `windows-x64` is cross-linked on Ubuntu with `lld`, MSVC/UCRT import libs
   from `xwin`, and a link-only `BLOOD_CC` wrapper; macOS arm64 builds natively
-  on `macos-latest` (Apple Silicon). `macos-x64` is not shipped for v0.0.2 —
+  on `macos-latest` (Apple Silicon). `macos-x64` is not shipped for v0.0.3 —
   `macos-13` is retired and Blood cannot link it from Linux.
 
 ---

@@ -27,6 +27,7 @@ lock_args=()
 
 step "workflows" bash scripts/check-workflows.sh
 step "coverage" python3 scripts/measure-coverage.py --check
+step "versions + agent doc" node scripts/sync-version.mjs --check
 step "packaging aliases" bash scripts/check-packaging-aliases.sh
 if command -v blood >/dev/null 2>&1 || [ -x "$HOME/.blood/bin/blood" ]; then
   step "package.lock" bash scripts/check-lock.sh "${lock_args[@]}"
