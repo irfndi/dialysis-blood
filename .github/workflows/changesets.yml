@@ -27,7 +27,7 @@ jobs:
       - name: Create version PR or tag the release
         uses: changesets/action@v1
         with:
-          version: npx changeset version && node scripts/sync-version.mjs
+          version: bash scripts/version-packages.sh
           publish: bash scripts/publish-tag.sh
           commit: "chore: version packages"
           title: "chore: version packages"
