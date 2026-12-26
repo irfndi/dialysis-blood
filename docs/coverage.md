@@ -38,7 +38,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 
 | Upstream corpus | Rows | Covered | Partial | Missing | Excluded | Actionable % | Weighted % |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| mole-macOS (main) | 23 | 21 | 1 | 0 | 1 | 100.0% | 97.7% |
+| mole-macOS (main) | 23 | 20 | 2 | 0 | 1 | 100.0% | 95.5% |
 | mole-Linux | 39 | 37 | 2 | 0 | 0 | 100.0% | 97.4% |
 | mole-Windows | 23 | 18 | 5 | 0 | 0 | 100.0% | 89.1% |
 | BleachBit (109 cleaners) | 109 | 86 | 9 | 0 | 14 | 100.0% | 95.3% |
@@ -54,7 +54,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 18 | 1 | 0 | 2 | 100.0% | 97.4% |
-| **Overall** | **352** | **265** | **42** | **0** | **45** | **100.0%** | **93.2%** |
+| **Overall** | **352** | **264** | **43** | **0** | **45** | **100.0%** | **93.0%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -87,7 +87,7 @@ Windows-only; the count is the Windows-host funnel result.
 | M1+ (shipped) | Linux parity: expanded browser/devtools/editor caches, desktop/flatpak/package caches, GPU shaders, package-manager command categories, report-only caches/logs |
 | M3 (shipped catalog) | Windows catalog (DIAL-7 + cleanmgr/Scoop/Winget/Chocolatey); leftovers/uninstall remain M5 |
 | M4 (shipped catalog) | macOS catalog (mole main + Homebrew/Xcode); Pearcleaner leftovers remain M5 |
-| M5 (commands shipped) | `purge`, `installer`, `uninstall`, `optimize`, report-only `slim`, `completion`; `find` analyzer suite (Czkawka) remains |
+| M5 (commands shipped) | `purge`, `installer`, `uninstall`, `optimize`, report-only `slim`, `completion` and the `find` analyzer suite (Czkawka) |
 | M6 (shipped loaders) | Data-driven rule engine: user-supplied winapp2.ini + CleanerML XML + mcdu/FreeMyDisk TOML fenced by the shared funnel; selectors (INF-02) and the per-OS process registry (INF-03) are shared with the built-in catalog |
 
 ## mole-macOS (main)
@@ -112,7 +112,7 @@ Windows-only; the count is the Windows-host funnel result.
 | Project artifacts purge | Covered | purge | MAC-04: age, nested-repo, empty and deploy-key guards; reads `~/.config/mole/purge_paths` |
 | App uninstall + leftovers | Covered | uninstall | MAC-06: user .app bundles plus Pearcleaner-style leftover map (App Support, Caches, Containers, Group Containers, Preferences, Logs, Saved State, WebKit, HTTPStorages, LaunchAgents); system apps refused |
 | APFS/TM local snapshots advisory | Covered | report.snapshots | report-only tmutil list |
-| GPU shader caches | Covered | cache.windows | DirectX/NVIDIA/AMD/Intel |
+| GPU shader caches | Partial | cache.app_support, cache.electron | Chromium GPUCache leaves under Application Support and Electron dirs are covered generically; no dedicated macOS GPU/Metal shader cache category |
 | System caches /Library/Caches | Covered | system.caches | MAC-07: opt-in tier-2 category enabled with --system or --only system.caches |
 | optimize: QuickLook, DNS, SQLite vacuum | Covered | optimize | MAC-07: qlmanage cache refresh; DNS flush report-only (needs admin); SQLite VACUUM only with explicit validated --vacuum PATH |
 | slim: Intel-slice stripping | Excluded | — | requires codesign/Gatekeeper flow; out of scope |
@@ -360,7 +360,7 @@ Windows-only; the count is the Windows-host funnel result.
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
 | Browser cache & profile cleanup (7 browser groups) | Covered | cache.browsers | cache only; private browser data excluded |
-| Per-app cache/leftover rules (thousands of sections) | Partial | cache.apps, cache.games, cache.electron | native categories; corpus ingestion TODO WIN-10 |
+| Per-app cache/leftover rules (thousands of sections) | Partial | cache.apps, cache.games, cache.electron | native categories plus opt-in winapp2.ini ingestion via `--rules-path` (WIN-10) |
 | Windows system/temp/log rules | Partial | tmp.user, cache.windows, logs.user, report.windows | admin items report-only |
 | Registry key deletion (RegKey*) | Excluded | — | registry deletion out of scope |
 | Private browser data (cookies, sessions, autofill, passwords) | Excluded | — | user data; never default-deleted |
@@ -407,7 +407,7 @@ Windows-only; the count is the Windows-host funnel result.
 |---|---|---|---|
 | Interactive tree + tree navigation | Covered | analyze --interactive | line-driven tree browser with apparent/disk sizes |
 | Treemap | Covered | analyze --treemap | proportional text treemap bars |
-| Parallel scan / apparent vs disk size | Partial | analyze | apparent, allocated disk blocks and hardlink-deduped totals; single-pass single-threaded walk (remaining minutes on huge homes recorded in TODO #21) |
+| Parallel scan / apparent vs disk size | Partial | analyze | apparent, allocated disk blocks and hardlink-deduped totals; single-pass single-threaded walk |
 | Mark-for-delete then execute (dua) | Covered | analyze --interactive | `m N` marks, `u N` unmarks, `d` moves marked entries through the validator to Trash |
 | Cross-filesystem guard | Covered | safety model | same-device check |
 | JSON output | Covered | analyze --json | M1 |
@@ -540,7 +540,7 @@ Verified by `scripts/dropin-e2e.sh` on Linux and under Wine (`--wine`).
 ## Cross-corpus non-goals and safety notes
 
 - **Private browser data** (cookies, sessions, autofill, saved passwords, shellbags, MRU, history) is never default-deleted; report-only at most. winapp2/CCleaner/BleachBit delete these; we do not copy that behavior.
-- **Registry cleaning** is out of scope. BCUninstaller/Revo/CCleaner registry junk is reported only under a future `uninstall` flow with backup/undo.
+- **Registry cleaning** is out of scope. Registry junk is never deleted; `uninstall` reports leftover paths with backup/undo, and registry diagnostics stay report-only.
 - **Model stores** (`~/.ollama`, `~/.cache/huggingface`, `~/.cache/lm-studio`) are not caches and are excluded.
 - **Admin/root categories** (system package caches, `/var/log`, Windows Update, Windows.old, driver installers) are opt-in or report-only; never run a blanket `sudo rm` or `-y`/`--noconfirm`.
 - **Licensing**: mole/BleachBit/Stacer are GPL (behavior only); winapp2.ini is CC-BY-SA-4.0 (opt-in runtime corpus with attribution, never embedded in MIT source); Pearcleaner is source-available with Commons Clause (ideas only); BCUninstaller Apache-2.0 and Czkawka MIT are reusable references; Win11Debloat and WinUtil are MIT reference lists bundled with their licenses and attribution under `corpora/` (read-only `uninstall --references` preview only).

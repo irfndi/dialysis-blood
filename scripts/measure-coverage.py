@@ -11,6 +11,7 @@ Usage:
   python3 scripts/measure-coverage.py --json     # machine-readable output
   python3 scripts/measure-coverage.py --check    # fail if summary table is stale
   python3 scripts/measure-coverage.py --update   # rewrite summary table + headline
+  python3 scripts/measure-coverage.py --update --check  # update, then validate the written file
   python3 scripts/measure-coverage.py --merge FILE  # union matrix rows from FILE, then update
 """
 
@@ -416,9 +417,14 @@ def main() -> int:
         return 1
 
     if args.update:
-        text = update_doc(text, report)
-        args.doc.write_text(text, encoding="utf-8")
+        args.doc.write_text(update_doc(text, report), encoding="utf-8")
         print(f"updated {args.doc}")
+        text = args.doc.read_text(encoding="utf-8")
+        try:
+            report = build_report(parse_matrix(text))
+        except ValueError as exc:
+            print(f"coverage parse error after update: {exc}", file=sys.stderr)
+            return 1
 
     if args.check:
         problems = check_summary(text, report)
