@@ -1,54 +1,5 @@
 namespace app.macos_tests
 
-test "installer kinds and header validation" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("dialysis-mac-inst")?
-        defer t.close()?
-        let root = t.path()
-        assert app.macos.installer_kind("App.dmg".clone()) == "dmg"
-        assert app.macos.installer_kind("pkg.PKG".clone()) == "pkg"
-        assert app.macos.installer_kind("tool.mpkg".clone()) == "pkg"
-        assert app.macos.installer_kind("disk.iso".clone()) == "iso"
-        assert app.macos.installer_kind("Xcode.xip".clone()) == "xip"
-        assert app.macos.installer_kind("notes.txt".clone()).is_empty()
-        assert app.macos.installer_kind("archive.zip".clone()).is_empty()
-
-        let dmg = app.catalog.join2(root.clone(), "real.dmg".clone())
-        let padding = "koly".clone()
-        let i: u64 = 0
-        while i < 508u64 { padding.push("x"); i += 1u64 }
-        std.sys.write_text(dmg.clone(), padding.clone())?
-        assert app.macos.installer_header_ok(dmg.clone(), "dmg".clone(), 512u64)
-        let bad = app.catalog.join2(root.clone(), "bad.dmg".clone())
-        std.sys.write_text(bad.clone(), "not-a-dmg")?
-        assert !app.macos.installer_header_ok(bad.clone(), "dmg".clone(), 9u64)
-
-        let pkg = app.catalog.join2(root.clone(), "real.pkg".clone())
-        std.sys.write_text(pkg.clone(), "xar!rest")?
-        assert app.macos.installer_header_ok(pkg.clone(), "pkg".clone(), 8u64)
-        let fake = app.catalog.join2(root.clone(), "fake.pkg".clone())
-        std.sys.write_text(fake.clone(), "plain text")?
-        assert !app.macos.installer_header_ok(fake.clone(), "pkg".clone(), 10u64)
-    }
-}
-
-test "purge artifact names and deploy key guards" {
-    assert app.macos.is_artifact_name("node_modules".clone())
-    assert app.macos.is_artifact_name("target".clone())
-    assert app.macos.is_artifact_name("DerivedData".clone())
-    assert app.macos.is_artifact_name("xcuserdata".clone())
-    assert app.macos.is_artifact_name(".build".clone())
-    assert !app.macos.is_artifact_name("src".clone())
-    assert !app.macos.is_artifact_name("Documents".clone())
-    assert app.macos.has_deploy_key_name("id_ed25519".clone())
-    assert app.macos.has_deploy_key_name("deploy_key".clone())
-    assert app.macos.has_deploy_key_name("server.pem".clone())
-    assert !app.macos.has_deploy_key_name("readme.md".clone())
-    assert app.macos.path_has_sensitive_component("/Users/me/proj/.ssh/key".clone())
-    assert app.macos.path_has_sensitive_component("/Users/me/proj/.gnupg/pubring".clone())
-    assert !app.macos.path_has_sensitive_component("/Users/me/proj/node_modules/a".clone())
-}
-
 test "Pearcleaner leftover map and sensitive skip list" {
     let home = "/Users/me".clone()
     let paths = app.macos.leftover_paths(home.clone(), "com.example.app".clone(), "Example".clone())

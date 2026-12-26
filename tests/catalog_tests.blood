@@ -27,7 +27,7 @@ fn make_fixture(home: str) needs { std.sys.Fs } {
 
 test "dry-run reports the plan without deleting anything" {
     if !std.os.linux() { return }
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let t = std.r#test.TempDir.with_prefix("dialysis-dry")?
         defer t.close()?
         let home = t.path()
@@ -46,7 +46,7 @@ test "dry-run reports the plan without deleting anything" {
 
 test "real clean removes only allow-listed entries and records history" {
     if !std.os.linux() { return }
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let t = std.r#test.TempDir.with_prefix("dialysis-real")?
         defer t.close()?
         let home = t.path()
@@ -72,7 +72,7 @@ test "real clean removes only allow-listed entries and records history" {
 }
 
 test "unreadable whitelist refuses clean with exit 3" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let t = std.r#test.TempDir.with_prefix("dialysis-wlbad")?
         defer t.close()?
         let home = t.path()
@@ -118,7 +118,7 @@ test "category resolver fuzz rejects unknown names" (seed: u64) {
 
 test "expanded linux categories remove only declared caches and preserve app data" {
     if !std.os.linux() { return }
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let t = std.r#test.TempDir.with_prefix("dialysis-expand")?
         defer t.close()?
         let home = t.path()
@@ -171,7 +171,7 @@ fn write_fixture_file(home: str, rel: str) needs { std.sys.Fs } {
 
 test "new linux selectors and report categories stay safe" {
     if !std.os.linux() { return }
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let t = std.r#test.TempDir.with_prefix("dialysis-selectors")?
         defer t.close()?
         let home = t.path()
@@ -240,7 +240,7 @@ test "new linux selectors and report categories stay safe" {
 
 test "system commands require opt-in and preview exact commands" {
     if !std.os.linux() { return }
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let t = std.r#test.TempDir.with_prefix("dialysis-cmd")?
         defer t.close()?
         let home = t.path()
@@ -265,7 +265,7 @@ test "system commands require opt-in and preview exact commands" {
 
 test "symlinks inside allow-listed caches are skipped, not refused" {
     if !std.os.linux() { return }
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let t = std.r#test.TempDir.with_prefix("dialysis-symlink")?
         defer t.close()?
         let home = t.path()
@@ -298,7 +298,7 @@ test "symlinks inside allow-listed caches are skipped, not refused" {
 
 test "history keeps only removals and status reports the whole last run" {
     if !std.os.linux() { return }
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let t = std.r#test.TempDir.with_prefix("dialysis-run")?
         defer t.close()?
         let home = t.path()
@@ -323,7 +323,7 @@ test "bleachbit cleaner aliases narrow to their own cache roots" {
     assert app.bleachbit.resolve("npm.cache".clone()) == "cache.devtools"
     assert app.bleachbit.resolve_scoped("npm.cache".clone()).markers.len() > 0u64
     assert app.bleachbit.resolve_scoped("cache.devtools".clone()).markers.len() == 0u64
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let t = std.r#test.TempDir.with_prefix("dialysis-scope")?
         defer t.close()?
         let home = t.path()
@@ -391,7 +391,7 @@ test "command policy fuzz never emits auto-confirm or shell tokens" (seed: u64) 
 
 test "linux dogfood coverage additions clean new caches and keep linked projects" {
     if !std.os.linux() { return }
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let t = std.r#test.TempDir.with_prefix("dialysis-linux-gaps")?
         defer t.close()?
         let home = t.path()
@@ -432,7 +432,7 @@ test "linux dogfood coverage additions clean new caches and keep linked projects
 
 test "bleachbit parity app caches and report-only privacy roots" {
     if !std.os.linux() { return }
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let t = std.r#test.TempDir.with_prefix("dialysis-bb-parity")?
         defer t.close()?
         let home = t.path()
@@ -505,7 +505,7 @@ test "bleachbit remaining cleaner specs attach roots and resolve aliases" {
     assert app.bleachbit.resolve_scoped("adobe_reader".clone()).markers.len() > 1u64
     assert app.bleachbit.resolve_scoped("safari".clone()).markers.len() > 0u64
 
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let mac = app.catalog.categories_for(.MacOs)
         assert app.catalog.find_category(mac.clone(), "cache.apps".clone()).is_some()
         let mac_apps = app.catalog.find_category(mac.clone(), "cache.apps".clone())
@@ -672,6 +672,53 @@ test "TUI default selection matches CLI tier-1 defaults" {
     }
 }
 
+test "history append preserves order and existing prefix" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-hist")?
+        defer t.close()?
+        let state = app.catalog.join2(t.path(), ".state".clone())
+        let n: u64 = 0
+        while n < 5000u64 {
+            let p = "prefix-".clone()
+            std.text.push_u64(mut p, n)
+            app.history.append_entry(state.clone(), app.history.HistoryEntry { ts: "t".clone(), run_id: "r0".clone(), command: "clean".clone(), category: "c".clone(), path: p, bytes: n, result: "removed".clone(), reason: "".clone() })
+            n += 1u64
+        }
+        let batch = Vec.new<app.history.HistoryEntry>()
+        let b: u64 = 0
+        while b < 200u64 {
+            let p = "batch-".clone()
+            std.text.push_u64(mut p, b)
+            batch.push(app.history.HistoryEntry { ts: "t".clone(), run_id: "r1".clone(), command: "clean".clone(), category: "c".clone(), path: p, bytes: b, result: "removed".clone(), reason: "".clone() })
+            b += 1u64
+        }
+        app.history.append_entries(state.clone(), batch)
+        app.history.append_entry(state.clone(), app.history.HistoryEntry { ts: "t".clone(), run_id: "r2".clone(), command: "clean".clone(), category: "c".clone(), path: "last".clone(), bytes: 1u64, result: "removed".clone(), reason: "".clone() })
+        let entries = app.history.read_entries(state)
+        assert entries.len() == 5201u64
+        let i: u64 = 0
+        while i < entries.len() {
+            let e = entries[i]
+            if i < 5000u64 {
+                let want = "prefix-".clone()
+                std.text.push_u64(mut want, i)
+                assert e.path == want
+                assert e.run_id == "r0"
+            } else if i < 5200u64 {
+                let want = "batch-".clone()
+                std.text.push_u64(mut want, i - 5000u64)
+                assert e.path == want
+                assert e.run_id == "r1"
+            } else {
+                assert e.path == "last"
+                assert e.run_id == "r2"
+            }
+            i += 1u64
+        }
+    }
+}
+
 fn history_sample_line(i: u64, path: str) -> str {
     let e = app.history.HistoryEntry { ts: "2026-01-01T00:00:00Z".clone(), run_id: "run-1".clone(), command: "clean".clone(), category: "cache.user".clone(), path: path.clone(), bytes: i, result: "removed".clone(), reason: "".clone() }
     std.json.encode(e)
@@ -768,5 +815,40 @@ test "history tail read falls back when a single line exceeds the window" {
         try { std.sys.write_text(p.clone(), content)? } catch { std.sys.IoError { .. } => return }
         history_assert_tail_matches(state.clone(), 1u64)
         history_assert_tail_matches(state, 2u64)
+    }
+}
+
+test "tmp.user accepts only old owned regular files" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-tmpuser")?
+        defer t.close()?
+        let home = t.path()
+        let dir = app.catalog.join2(home.clone(), "tmp-bench".clone())
+        std.sys.Fs.make_dir_all(dir.clone())?
+        let old_ns = std.time.wall_ns() - 30i64 * 24i64 * 3600i64 * 1000000000i64
+        let old_file = app.catalog.join2(dir.clone(), "old".clone())
+        std.sys.write_text(old_file.clone(), "")?
+        std.sys.Fs.set_times(old_file.clone(), std.sys.FileTime.Omit, std.sys.FileTime.At { value: std.time.Timestamp { ns: old_ns } })?
+        let young = app.catalog.join2(dir.clone(), "young".clone())
+        std.sys.write_text(young.clone(), "")?
+        let target = app.catalog.join2(dir.clone(), "target".clone())
+        std.sys.write_text(target.clone(), "")?
+        std.sys.Fs.set_times(target.clone(), std.sys.FileTime.Omit, std.sys.FileTime.At { value: std.time.Timestamp { ns: old_ns } })?
+        let link = app.catalog.join2(dir.clone(), "oldlink".clone())
+        std.sys.Fs.symlink(target.clone(), link.clone())?
+        let cat = app.catalog.Category { id: "tmp.user".clone(), title: "test".clone(), tier: 1u8, default_on: true, privilege: "user".clone(), description: "".clone(), roots: [app.catalog.RootSpec { base: 0u8, env: "".clone(), rel: "tmp-bench".clone() }], procs: [], is_command: false, command: "".clone() }
+        let scan = app.catalog.scan_category(cat, home.clone(), [])
+        let found_old = false
+        let found_young = false
+        let found_link = false
+        for c in scan.candidates {
+            if c.path == old_file { found_old = true }
+            if c.path == young { found_young = true }
+            if c.path == link { found_link = true }
+        }
+        assert found_old
+        assert !found_young
+        assert !found_link
     }
 }

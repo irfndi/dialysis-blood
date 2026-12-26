@@ -1,0 +1,144 @@
+namespace app.mole_shared
+
+// Primitives shared by the two mole-compatible namespaces: `app.macos` serves
+// the native macOS commands and `mo` on macOS, `app.mole_ops` serves `mo` on
+// Linux and Windows. Behaviour that differs between the front-ends stays in
+// its own namespace; only identical logic lives here.
+
+@derive(std.Json)
+pub struct Item {
+    pub category: str,
+    pub path: str,
+    pub bytes: u64,
+    pub status: str,
+    pub reason: str,
+}
+
+pub fn out(s: str) needs { std.sys.Stdio } {
+    app.compat.out_text(s)
+}
+
+pub fn eprint(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(line)
+}
+
+pub fn join(a: str, b: str) -> str {
+    app.platform.join(app.platform.host(), a, b)
+}
+
+pub fn home_path(home: str, rel: str) -> str {
+    join(home.clone(), rel.clone())
+}
+
+pub fn parent_of(path: str) -> str {
+    try { std.path.parent_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "".clone() }
+}
+
+pub fn basename(path: str) -> str {
+    try { std.path.file_name_in(app.platform.flavor(app.platform.host()), path)? } catch { std.NotFound { .. } => "".clone() }
+}
+
+pub fn path_exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn prompt_yes(question: str) -> bool needs { std.sys.Stdio } {
+    let res = try { std.sys.Stdio.write_out(std.bytes.of_str(question))? } catch { std.sys.IoError { .. } => return false }
+    let _ = res
+    let buf = std.bytes.Bytes.new()
+    let n = try { std.sys.Stdio.read_in(mut buf)? } catch { std.sys.IoError { .. } => return false }
+    if n == 0u64 { return false }
+    let text = try { buf.to_str()? } catch { std.Malformed { .. } => return false }
+    let t = text.trim()
+    t == "y" || t == "Y" || t == "yes"
+}
+
+pub fn parse_u64_flag(v: str) -> Option<u64> {
+    let n = try { std.num.parse_u64(v.trim())? } catch { _ => return .None }
+    .Some(n)
+}
+
+pub fn read_at_bytes(path: str, offset: u64, max: u64) -> Vec<u8> needs { std.sys.Fs } {
+    let outb = Vec.new<u8>()
+    let fd = try { std.sys.Fs.open(path.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => return outb }
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.with_capacity(max)
+    let got = try { std.sys.Fs.read_at(fd, offset, max, mut buf)? } catch { std.sys.IoError { .. } => return outb }
+    if got == 0u64 { return outb }
+    let view = buf.view_of()
+    let i: u64 = 0
+    while i < view.len() && i < got {
+        outb.push(view[i])
+        i += 1u64
+    }
+    outb
+}
+
+pub fn load_whitelists(home: str) -> app.safety.Whitelist needs { std.sys.Fs } {
+    let own = app.safety.load_whitelist(home.clone())
+    if !own.ok { return app.safety.Whitelist { ok: false, entries: [] } }
+    let mole = app.mole.load_whitelist(home.clone())
+    if !mole.ok { return app.safety.Whitelist { ok: false, entries: [] } }
+    let entries = Vec.new<str>()
+    for e in own.entries { entries.push(e.clone()) }
+    for e in mole.entries { entries.push(e.clone()) }
+    app.safety.Whitelist { ok: true, entries }
+}
+
+pub fn validate_target(path: str, root: str, home: str, entries: Vec<str>) -> (bool, str) needs { std.sys.Fs } {
+    if app.safety.is_whitelisted(path.clone(), entries.clone()) { return (false, "whitelisted".clone()) }
+    let v = app.safety.validate_candidate(path.clone(), root.clone(), home.clone())
+    if !v.allowed { return (false, v.reason.clone()) }
+    (true, "")
+}
+
+pub fn delete_candidate(path: str, root: str, home: str, permanent: bool, entries: Vec<str>) -> (bool, str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let check = validate_target(path.clone(), root.clone(), home.clone(), entries)
+    if !check.0 { return (false, check.1.clone()) }
+    if permanent {
+        return app.catalog.remove_path(path, root, home)
+    }
+    app.catalog.move_to_trash(path, home)
+}
+
+pub fn count_status(items: Vec<Item>, wanted: str) -> u64 {
+    let n: u64 = 0
+    for it in items {
+        if it.status == wanted { n += 1u64 }
+    }
+    n
+}
+
+pub fn sum_status_bytes(items: Vec<Item>, wanted: str) -> u64 {
+    let total: u64 = 0
+    for it in items {
+        if it.status == wanted { total += it.bytes }
+    }
+    total
+}
+
+pub fn default_purge_roots(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let roots = Vec.new<str>()
+    let names = ["Projects", "Developer", "Code", "src", "workspace"]
+    for n in names {
+        let p = home_path(home.clone(), n.clone())
+        if path_exists(p.clone()) { roots.push(p) }
+    }
+    roots
+}
+
+pub fn log_item(home: str, run_id: str, ts: str, command: str, category: str, path: str, bytes: u64, result: str, reason: str) needs { std.sys.Fs, std.sys.Env } {
+    if !app.history.logging_enabled() { return }
+    let state_dir = app.safety.user_state_dir(home)
+    let entry = app.history.HistoryEntry {
+        ts: ts.clone()
+        run_id: run_id.clone()
+        command: command.clone()
+        category: category.clone()
+        path: path.clone()
+        bytes
+        result: result.clone()
+        reason: reason.clone()
+    }
+    app.history.append_entry(state_dir, entry)
+}

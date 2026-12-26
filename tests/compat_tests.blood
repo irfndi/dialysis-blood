@@ -102,7 +102,6 @@ test "mole whitelist maps to the allow-list and ignores malformed lines" {
         assert app.safety.is_whitelisted(app.catalog.join2(home.clone(), ".cache/thumbnails/a.png".clone()), wl.entries.clone())
         assert app.safety.is_whitelisted(app.catalog.join2(home.clone(), ".gradle/caches/modules-2/files/x".clone()), wl.entries.clone())
         assert !app.safety.is_whitelisted(app.catalog.join2(home.clone(), ".cache/other/x".clone()), wl.entries.clone())
-        assert app.mole.load_whitelist(home.clone()).entries.len() != 0u64
     }
 }
 

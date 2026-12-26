@@ -27,6 +27,7 @@ test "analyze reports apparent, disk and hardlink-deduplicated sizes" {
             if e.path == f3 { mut_seen = true; assert e.bytes == 20u64; assert e.disk_bytes >= 20u64 }
         }
         assert mut_seen
+        assert r.largest.len() > 0u64
     }
 }
 

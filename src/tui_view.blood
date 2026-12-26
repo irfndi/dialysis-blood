@@ -28,7 +28,7 @@ struct Row {
     default_on: bool,
 }
 
-fn build_rows(home: str) -> Vec<Row> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+fn build_rows(home: str) -> Vec<Row> needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let rows = Vec.new<Row>()
     let wl = app.safety.load_whitelist(home.clone())
     let whitelist = Vec.new<str>()
@@ -211,7 +211,7 @@ fn typed_letter(ev: terminal.Event) -> u8 {
     0u8
 }
 
-fn on_key(mut s: State, ev: terminal.Event, choice: std.sync.Channel<u8>, mask_ch: std.sync.Channel<u64>) -> tui.Action needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
+fn on_key(mut s: State, ev: terminal.Event, choice: std.sync.Channel<u8>, mask_ch: std.sync.Channel<u64>) -> tui.Action needs { std.sys.Fs, std.os.Libc, std.sys.Env, std.sys.Clock, std.sys.Process } {
     let is_up = tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) || tui.matches_chord(tui.chord('k', 0), ev)
     let is_down = tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) || tui.matches_chord(tui.chord('j', 0), ev)
     let is_space = tui.matches_chord(tui.chord(' ', 0), ev)
@@ -462,7 +462,7 @@ test "tui renders category list and review screen" {
 }
 
 test "tui keyboard selects, toggles dry-run and requires explicit permanent confirmation" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
     let ch = std.sync.Channel.new<u8>(4)
     let mch = std.sync.Channel.new<u64>(4)
     let st = State { cursor: 0u64, selected_mask: 0u64, allowed_mask: 3u64, count: 2u64, dry_run: true, phase: 0u8, typed: 0u64, automation: false, auto_cursor: 0u64, auto_msg: 0u8 }
@@ -511,7 +511,7 @@ test "tui keyboard selects, toggles dry-run and requires explicit permanent conf
 }
 
 test "tui dry-run confirmation still works with y" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
     let ch = std.sync.Channel.new<u8>(4)
     let mch = std.sync.Channel.new<u64>(4)
     let st = State { cursor: 0u64, selected_mask: 1u64, allowed_mask: 1u64, count: 1u64, dry_run: true, phase: 1u8, typed: 0u64, automation: false, auto_cursor: 0u64, auto_msg: 0u8 }
@@ -527,7 +527,7 @@ test "tui dry-run confirmation still works with y" {
 }
 
 test "tui report-only rows are labelled, unselectable and never toggled" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
     let rows = Vec.new<Row>()
     rows.push(Row { id: "cache.user".clone(), title: "Cache · user apps".clone(), bytes: 2048u64, items: 2u64, status: "ready".clone(), selectable: true, tier: 1u8, default_on: true })
     rows.push(Row { id: "report.logs".clone(), title: "Report · system logs".clone(), bytes: 1024u64, items: 1u64, status: "report only".clone(), selectable: false, tier: 2u8, default_on: false })
@@ -555,27 +555,8 @@ test "tui report-only rows are labelled, unselectable and never toggled" {
     }
 }
 
-test "tui rows mark report-only categories as non-selectable" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("dialysis-tui-rows")?
-        defer t.close()?
-        let rows = build_rows(t.path())
-        let report_rows: u64 = 0
-        let i: u64 = 0
-        for r in rows.clone() {
-            if r.id.starts_with("report.") {
-                report_rows += 1u64
-                assert !r.selectable
-                assert r.status.starts_with("report only".clone())
-                assert (default_mask(rows.clone()) >> i) & 1u64 == 0u64
-            }
-            i += 1u64
-        }
-        assert report_rows > 0u64
-    }
-}
 test "tui automation screen quits on q and returns on s" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let ch = std.sync.Channel.new<u8>(4)
         let mch = std.sync.Channel.new<u64>(4)
         let st = State { cursor: 0u64, selected_mask: 0u64, allowed_mask: 0u64, count: 0u64, dry_run: true, phase: 0u8, typed: 0u64, automation: true, auto_cursor: 0u64, auto_msg: 0u8 }

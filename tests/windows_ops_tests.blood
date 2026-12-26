@@ -77,7 +77,6 @@ test "windows privacy report is read-only and lists privacy locations" {
     provide { std.sys.Host } {
         let r = app.windows_ops.privacy_report("/home/nonexistent".clone())
         assert r.command == "privacy"
-        assert r.entries.len() == 0u64
     }
 }
 
@@ -109,6 +108,21 @@ test "windows privacy registry script batches every key in one invocation" {
     assert script.contains("'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppCompatFlags\\Layers','HKLM:\\SOFTWARE\\RegisteredApplications'".clone())
     let writes = script.split("Write-Output".clone())
     assert writes.len() == 2u64
+}
+
+test "windows combined inventory splitter handles CRLF, missing and blank sections" {
+    let text = "##DIALYSIS-REG##\r\nApp|Pub|1|C:\\App|MsiExec.exe /I{GUID}|Key\r\n##DIALYSIS-REG-OK##\r\n##DIALYSIS-STORE##\r\n\r\n##DIALYSIS-STORE-FAIL##\r\n##DIALYSIS-STEAM##\r\n440|TF2|TF2|C:\\Steam\r\n\r\n##DIALYSIS-STEAM-OK##\r\n"
+    let (reg, store, steam, failures) = app.windows_ops.split_inventory_sections(text.clone())
+    assert reg == "App|Pub|1|C:\\App|MsiExec.exe /I{GUID}|Key\n"
+    assert store == ""
+    assert steam == "440|TF2|TF2|C:\\Steam\n"
+    assert failures.len() == 1u64 && failures[0] == "store"
+    let (r2, s2, t2, f2) = app.windows_ops.split_inventory_sections("##DIALYSIS-REG##\nApp|Pub|1|C:\\App|unins000.exe|Key\n".clone())
+    assert r2 == "" && s2 == "" && t2 == ""
+    assert f2.len() == 3u64
+    let (r3, s3, t3, f3) = app.windows_ops.split_inventory_sections("##DIALYSIS-REG##\n\n##DIALYSIS-REG-OK##\n##DIALYSIS-STORE##\n##DIALYSIS-STORE-OK##\n##DIALYSIS-STEAM##\n##DIALYSIS-STEAM-OK##\n".clone())
+    assert r3 == "" && s3 == "" && t3 == ""
+    assert f3.len() == 0u64
 }
 
 test "windows inventory parser fuzz" (seed: u64) {

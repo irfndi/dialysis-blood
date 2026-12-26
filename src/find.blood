@@ -1544,18 +1544,34 @@ fn read_tail(path: str, max: u64, size: u64) -> Vec<u8> needs { std.sys.Fs } {
     std.bytes.Bytes.into_vec(move buf)
 }
 
-fn bucket_hash(mut reps: Vec<u64>, mut buckets: Vec<Vec<FindItem>>, fp: u64, item: FindItem) {
+fn bucket_hash(mut reps: Vec<u64>, mut buckets: Vec<Vec<FindItem>>, mut index: std.Map<u64, Vec<u64>>, fp: u64, item: FindItem) {
     let at: u64 = std.u64.MAX
     let bi: u64 = 0
-    while bi < reps.len() {
-        if hamming_distance(reps[bi], fp) <= 4u64 { at = bi }
+    while bi < 5u64 {
+        let shift = if bi == 4u64 { 48u64 } else { bi * 12u64 }
+        let mask = if bi == 4u64 { 65535u64 } else { 4095u64 }
+        let bk = (bi << 16u64) | ((fp >> shift) & mask)
+        if index.lookup(bk) is .Some(list) {
+            for ri in list.clone() {
+                if (at == std.u64.MAX || ri > at) && hamming_distance(reps[ri], fp) <= 4u64 { at = ri }
+            }
+        }
         bi += 1u64
     }
     if at == std.u64.MAX {
+        let ni = reps.len()
         reps.push(fp)
         let v = Vec.new<FindItem>()
         v.push(item.clone())
         buckets.push(v)
+        let bj: u64 = 0
+        while bj < 5u64 {
+            let shift = if bj == 4u64 { 48u64 } else { bj * 12u64 }
+            let mask = if bj == 4u64 { 65535u64 } else { 4095u64 }
+            let bk = (bj << 16u64) | ((fp >> shift) & mask)
+            index.push_entry(bk, ni)
+            bj += 1u64
+        }
     } else {
         buckets[at].push(item.clone())
     }
@@ -1590,11 +1606,12 @@ fn sort_hash_groups(mut groups: Vec<FindGroup>) -> Vec<FindGroup> {
 fn media_groups(files: Vec<RawFile>, media_kind: str, label: str, mut groups: Vec<FindGroup>) needs { std.sys.Fs } {
     let reps = Vec.new<u64>()
     let buckets = Vec.new<Vec<FindItem>>()
+    let reps_idx = std.Map.new<u64, Vec<u64>>()
     for f in files {
         let ok = if media_kind == "image" { image_ext(f.ext.clone()) } else { video_ext(f.ext.clone()) }
         if !ok { continue }
         let fp = fingerprint_from(read_prefix(f.path.clone(), 65536u64))
-        bucket_hash(mut reps, mut buckets, fp, item_for(f, "fingerprint ".clone()))
+        bucket_hash(mut reps, mut buckets, mut reps_idx, fp, item_for(f, "fingerprint ".clone()))
     }
     emit_hash_groups(reps, buckets, label.clone(), mut groups)
     groups.sort_by { (a, b) -> std.Ordering => {
@@ -1607,8 +1624,10 @@ fn media_groups(files: Vec<RawFile>, media_kind: str, label: str, mut groups: Ve
 fn image_groups(files: Vec<RawFile>, mut groups: Vec<FindGroup>) needs { std.sys.Fs } {
     let preps = Vec.new<u64>()
     let pbuckets = Vec.new<Vec<FindItem>>()
+    let preps_idx = std.Map.new<u64, Vec<u64>>()
     let sreps = Vec.new<u64>()
     let sbuckets = Vec.new<Vec<FindItem>>()
+    let sreps_idx = std.Map.new<u64, Vec<u64>>()
     for f in files {
         if !image_ext(f.ext.clone()) { continue }
         let prefix = read_prefix(f.path.clone(), 65536u64)
@@ -1617,10 +1636,10 @@ fn image_groups(files: Vec<RawFile>, mut groups: Vec<FindGroup>) needs { std.sys
             app.imagehash.perceptual_hash(d.clone())
         } else { .None }
         if ph is .Some(h) {
-            bucket_hash(mut preps, mut pbuckets, h, item_for(f, "perceptual hash".clone()))
+            bucket_hash(mut preps, mut pbuckets, mut preps_idx, h, item_for(f, "perceptual hash".clone()))
         } else {
             let fp = fingerprint_from(prefix.clone())
-            bucket_hash(mut sreps, mut sbuckets, fp, item_for(f, "sampled fingerprint".clone()))
+            bucket_hash(mut sreps, mut sbuckets, mut sreps_idx, fp, item_for(f, "sampled fingerprint".clone()))
         }
     }
     emit_hash_groups(preps, pbuckets, "perceptual image hash".clone(), mut groups)
