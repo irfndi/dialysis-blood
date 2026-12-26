@@ -93,6 +93,72 @@ pub fn print_report(title: str, report: OpReport) needs { std.sys.Stdio } {
     app.mole_shared.out(footer)
 }
 
+fn emit_report(label: str, report: OpReport, json: bool) needs { std.sys.Stdio } {
+    if json { app.mole_shared.out(std.json.encode(report.clone())) } else { print_report(label, report.clone()) }
+    if json { app.mole_shared.out("\n".clone()) }
+}
+
+fn run_dry_report(label: str, report: OpReport, home: str, json: bool) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
+    let run_id = app.history.new_run_id()
+    let ts = app.history.now_rfc3339()
+    let cmd = report.command.clone()
+    for it in report.items.clone() {
+        if it.status == "planned" {
+            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), cmd.clone(), cmd.clone(), it.path.clone(), it.bytes, "dry-run".clone(), it.reason.clone())
+        }
+    }
+    emit_report(label, report.clone(), json)
+    if report.refusals > 0u64 { return 3u8 }
+    0u8
+}
+
+fn plan_root(mode: u8, path: str, roots: Vec<str>, home: str, entries: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env } {
+    if mode == 1u8 {
+        let root = purge_root_for(path.clone(), roots)
+        if root.is_empty() { root = app.mole_shared.parent_of(path.clone()) }
+        return root
+    }
+    if mode == 2u8 { return root_for_path(path, home, entries) }
+    app.mole_shared.parent_of(path)
+}
+
+fn apply_removals(report: OpReport, home: str, permanent: bool, entries: Vec<str>, roots: Vec<str>, root_mode: u8) -> (Vec<app.mole_shared.Item>, bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    let run_id = app.history.new_run_id()
+    let ts = app.history.now_rfc3339()
+    let cmd = report.command.clone()
+    let final_items = Vec.new<app.mole_shared.Item>()
+    let failed = false
+    for it in report.items.clone() {
+        if it.status != "planned" {
+            final_items.push(it.clone())
+            continue
+        }
+        let root = plan_root(root_mode, it.path.clone(), roots.clone(), home.clone(), entries.clone())
+        let (ok, reason) = app.mole_shared.delete_candidate(it.path.clone(), root, home.clone(), permanent, entries.clone())
+        if ok {
+            let how = if permanent { "permanent".clone() } else { "trash".clone() }
+            final_items.push(app.mole_shared.Item { category: cmd.clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: how.clone() })
+            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), cmd.clone(), cmd.clone(), it.path.clone(), it.bytes, "removed".clone(), how.clone())
+        } else if reason == "remove failed" || reason == "cannot move to trash" {
+            failed = true
+            final_items.push(app.mole_shared.Item { category: cmd.clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
+            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), cmd.clone(), cmd.clone(), it.path.clone(), 0u64, "skipped".clone(), "locked or permission denied".clone())
+        } else {
+            failed = true
+            final_items.push(app.mole_shared.Item { category: cmd.clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
+            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), cmd.clone(), cmd.clone(), it.path.clone(), 0u64, "refused".clone(), reason.clone())
+        }
+    }
+    (final_items, failed)
+}
+
+fn finish_removal(label: str, final_report: OpReport, json: bool, failed: bool) -> u8 needs { std.sys.Stdio } {
+    emit_report(label, final_report.clone(), json)
+    if final_report.refusals > 0u64 { return 3u8 }
+    if failed { return 4u8 }
+    0u8
+}
+
 // ---------------------------------------------------------------------------
 // completion
 
@@ -428,19 +494,7 @@ pub fn installer_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         scan_installer_root(root, home.clone(), wl.entries.clone(), mut items)
     }
     let report = refresh_totals(OpReport { command: "installer".clone(), dry_run: dry, total_bytes: 0u64, items: items.clone(), refusals: 0u64 })
-    if dry {
-        let run_id = app.history.new_run_id()
-        let ts = app.history.now_rfc3339()
-        for it in report.items.clone() {
-            if it.status == "planned" {
-                app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "installer".clone(), "installer".clone(), it.path.clone(), it.bytes, "dry-run".clone(), it.reason.clone())
-            }
-        }
-        if json { app.mole_shared.out(std.json.encode(report.clone())) } else { print_report("mo installer".clone(), report.clone()) }
-        if json { app.mole_shared.out("\n".clone()) }
-        if report.refusals > 0u64 { return 3u8 }
-        return 0u8
-    }
+    if dry { return run_dry_report("mo installer".clone(), report, home.clone(), json) }
     if !yes && !std.sys.Stdio.is_tty(0) {
         app.mole_shared.eprint("mo installer: refusing to remove without --yes in non-interactive mode\n".clone())
         return 3u8
@@ -452,36 +506,9 @@ pub fn installer_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
             return 0u8
         }
     }
-    let run_id = app.history.new_run_id()
-    let ts = app.history.now_rfc3339()
-    let final_items = Vec.new<app.mole_shared.Item>()
-    let failed = false
-    for it in report.items.clone() {
-        if it.status != "planned" {
-            final_items.push(it.clone())
-            continue
-        }
-        let root = app.mole_shared.parent_of(it.path.clone())
-        let (ok, reason) = app.mole_shared.delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
-        if ok {
-            final_items.push(app.mole_shared.Item { category: "installer".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: if permanent { "permanent".clone() } else { "trash".clone() } })
-            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "installer".clone(), "installer".clone(), it.path.clone(), it.bytes, "removed".clone(), if permanent { "permanent".clone() } else { "trash".clone() })
-        } else if reason == "remove failed" || reason == "cannot move to trash" {
-            failed = true
-            final_items.push(app.mole_shared.Item { category: "installer".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
-            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "installer".clone(), "installer".clone(), it.path.clone(), 0u64, "skipped".clone(), "locked or permission denied".clone())
-        } else {
-            failed = true
-            final_items.push(app.mole_shared.Item { category: "installer".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
-            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "installer".clone(), "installer".clone(), it.path.clone(), 0u64, "refused".clone(), reason.clone())
-        }
-    }
+    let (final_items, failed) = apply_removals(report.clone(), home.clone(), permanent, wl.entries.clone(), Vec.new<str>(), 0u8)
     let final_report = refresh_totals(OpReport { command: "installer".clone(), dry_run: false, total_bytes: 0u64, items: final_items, refusals: 0u64 })
-    if json { app.mole_shared.out(std.json.encode(final_report.clone())) } else { print_report("mo installer".clone(), final_report.clone()) }
-    if json { app.mole_shared.out("\n".clone()) }
-    if final_report.refusals > 0u64 { return 3u8 }
-    if failed { return 4u8 }
-    0u8
+    return finish_removal("mo installer".clone(), final_report, json, failed)
 }
 
 // ---------------------------------------------------------------------------
@@ -740,19 +767,7 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
         scan_purge_dir(r.clone(), r.clone(), home.clone(), 0u64, 8u64, min_age_ns, now_ns, include_empty, wl.entries.clone(), mut items)
     }
     let report = refresh_totals(OpReport { command: "purge".clone(), dry_run: dry, total_bytes: 0u64, items: items.clone(), refusals: 0u64 })
-    if dry {
-        let run_id = app.history.new_run_id()
-        let ts = app.history.now_rfc3339()
-        for it in report.items.clone() {
-            if it.status == "planned" {
-                app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "purge".clone(), "purge".clone(), it.path.clone(), it.bytes, "dry-run".clone(), it.reason.clone())
-            }
-        }
-        if json { app.mole_shared.out(std.json.encode(report.clone())) } else { print_report("mo purge".clone(), report.clone()) }
-        if json { app.mole_shared.out("\n".clone()) }
-        if report.refusals > 0u64 { return 3u8 }
-        return 0u8
-    }
+    if dry { return run_dry_report("mo purge".clone(), report, home.clone(), json) }
     if !yes && !std.sys.Stdio.is_tty(0) {
         app.mole_shared.eprint("mo purge: refusing to remove without --yes in non-interactive mode\n".clone())
         return 3u8
@@ -764,37 +779,9 @@ pub fn purge_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
             return 0u8
         }
     }
-    let run_id = app.history.new_run_id()
-    let ts = app.history.now_rfc3339()
-    let final_items = Vec.new<app.mole_shared.Item>()
-    let failed = false
-    for it in report.items.clone() {
-        if it.status != "planned" {
-            final_items.push(it.clone())
-            continue
-        }
-        let root = purge_root_for(it.path.clone(), roots.clone())
-        if root.is_empty() { root = app.mole_shared.parent_of(it.path.clone()) }
-        let (ok, reason) = app.mole_shared.delete_candidate(it.path.clone(), root.clone(), home.clone(), permanent, wl.entries.clone())
-        if ok {
-            final_items.push(app.mole_shared.Item { category: "purge".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: if permanent { "permanent".clone() } else { "trash".clone() } })
-            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "purge".clone(), "purge".clone(), it.path.clone(), it.bytes, "removed".clone(), if permanent { "permanent".clone() } else { "trash".clone() })
-        } else if reason == "remove failed" || reason == "cannot move to trash" {
-            failed = true
-            final_items.push(app.mole_shared.Item { category: "purge".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
-            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "purge".clone(), "purge".clone(), it.path.clone(), 0u64, "skipped".clone(), "locked or permission denied".clone())
-        } else {
-            failed = true
-            final_items.push(app.mole_shared.Item { category: "purge".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
-            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "purge".clone(), "purge".clone(), it.path.clone(), 0u64, "refused".clone(), reason.clone())
-        }
-    }
+    let (final_items, failed) = apply_removals(report.clone(), home.clone(), permanent, wl.entries.clone(), roots.clone(), 1u8)
     let final_report = refresh_totals(OpReport { command: "purge".clone(), dry_run: false, total_bytes: 0u64, items: final_items, refusals: 0u64 })
-    if json { app.mole_shared.out(std.json.encode(final_report.clone())) } else { print_report("mo purge".clone(), final_report.clone()) }
-    if json { app.mole_shared.out("\n".clone()) }
-    if final_report.refusals > 0u64 { return 3u8 }
-    if failed { return 4u8 }
-    0u8
+    return finish_removal("mo purge".clone(), final_report, json, failed)
 }
 
 // ---------------------------------------------------------------------------
@@ -1219,19 +1206,7 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         collect_leftovers(selected.clone(), home.clone(), wl.entries.clone(), mut items)
     }
     let report = refresh_totals(OpReport { command: "uninstall".clone(), dry_run: dry, total_bytes: 0u64, items: items.clone(), refusals: 0u64 })
-    if dry {
-        let run_id = app.history.new_run_id()
-        let ts = app.history.now_rfc3339()
-        for it in report.items.clone() {
-            if it.status == "planned" {
-                app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "uninstall".clone(), "uninstall".clone(), it.path.clone(), it.bytes, "dry-run".clone(), it.reason.clone())
-            }
-        }
-        if json { app.mole_shared.out(std.json.encode(report.clone())) } else { print_report("mo uninstall".clone(), report.clone()) }
-        if json { app.mole_shared.out("\n".clone()) }
-        if report.refusals > 0u64 { return 3u8 }
-        return 0u8
-    }
+    if dry { return run_dry_report("mo uninstall".clone(), report, home.clone(), json) }
     if !yes && !std.sys.Stdio.is_tty(0) {
         app.mole_shared.eprint("mo uninstall: refusing to remove without --yes in non-interactive mode\n".clone())
         return 3u8
@@ -1243,36 +1218,9 @@ pub fn uninstall_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
             return 0u8
         }
     }
-    let run_id = app.history.new_run_id()
-    let ts = app.history.now_rfc3339()
-    let final_items = Vec.new<app.mole_shared.Item>()
-    let failed = false
-    for it in report.items.clone() {
-        if it.status != "planned" {
-            final_items.push(it.clone())
-            continue
-        }
-        let root = root_for_path(it.path.clone(), home.clone(), wl.entries.clone())
-        let (ok, reason) = app.mole_shared.delete_candidate(it.path.clone(), root, home.clone(), permanent, wl.entries.clone())
-        if ok {
-            final_items.push(app.mole_shared.Item { category: "uninstall".clone(), path: it.path.clone(), bytes: it.bytes, status: "removed".clone(), reason: if permanent { "permanent".clone() } else { "trash".clone() } })
-            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "uninstall".clone(), "uninstall".clone(), it.path.clone(), it.bytes, "removed".clone(), if permanent { "permanent".clone() } else { "trash".clone() })
-        } else if reason == "remove failed" || reason == "cannot move to trash" {
-            failed = true
-            final_items.push(app.mole_shared.Item { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() })
-            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "uninstall".clone(), "uninstall".clone(), it.path.clone(), 0u64, "skipped".clone(), "locked or permission denied".clone())
-        } else {
-            failed = true
-            final_items.push(app.mole_shared.Item { category: "uninstall".clone(), path: it.path.clone(), bytes: 0u64, status: "refused".clone(), reason: reason.clone() })
-            app.mole_shared.log_item(home.clone(), run_id.clone(), ts.clone(), "uninstall".clone(), "uninstall".clone(), it.path.clone(), 0u64, "refused".clone(), reason.clone())
-        }
-    }
+    let (final_items, failed) = apply_removals(report.clone(), home.clone(), permanent, wl.entries.clone(), Vec.new<str>(), 2u8)
     let final_report = refresh_totals(OpReport { command: "uninstall".clone(), dry_run: false, total_bytes: 0u64, items: final_items, refusals: 0u64 })
-    if json { app.mole_shared.out(std.json.encode(final_report.clone())) } else { print_report("mo uninstall".clone(), final_report.clone()) }
-    if json { app.mole_shared.out("\n".clone()) }
-    if final_report.refusals > 0u64 { return 3u8 }
-    if failed { return 4u8 }
-    0u8
+    return finish_removal("mo uninstall".clone(), final_report, json, failed)
 }
 
 // ---------------------------------------------------------------------------
