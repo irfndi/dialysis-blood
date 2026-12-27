@@ -277,9 +277,9 @@ test "schedule edit and enable surface install failures" {
         let r = sample_rule()
         let cfg = app.schedule.Config { rules: [r.clone()] }
         assert app.schedule.store_config(app.schedule.config_path(home.clone()), cfg)
-        let dir = app.platform.join(app.platform.host(), home.clone(), ".config/systemd".clone())
-        std.sys.Fs.make_dir_all(dir.clone())?
-        let blocker = app.platform.join(app.platform.host(), dir, "user".clone())
+        let blocker = if app.schedule.backend_name() == "launchd" { app.schedule.launchd_dir(home.clone()) } else { app.schedule.unit_dir(home.clone()) }
+        let parent = std.path.parent(blocker.clone()) catch { _ => "".clone() }
+        if !parent.is_empty() { std.sys.Fs.make_dir_all(parent.clone())? }
         std.sys.write_text(blocker.clone(), "blocked".clone())?
         let edit_code = app.schedule.run(["edit".clone(), "nightly".clone(), "--when".clone(), "daily 04:00".clone()])
         assert edit_code != 0u8
