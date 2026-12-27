@@ -44,13 +44,13 @@ PY
 }
 
 add_coverage_row "| Eval conflict row A | Covered | cache.eval_a | branch A |"
-sed -i 's|      ref: "refs/tags/v0.0.23"|      ref:  "refs/tags/v0.0.23"|' package.lock
+sed -i 's|      ref: "refs/tags/v0.0.25"|      ref:  "refs/tags/v0.0.25"|' package.lock
 git add docs/coverage.md package.lock
 git commit -qm "branch A row"
 
 git checkout -qb b HEAD~1
 add_coverage_row "| Eval conflict row B | Covered | cache.eval_b | branch B |"
-sed -i 's|      ref: "refs/tags/v0.0.23"|      ref:   "refs/tags/v0.0.23"|' package.lock
+sed -i 's|      ref: "refs/tags/v0.0.25"|      ref:   "refs/tags/v0.0.25"|' package.lock
 git add docs/coverage.md package.lock
 git commit -qm "branch B row"
 
@@ -95,12 +95,12 @@ if [ "$status" -ne 0 ]; then
 fi
 eval_pass "measure-coverage.py --check passes"
 
-grep -qF 'refs/tags/v0.0.23' package.lock \
-  || eval_fail "package.lock lost the refs/tags/v0.0.23 pin after normalization"
+grep -qF 'refs/tags/v0.0.25' package.lock \
+  || eval_fail "package.lock lost the refs/tags/v0.0.25 pin after normalization"
 if grep -qE '^(<<<<<<<|=======|>>>>>>>)' package.lock; then
   eval_fail "conflict markers remain in package.lock"
 fi
-eval_pass "package.lock keeps the refs/tags/v0.0.23 pin"
+eval_pass "package.lock keeps the refs/tags/v0.0.25 pin"
 
 echo "eval 08 passed"
 exit 0
