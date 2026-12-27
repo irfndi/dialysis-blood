@@ -427,6 +427,13 @@ fn run_command_category(mut pending: Vec<app.history.HistoryEntry>, cat: app.cat
 /// single removal funnel. The scan used for the preview is the same one
 /// used for execution.
 pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    perform_clean_with_ctx(opts, home.clone(), state_dir, app.catalog.scan_ctx(home))
+}
+
+/// Same clean, with a caller-supplied scan context so callers that depend on
+/// a specific process snapshot (tests, offline runs) are isolated from the
+/// live host process table.
+pub fn perform_clean_with_ctx(opts: CleanOpts, home: str, state_dir: str, ctx: app.catalog.ScanCtx) -> CleanOutcome needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let cats = app.catalog.categories()
     let sel = select_categories(opts, cats)
     if !sel.error.is_empty() {
@@ -470,7 +477,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
     let ts = app.history.now_rfc3339()
     let pending = Vec.new<app.history.HistoryEntry>()
     let results = Vec.new<CategoryResult>()
-    let scan_ctx = app.catalog.scan_ctx(home.clone())
+    let scan_ctx = ctx
     let items = Vec.new<app.catalog.ItemResult>()
     let not_cleaned = Vec.new<app.catalog.ItemResult>()
     let total: u64 = 0

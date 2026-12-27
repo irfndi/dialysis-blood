@@ -2407,8 +2407,11 @@ pub struct ScanCtx {
 /// Builds the root-ownership and running-app tables once per batch so a
 /// multi-category scan does not rebuild them for every category.
 pub fn scan_ctx(home: str) -> ScanCtx needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
-    let snap = app.process_registry.snapshot()
-    ScanCtx { owner_roots: build_owner_roots(home.clone()), blocked_roots: blocked_roots_with_snapshot(app.platform.host(), home.clone(), snap.clone()), proc_snapshot: snap }
+    scan_ctx_with_snapshot(home, app.process_registry.snapshot())
+}
+
+pub fn scan_ctx_with_snapshot(home: str, snap: app.process_registry.ProcessSnapshot) -> ScanCtx needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    ScanCtx { owner_roots: build_owner_roots(home.clone()), blocked_roots: blocked_roots_with_snapshot(app.platform.host(), home.clone(), snap.clone()), proc_snapshot: snap.clone() }
 }
 
 /// Enumerates and validates deletion candidates for one category.

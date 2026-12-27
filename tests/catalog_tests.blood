@@ -416,7 +416,9 @@ test "linux dogfood coverage additions clean new caches and keep linked projects
         assert app.catalog.path_exists(link_in_dir)
         let state = app.catalog.join2(home.clone(), ".state".clone())
         let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.devtools".clone(), "cache.headless_chrome".clone()], mole_whitelist: false, rules: [], scopes: [] }
-        let outcome = app.cleaner.perform_clean(opts, home.clone(), state)
+        let snap = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
+        let ctx = app.catalog.scan_ctx_with_snapshot(home.clone(), snap)
+        let outcome = app.cleaner.perform_clean_with_ctx(opts, home.clone(), state, ctx)
         assert outcome.exit_code == 0u8
         for rel in removed {
             assert !app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone()))
@@ -427,6 +429,27 @@ test "linux dogfood coverage additions clean new caches and keep linked projects
         let headless_default = false
         for c in sel.cats { if c.id == "cache.headless_chrome" { headless_default = true } }
         assert !headless_default
+    }
+}
+
+test "clean honours an injected process snapshot instead of ambient state" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-snapshot-ctx")?
+        defer t.close()?
+        let home = t.path()
+        let target = ".cache/google-chrome-headless/Default/Cache/k.bin".clone()
+        write_fixture_file(home.clone(), target.clone())
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.headless_chrome".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let unknown = app.process_registry.ProcessSnapshot { known: false, source: "test".clone(), names: [] }
+        let blocked = app.cleaner.perform_clean_with_ctx(opts.clone(), home.clone(), state.clone(), app.catalog.scan_ctx_with_snapshot(home.clone(), unknown))
+        assert blocked.exit_code == 4u8
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), target.clone()))
+        let known = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
+        let clean = app.cleaner.perform_clean_with_ctx(opts, home.clone(), state, app.catalog.scan_ctx_with_snapshot(home.clone(), known))
+        assert clean.exit_code == 0u8
+        assert !app.catalog.path_exists(app.catalog.join2(home.clone(), target.clone()))
     }
 }
 
