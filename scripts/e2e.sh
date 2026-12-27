@@ -1032,6 +1032,20 @@ code=$?
 set -e
 [ "$code" = "2" ] || fail "find unknown tool exit $code (want 2)"
 [ -f "$FIND_DIR/dup-a.txt" ] && [ -f "$FIND_DIR/sub/work.tmp" ] && [ -L "$FIND_DIR/broken-link" ] || fail "find deleted or mutated fixture files"
+PARTIAL_DIR="$TMP/find-partial"
+mkdir -p "$PARTIAL_DIR/readable" "$PARTIAL_DIR/locked"
+printf 'data' > "$PARTIAL_DIR/readable/a.bin"
+printf 'data' > "$PARTIAL_DIR/locked/b.bin"
+chmod 000 "$PARTIAL_DIR/locked"
+set +e
+"$BIN" find big -d "$PARTIAL_DIR" --json > "$TMP/find-partial.json" 2>/dev/null
+partial_code=$?
+set -e
+chmod 755 "$PARTIAL_DIR/locked"
+if [ "$(id -u)" != "0" ]; then
+  [ "$partial_code" = "4" ] || fail "find partial scan exit $partial_code (want 4)"
+  grep -q '"scan_status":"partial"' "$TMP/find-partial.json" || fail "find partial scan status missing"
+fi
 
 # 13. Wave 3: media finders, reverse-path orphans, status dashboard and dua mark-delete
 MEDIA_DIR="$TMP/media"

@@ -91,7 +91,13 @@ SH
 
   sh "$ROOT/install.sh" --help > "$TMP/install-help.out" || fail "install.sh --help exit"
   grep -q -- "--prefix" "$TMP/install-help.out" || fail "install.sh --help missing --prefix"
+  grep -q -- "--no-verify" "$TMP/install-help.out" || fail "install.sh --help missing --no-verify"
   expect_exit 2 "install.sh unknown option" -- sh "$ROOT/install.sh" --bogus
+  REL_NOSUM="$TMP/release-nosum"
+  mkdir -p "$REL_NOSUM"
+  cp "$REL/$ASSET" "$REL_NOSUM/$ASSET"
+  expect_exit 1 "install.sh fails closed without SHA256SUMS.txt" -- env DROPIN_RELEASE_DIR="$REL_NOSUM" PATH="$FAKEBIN:$PATH" sh "$ROOT/install.sh" --prefix "$TMP/prefix-nosum"
+  expect_exit 0 "install.sh --no-verify skips a missing SHA256SUMS.txt" -- env DROPIN_RELEASE_DIR="$REL_NOSUM" PATH="$FAKEBIN:$PATH" sh "$ROOT/install.sh" --prefix "$TMP/prefix-noverify" --no-verify
 
   PREFIX="$TMP/prefix"
   DROPIN_RELEASE_DIR="$REL" PATH="$FAKEBIN:$PATH" sh "$ROOT/install.sh" --prefix "$PREFIX" \
