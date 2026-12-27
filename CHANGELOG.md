@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.4
+
+### Patch Changes
+
+- 809ffe4: Move the Blood toolchain pin from 0.0.23 to 0.0.25: `package.lock` now pins commits, refs and blake3 hashes for the 0.0.25 packages, and the README build-from-source notes and lock-pin eval cases reference the new toolchain.
+- 481bf49: Isolate the cleaner's process-state check per scan: `perform_clean` now delegates to `perform_clean_with_ctx`, so callers and tests can pass an explicit process snapshot instead of depending on a leaked global process table. The Linux dogfood clean test uses a known per-test snapshot and a regression test covers a blocked-to-known snapshot transition.
+- 3c95c0e: `clean` and live `schedule run` now fail closed (exit 1) before deleting anything when the state directory cannot be written, and history rows are appended as items are removed so a crash mid-run cannot lose the record. `windows leftovers` writes its manifest entry before moving files, `windows undo` reconciles orphan backups and malformed manifest lines, and exits non-zero when restores fail. Two concurrent `clean` runs now classify a vanished file as a benign lost race (`skipped`, already gone) instead of a safety refusal (exit 3).
+- 5e048dd: `scripts/measure-coverage.py --update --check` now re-reads the updated coverage doc and validates it, so combining the flags reports success on a freshly fixed summary instead of checking stale text.
+- 52cfd57: Scheduled cleanup is now truthful: `schedule run --scheduled` refuses a disabled rule, the TUI `e` toggle installs/uninstalls the timer like `schedule enable`/`disable`, concurrent `schedule.toml` edits are serialized with a lockfile, `schedule add`/`install`/`apply` exit non-zero (and report `ok:false`) when the scheduler unit cannot be written, and `schedule.toml`, `schedule-logs.jsonl` and `history.jsonl` carry a `schema_version` with forward-tolerant parsing of unknown keys and missing fields.
+- 77a05f1: Version is now single-sourced from `src/main.blood` with a CI check for version and `agent-doc` drift, README claims match v0.0.3 and the pinned Blood 0.0.23, `install.sh` fails closed when `SHA256SUMS.txt` is missing unless `--no-verify` is passed, and `find` exits 4 on a partial scan.
+
 ## 0.0.3
 
 ### Patch Changes
