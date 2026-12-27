@@ -7,6 +7,11 @@ namespace app.schedule
 
 const DEFAULT_MAX_BYTES: u64 = 1073741824u64
 
+/// Format version written to schedule.toml and schedule state files. Readers
+/// accept older rows by defaulting missing fields and ignore unknown keys so a
+/// newer writer does not brick an older reader on the same machine.
+pub const SCHEMA_VERSION: u64 = 1u64
+
 const SCHEDULE_HELP: str = "Dialysis schedule — scheduled cleanup rules\n\nUsage: dialysis schedule <subcommand> [options]\n\nSubcommands:\n  list [--json]                        List rules with next run and last result\n  add <name> --when <expr> [options]   Add a rule (dry-run unless --live --yes)\n  edit <name> [options]                Change fields of a rule\n  remove <name> [--purge]              Remove a rule and its scheduler entries\n  enable <name> | disable <name>       Toggle a rule and its scheduler entry\n  run-now <name> [--live] [--json]     Run a rule now (dry-run by default)\n  run <name> [--scheduled] [--json]    Same; --scheduled honours the rule dry_run\n  install [name] | uninstall [name]    Wire or remove OS scheduler entries\n  logs [--json] [--limit N]            Show schedule run history\n  status [--json]                      Backend, config, rules and installed entries\n  emit [--cron] [--json]               Print generated scheduler entries\n  plan [--from FILE] --json            No-write plan: rule diff, next runs, commands\n  apply [--from FILE] --yes            Apply a proposed config and install entries\n\nRule options:\n  --when EXPR          cron (m h dom mon dow) or \"daily 03:30\", \"weekly sun 04:00\", \"hourly\"\n  --categories LIST    Comma-separated preset (tier-a|tier-b|tier-c|all) or category ids\n  --exclude LIST       Comma-separated ids or presets to subtract\n  --dry-run | --live   Preview only (default for new rules) or delete for real\n  --max-bytes N        Per-run byte budget (default 1073741824)\n  --min-age-days N     Only delete items older than N days\n  --notify MODE        none | error | summary (default error)\n  --allow-system       Permit explicit system command categories (tier-c)\n  --yes                Required with --live at creation and with apply\n  --json               Machine-readable output\n\nCurrent description: safe by default — tier-A categories, dry-run first run,\nbyte budget, whitelist and protected-path guards, history logged with the\nschedule run id. See docs/agent-usage.md (or `dialysis agent-doc`).\n"
 
 pub const AGENT_DOC: str = """
@@ -248,6 +253,37 @@ pub fn parse_config_text(text: str, path: str) -> Loaded {
             continue
         }
         if !in_rule {
+            let eq: u64 = 0
+            let has_eq = false
+            let ti: u64 = 0
+            while ti < line.len() {
+                if line.byte(ti) == 61u8 && !has_eq {
+                    eq = ti
+                    has_eq = true
+                }
+                ti += 1u64
+            }
+            if has_eq {
+                let key = line[0u64..eq].trim()
+                let val = line[eq + 1u64..line.len()].trim()
+                if key == "schema_version" {
+                    let n = try { std.num.parse_u64(val.clone())? } catch { _ => 0u64 }
+                    if n == 0u64 {
+                        errors.push(bad_value(lineno, "schema_version", val.clone()))
+                    } else if n > SCHEMA_VERSION {
+                        let m = ":".clone()
+                        std.text.push_u64(mut m, lineno)
+                        m.push(": unsupported schema_version ")
+                        std.text.push_u64(mut m, n)
+                        m.push(" (this build supports ")
+                        std.text.push_u64(mut m, SCHEMA_VERSION)
+                        m.push(")")
+                        errors.push(m)
+                    }
+                }
+                // Unknown top-level keys are ignored for forward compatibility.
+                continue
+            }
             let m = ":".clone()
             std.text.push_u64(mut m, lineno)
             m.push(": content outside [[rule]]: ")
@@ -330,13 +366,9 @@ pub fn parse_config_text(text: str, path: str) -> Loaded {
         } else if key == "allow_system" {
             let (ok, b) = parse_bool(val.clone())
             if !ok { errors.push(bad_value(lineno, "allow_system", val.clone())) } else { cur.allow_system = b }
-        } else {
-            let m = ":".clone()
-            std.text.push_u64(mut m, lineno)
-            m.push(": unknown key: ")
-            m.push(key.clone())
-            errors.push(m)
         }
+        // Unknown rule keys are ignored for forward compatibility with configs
+        // written by newer builds.
     }
     if in_rule {
         if cur.name.is_empty() {
@@ -449,7 +481,10 @@ fn rule_text(r: Rule) -> str {
 
 pub fn config_text(c: Config) -> str {
     let out = "# Dialysis scheduled cleanup rules (see `dialysis schedule --help`).\n".clone()
-    out.push("# Timers: systemd user (Linux), launchd (macOS), Task Scheduler (Windows).\n\n")
+    out.push("# Timers: systemd user (Linux), launchd (macOS), Task Scheduler (Windows).\n")
+    out.push("schema_version = ")
+    std.text.push_u64(mut out, SCHEMA_VERSION)
+    out.push("\n\n")
     for r in c.rules {
         out.push(rule_text(r.clone()))
         out.push("\n")
@@ -465,6 +500,33 @@ pub fn store_config(path: str, c: Config) -> bool needs { std.sys.Fs } {
     let res = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(config_text(c)))? } catch { std.sys.IoError { .. } => return false }
     let _ = res
     true
+}
+
+/// Serializes config read-modify-write cycles across processes with an
+/// advisory lock on `<config>.lock`. Returns an invalid descriptor (`raw < 0`)
+/// when the lock cannot be taken (virtual filesystems or permission problems),
+/// letting the caller fall back to the atomic store instead of failing.
+pub fn acquire_config_lock(path: str) -> std.os.Fd needs { std.sys.Fs } {
+    let lock_path = path.clone()
+    lock_path.push(".lock")
+    let parent = std.path.parent(lock_path.clone()) catch { _ => "".clone() }
+    if !parent.is_empty() {
+        try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => return std.os.from_raw(-1) }
+    }
+    let fd = try { std.sys.Fs.open(lock_path, std.sys.OpenHow.ReadWriteCreate)? } catch { std.sys.IoError { .. } => return std.os.from_raw(-1) }
+    let locked = try { std.sys.Fs.lock(fd, std.os.FlockMode.Exclusive)?; true } catch { std.sys.IoError { .. } => false }
+    if !locked {
+        std.sys.Fs.close_quiet(move fd)
+        return std.os.from_raw(-1)
+    }
+    fd
+}
+
+pub fn release_config_lock(move lock: std.os.Fd) needs { std.sys.Fs } {
+    if lock.borrow().raw_fd() >= 0 {
+        let _ = try { std.sys.Fs.lock(lock, std.os.FlockMode.Unlock)? } catch { std.sys.IoError { .. } => () }
+    }
+    std.sys.Fs.close_quiet(move lock)
 }
 
 pub fn find_rule(c: Config, name: str) -> Option<Rule> {
@@ -1421,6 +1483,7 @@ pub struct ListReport {
 
 @derive(std.Json)
 pub struct ScheduleLogEntry {
+    pub schema_version: u64,
     pub ts: str,
     pub schedule_run_id: str,
     pub rule: str,
@@ -1481,6 +1544,69 @@ pub fn append_log(home: str, e: ScheduleLogEntry) needs { std.sys.Fs, std.sys.En
     let _ = append_log_at(schedule_state_dir(home), e)
 }
 
+fn json_field_str(c: std.json.Cursor, key: str, fb: str) -> str {
+    let opt = try { c.opt_field(key)? } catch { std.json.Bad { .. } => .None }
+    if opt is .Some(v) {
+        return try { v.as_str()? } catch { std.json.Bad { .. } => fb.clone() }
+    }
+    fb.clone()
+}
+
+fn json_field_u64(c: std.json.Cursor, key: str, fb: u64) -> u64 {
+    let opt = try { c.opt_field(key)? } catch { std.json.Bad { .. } => .None }
+    if opt is .Some(v) {
+        return try { v.as_u64()? } catch { std.json.Bad { .. } => fb }
+    }
+    fb
+}
+
+fn json_field_bool(c: std.json.Cursor, key: str, fb: bool) -> bool {
+    let opt = try { c.opt_field(key)? } catch { std.json.Bad { .. } => .None }
+    if opt is .Some(v) {
+        return try { v.as_bool()? } catch { std.json.Bad { .. } => fb }
+    }
+    fb
+}
+
+fn json_field_strs(c: std.json.Cursor, key: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let opt = try { c.opt_field(key)? } catch { std.json.Bad { .. } => .None }
+    if opt is .Some(v) {
+        let raw = try { v.raw()? } catch { std.json.Bad { .. } => return out }
+        let text = try { std.bytes.to_str(raw)? } catch { std.Malformed { .. } => return out }
+        let parsed = try { std.json.decode<Vec<str>>(text)? } catch { std.json.Bad { .. } => return out }
+        for p in parsed { out.push(p.clone()) }
+    }
+    out
+}
+
+/// Decodes one log row tolerantly: missing fields (rows written by an older
+/// schema) fall back to their defaults instead of dropping the row, and
+/// unknown fields are ignored.
+pub fn decode_log_line(t: str) -> Option<ScheduleLogEntry> {
+    let c = std.json.Cursor.new(std.bytes.of_str(t.clone()))
+    let k = try { c.kind()? } catch { std.json.Bad { .. } => return .None }
+    if k != .Object { return .None }
+    let ts = json_field_str(c, "ts".clone(), "".clone())
+    let rule = json_field_str(c, "rule".clone(), "".clone())
+    let rid = json_field_str(c, "schedule_run_id".clone(), "".clone())
+    if ts.is_empty() && rule.is_empty() && rid.is_empty() { return .None }
+    .Some(ScheduleLogEntry {
+        schema_version: json_field_u64(c, "schema_version".clone(), SCHEMA_VERSION)
+        ts
+        schedule_run_id: rid
+        rule
+        dry_run: json_field_bool(c, "dry_run".clone(), false)
+        status: json_field_str(c, "status".clone(), "".clone())
+        freed_bytes: json_field_u64(c, "freed_bytes".clone(), 0u64)
+        planned_bytes: json_field_u64(c, "planned_bytes".clone(), 0u64)
+        items: json_field_u64(c, "items".clone(), 0u64)
+        budget_skipped: json_field_u64(c, "budget_skipped".clone(), 0u64)
+        exit_code: json_field_u64(c, "exit_code".clone(), 0u64)
+        errors: json_field_strs(c, "errors".clone())
+    })
+}
+
 pub fn read_logs_at(state_dir: str) -> Vec<ScheduleLogEntry> needs { std.sys.Fs } {
     let out = Vec.new<ScheduleLogEntry>()
     let path = log_path_in(state_dir)
@@ -1490,8 +1616,8 @@ pub fn read_logs_at(state_dir: str) -> Vec<ScheduleLogEntry> needs { std.sys.Fs 
     for line in text.lines() {
         let t = line.trim()
         if t.is_empty() { continue }
-        let parsed = try { std.json.decode<ScheduleLogEntry>(t.clone())? } catch { std.json.Bad { .. } => continue }
-        out.push(parsed)
+        let parsed = decode_log_line(t.clone())
+        if parsed is .Some(e) { out.push(e) }
     }
     out
 }
@@ -1719,6 +1845,7 @@ pub fn execute_rule(rule: Rule, dry_run: bool, home: str, state_dir: str) -> Run
                 freed += cand.bytes
                 if app.history.logging_enabled() {
                     let logged = app.history.append_entry(state_dir.clone(), app.history.HistoryEntry {
+                        schema_version: app.history.HISTORY_SCHEMA_VERSION
                         ts: started.clone()
                         run_id: run_id.clone()
                         command: "schedule".clone()
@@ -1767,6 +1894,7 @@ fn finish_run(rule: Rule, dry_run: bool, run_id: str, started: str, status: str,
     let logged = true
     if app.history.logging_enabled() {
         logged = append_log_at(state_dir.clone(), ScheduleLogEntry {
+            schema_version: SCHEMA_VERSION
             ts: finished.clone()
             schedule_run_id: run_id.clone()
             rule: rule.name.clone()
@@ -2106,11 +2234,13 @@ pub fn apply_candidate(candidate: Config, current: Config, home: str, exe: str, 
     let installed = Vec.new<str>()
     let uninstalled = Vec.new<str>()
     let warnings = Vec.new<str>()
+    let install_ok = true
     if install {
         for c in current.rules.clone() {
             if find_rule(candidate.clone(), c.name.clone()) is .None {
                 let ur = uninstall_rule(c.name.clone(), home.clone())
                 uninstalled.push(c.name.clone())
+                if !ur.ok { install_ok = false; warnings.push(ur.error.clone()) }
                 for w in ur.warnings { warnings.push(w.clone()) }
             }
         }
@@ -2120,12 +2250,14 @@ pub fn apply_candidate(candidate: Config, current: Config, home: str, exe: str, 
                 if ir.ok {
                     installed.push(r.name.clone())
                 } else {
+                    install_ok = false
                     warnings.push(ir.error.clone())
                 }
                 for w in ir.warnings { warnings.push(w.clone()) }
             } else {
                 let ur = uninstall_rule(r.name.clone(), home.clone())
                 uninstalled.push(r.name.clone())
+                if !ur.ok { install_ok = false; warnings.push(ur.error.clone()) }
                 for w in ur.warnings { warnings.push(w.clone()) }
             }
         }
@@ -2134,7 +2266,7 @@ pub fn apply_candidate(candidate: Config, current: Config, home: str, exe: str, 
         command: "schedule.apply".clone()
         config_path: path
         write: true
-        ok: true
+        ok: install_ok
         applied
         installed
         uninstalled
@@ -2561,6 +2693,8 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Clock,
         return 0u8
     }
     if sub == "apply" {
+        let lock = acquire_config_lock(config_path(home.clone()))
+        defer release_config_lock(move lock)
         let current_loaded = load_config(home.clone())
         if !current_loaded.ok { return cli_fail("schedule.apply".clone(), join_errors(current_loaded.errors), o.json, 2u8) }
         let (okc, candidate, errs) = read_candidate(o.clone(), current_loaded.config.clone(), home.clone())
@@ -2584,6 +2718,8 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Clock,
     if sub == "add" {
         if name.is_empty() { return cli_fail("schedule.add".clone(), "missing rule name".clone(), o.json, 2u8) }
         if !valid_name_for_file(name.clone()) { return cli_fail("schedule.add".clone(), "invalid rule name (use letters, digits, . _ -)".clone(), o.json, 2u8) }
+        let lock = acquire_config_lock(config_path(home.clone()))
+        defer release_config_lock(move lock)
         let loaded = load_config(home.clone())
         if !loaded.ok { return cli_fail("schedule.add".clone(), join_errors(loaded.errors), o.json, 2u8) }
         if find_rule(loaded.config.clone(), name.clone()) is .Some(_) {
@@ -2617,15 +2753,16 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Clock,
         }
         let installed = Vec.new<str>()
         let warnings = Vec.new<str>()
+        let install_ok = true
         if rule.enabled && !o.no_install {
             let ir = install_rule(rule.clone(), exe_path(), home.clone())
             for f in ir.files { installed.push(f.clone()) }
             for w in ir.warnings { warnings.push(w.clone()) }
-            if !ir.ok { warnings.push(ir.error.clone()) }
+            if !ir.ok { install_ok = false; warnings.push(ir.error.clone()) }
         }
         let view = build_rule_view(rule.clone(), read_logs(home.clone()))
         if o.json {
-            print_json(AddReport { command: "schedule.add".clone(), config_path: loaded.path.clone(), rule: view, installed, warnings })
+            print_json(AddReport { command: "schedule.add".clone(), config_path: loaded.path.clone(), ok: install_ok, rule: view, installed, warnings })
         } else {
             let l = "Added schedule rule ".clone()
             l.push(name.clone())
@@ -2642,10 +2779,13 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Clock,
                 app.compat.out_text(wl)
             }
         }
+        if !install_ok { return 1u8 }
         return 0u8
     }
     if sub == "edit" {
         if name.is_empty() { return cli_fail("schedule.edit".clone(), "missing rule name".clone(), o.json, 2u8) }
+        let lock = acquire_config_lock(config_path(home.clone()))
+        defer release_config_lock(move lock)
         let loaded = load_config(home.clone())
         if !loaded.ok { return cli_fail("schedule.edit".clone(), join_errors(loaded.errors), o.json, 2u8) }
         if find_rule(loaded.config.clone(), name.clone()) is .None { return cli_fail("schedule.edit".clone(), cat("unknown rule: ".clone(), name.clone()), o.json, 2u8) }
@@ -2687,7 +2827,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Clock,
         }
         let view = build_rule_view(updated.clone(), read_logs(home.clone()))
         if o.json {
-            print_json(AddReport { command: "schedule.edit".clone(), config_path: loaded.path.clone(), rule: view, installed, warnings })
+            print_json(AddReport { command: "schedule.edit".clone(), config_path: loaded.path.clone(), ok: true, rule: view, installed, warnings })
         } else {
             let l = "Updated schedule rule ".clone()
             l.push(name.clone())
@@ -2698,6 +2838,8 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Clock,
     }
     if sub == "enable" || sub == "disable" {
         if name.is_empty() { return cli_fail(cat("schedule.".clone(), sub.clone()), "missing rule name".clone(), o.json, 2u8) }
+        let lock = acquire_config_lock(config_path(home.clone()))
+        defer release_config_lock(move lock)
         let loaded = load_config(home.clone())
         if !loaded.ok { return cli_fail(cat("schedule.".clone(), sub.clone()), join_errors(loaded.errors), o.json, 2u8) }
         if find_rule(loaded.config.clone(), name.clone()) is .None { return cli_fail(cat("schedule.".clone(), sub.clone()), cat("unknown rule: ".clone(), name.clone()), o.json, 2u8) }
@@ -2721,7 +2863,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Clock,
         }
         let view = build_rule_view(next_cfg.rules[pos].clone(), read_logs(home.clone()))
         if o.json {
-            print_json(AddReport { command: cat("schedule.".clone(), sub.clone()), config_path: loaded.path.clone(), rule: view, installed: files, warnings })
+            print_json(AddReport { command: cat("schedule.".clone(), sub.clone()), config_path: loaded.path.clone(), ok: true, rule: view, installed: files, warnings })
         } else {
             let l = "Schedule rule ".clone()
             l.push(name.clone())
@@ -2733,6 +2875,8 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Clock,
     }
     if sub == "remove" {
         if name.is_empty() { return cli_fail("schedule.remove".clone(), "missing rule name".clone(), o.json, 2u8) }
+        let lock = acquire_config_lock(config_path(home.clone()))
+        defer release_config_lock(move lock)
         let loaded = load_config(home.clone())
         if !loaded.ok { return cli_fail("schedule.remove".clone(), join_errors(loaded.errors), o.json, 2u8) }
         if find_rule(loaded.config.clone(), name.clone()) is .None { return cli_fail("schedule.remove".clone(), cat("unknown rule: ".clone(), name.clone()), o.json, 2u8) }
@@ -2761,6 +2905,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Clock,
         let warnings = Vec.new<str>()
         let commands = Vec.new<str>()
         let any = false
+        let install_ok = true
         for r in loaded.config.rules.clone() {
             if !name.is_empty() && r.name != name { continue }
             if !r.enabled { continue }
@@ -2769,11 +2914,11 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Clock,
             for f in ir.files { files.push(f.clone()) }
             for c in ir.commands { commands.push(c.clone()) }
             for w in ir.warnings { warnings.push(w.clone()) }
-            if !ir.ok { warnings.push(ir.error.clone()) }
+            if !ir.ok { install_ok = false; warnings.push(ir.error.clone()) }
         }
         if !name.is_empty() && !any { return cli_fail("schedule.install".clone(), cat("unknown or disabled rule: ".clone(), name.clone()), o.json, 2u8) }
         if o.json {
-            print_json(InstallReport { command: "schedule.install".clone(), backend: backend_name(), files, commands, warnings })
+            print_json(InstallReport { command: "schedule.install".clone(), backend: backend_name(), ok: install_ok, files, commands, warnings })
         } else {
             let l = "Installed scheduler entries (".clone()
             l.push(backend_name())
@@ -2788,9 +2933,12 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Clock,
                 app.compat.out_text(wl)
             }
         }
+        if !install_ok { return 1u8 }
         return 0u8
     }
     if sub == "uninstall" {
+        let lock = acquire_config_lock(config_path(home.clone()))
+        defer release_config_lock(move lock)
         let loaded = load_config(home.clone())
         if !loaded.ok { return cli_fail("schedule.uninstall".clone(), join_errors(loaded.errors), o.json, 2u8) }
         let files = Vec.new<str>()
@@ -2842,6 +2990,9 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Clock,
         let found = find_rule(loaded.config.clone(), name.clone())
         if found is .None { return cli_fail("schedule.run".clone(), cat("unknown rule: ".clone(), name.clone()), o.json, 2u8) }
         let rule = match found { .Some(r) => r, .None => empty_rule() }
+        if o.scheduled && !rule.enabled {
+            return cli_fail("schedule.run".clone(), cat("rule is disabled: ".clone(), name.clone()), o.json, 2u8)
+        }
         let dry = if o.dry_flag == 0i8 {
             false
         } else if o.dry_flag == 1i8 {
@@ -2930,6 +3081,7 @@ pub struct StatusReport {
 pub struct AddReport {
     pub command: str,
     pub config_path: str,
+    pub ok: bool,
     pub rule: RuleView,
     pub installed: Vec<str>,
     pub warnings: Vec<str>,
@@ -2950,6 +3102,7 @@ pub struct RemoveReport {
 pub struct InstallReport {
     pub command: str,
     pub backend: str,
+    pub ok: bool,
     pub files: Vec<str>,
     pub commands: Vec<str>,
     pub warnings: Vec<str>,
@@ -3057,14 +3210,28 @@ pub fn automation_rows(home: str) -> Vec<AutoRow> needs { std.sys.Fs, std.sys.Cl
     out
 }
 
-pub fn toggle_enabled_quiet(home: str, name: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+pub fn toggle_enabled_quiet(home: str, name: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let lock = acquire_config_lock(config_path(home.clone()))
+    defer release_config_lock(move lock)
     let loaded = load_config(home.clone())
     if !loaded.ok { return false }
     if find_rule(loaded.config.clone(), name.clone()) is .None { return false }
     let pos = rule_index(loaded.config.rules.clone(), name.clone())
     let next_cfg = Config { rules: loaded.config.rules.clone() }
-    next_cfg.rules[pos].enabled = !next_cfg.rules[pos].enabled
-    store_config(loaded.path.clone(), next_cfg.clone())
+    let on = !next_cfg.rules[pos].enabled
+    next_cfg.rules[pos].enabled = on
+    if !store_config(loaded.path.clone(), next_cfg.clone()) { return false }
+    if on {
+        let ir = install_rule(next_cfg.rules[pos].clone(), exe_path(), home.clone())
+        if !ir.ok {
+            next_cfg.rules[pos].enabled = false
+            let _ = store_config(loaded.path.clone(), next_cfg.clone())
+            return false
+        }
+        return true
+    }
+    let ur = uninstall_rule(name.clone(), home.clone())
+    ur.ok
 }
 
 pub fn run_dry_quiet(home: str, name: str) -> bool needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Process, std.sys.Env } {

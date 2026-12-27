@@ -3,6 +3,7 @@ namespace app.history
 /// One JSON Lines record appended to state_dir/history.jsonl.
 @derive(std.Json)
 pub struct HistoryEntry {
+    pub schema_version: u64,
     pub ts: str,
     pub run_id: str,
     pub command: str,
@@ -12,6 +13,8 @@ pub struct HistoryEntry {
     pub result: str,
     pub reason: str,
 }
+
+pub const HISTORY_SCHEMA_VERSION: u64 = 1u64
 
 pub fn new_run_id() -> str needs { std.sys.Clock, std.sys.Process } {
     let s = "run-".clone()
@@ -68,13 +71,52 @@ pub fn append_entry(state_dir: str, entry: HistoryEntry) -> bool needs { std.sys
     append_entries(state_dir, entries)
 }
 
+fn json_field_str(c: std.json.Cursor, key: str, fb: str) -> str {
+    let opt = try { c.opt_field(key)? } catch { std.json.Bad { .. } => .None }
+    if opt is .Some(v) {
+        return try { v.as_str()? } catch { std.json.Bad { .. } => fb.clone() }
+    }
+    fb.clone()
+}
+
+fn json_field_u64(c: std.json.Cursor, key: str, fb: u64) -> u64 {
+    let opt = try { c.opt_field(key)? } catch { std.json.Bad { .. } => .None }
+    if opt is .Some(v) {
+        return try { v.as_u64()? } catch { std.json.Bad { .. } => fb }
+    }
+    fb
+}
+
+/// Decodes one history row tolerantly: missing fields from an older schema
+/// default instead of dropping the row, and unknown fields are ignored.
+pub fn decode_history_line(t: str) -> Option<HistoryEntry> {
+    let c = std.json.Cursor.new(std.bytes.of_str(t.clone()))
+    let k = try { c.kind()? } catch { std.json.Bad { .. } => return .None }
+    if k != .Object { return .None }
+    let ts = json_field_str(c, "ts".clone(), "".clone())
+    let run_id = json_field_str(c, "run_id".clone(), "".clone())
+    let path = json_field_str(c, "path".clone(), "".clone())
+    if ts.is_empty() && run_id.is_empty() && path.is_empty() { return .None }
+    .Some(HistoryEntry {
+        schema_version: json_field_u64(c, "schema_version".clone(), HISTORY_SCHEMA_VERSION)
+        ts
+        run_id
+        command: json_field_str(c, "command".clone(), "".clone())
+        category: json_field_str(c, "category".clone(), "".clone())
+        path
+        bytes: json_field_u64(c, "bytes".clone(), 0u64)
+        result: json_field_str(c, "result".clone(), "".clone())
+        reason: json_field_str(c, "reason".clone(), "".clone())
+    })
+}
+
 fn parse_entries_text(text: str) -> Vec<HistoryEntry> {
     let out = Vec.new<HistoryEntry>()
     for line in text.lines() {
         let t = line.trim()
         if t.is_empty() { continue }
-        let parsed = try { std.json.decode<HistoryEntry>(t.clone())? } catch { std.json.Bad { .. } => continue }
-        out.push(parsed)
+        let parsed = decode_history_line(t.clone())
+        if parsed is .Some(e) { out.push(e) }
     }
     out
 }

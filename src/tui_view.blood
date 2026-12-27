@@ -186,9 +186,10 @@ fn draw_automation(s: State, autos: Vec<app.schedule.AutoRow>, mut v: tui.View<M
             i += 1u64
         }
         v.text("", .{})
-        if s.auto_msg == 1u8 { v.text("Toggled rule.", .{ bold: true }) }
+        if s.auto_msg == 1u8 { v.text("Toggled rule (schedule entry updated).", .{ bold: true }) }
         if s.auto_msg == 2u8 { v.text("Ran selected rule now (dry-run).", .{ bold: true }) }
         if s.auto_msg == 3u8 { v.text("Run-now failed; see schedule logs.", .{ bold: true }) }
+        if s.auto_msg == 4u8 { v.text("Toggle failed; rule left unchanged.", .{ bold: true }) }
         v.text("↑/↓ move · e toggle · r run now (dry-run) · s back · q quit", .{ dim: true })
     }
 }
@@ -242,8 +243,8 @@ fn on_key(mut s: State, ev: terminal.Event, choice: std.sync.Channel<u8>, mask_c
             let home = app.safety.user_home()
             let autores = app.schedule.automation_rows(home.clone())
             if s.auto_cursor < autores.len() {
-                let _ = app.schedule.toggle_enabled_quiet(home, autores[s.auto_cursor].name.clone())
-                s.auto_msg = 1u8
+                let ok_t = app.schedule.toggle_enabled_quiet(home, autores[s.auto_cursor].name.clone())
+                if ok_t { s.auto_msg = 1u8 } else { s.auto_msg = 4u8 }
             }
             return .Redraw
         }

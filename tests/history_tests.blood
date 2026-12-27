@@ -2,6 +2,7 @@ namespace app.history_tests
 
 fn entry(ts: str, run_id: str, path: str, bytes: u64) -> app.history.HistoryEntry {
     app.history.HistoryEntry {
+        schema_version: app.history.HISTORY_SCHEMA_VERSION
         ts: ts.clone()
         run_id: run_id.clone()
         command: "clean".clone()
@@ -76,5 +77,21 @@ test "history writability probe fails on an unusable state path" {
         let entries = Vec.new<app.history.HistoryEntry>()
         entries.push(entry("t".clone(), "r".clone(), "/tmp/a".clone(), 1u64))
         assert !app.history.append_entries(bad, entries)
+    }
+}
+
+test "history rows from older schemas decode with defaults" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-history-legacy")?
+        defer t.close()?
+        let state = t.path().clone()
+        let path = app.safety.history_path(state.clone())
+        let line = "{\"ts\":\"legacy\",\"run_id\":\"run-1\",\"command\":\"clean\",\"category\":\"cache.user\",\"path\":\"/tmp/a\",\"bytes\":3,\"result\":\"removed\"}\n"
+        std.sys.write_text(path.clone(), line.clone())?
+        let entries = app.history.read_entries(state.clone())
+        assert entries.len() == 1u64
+        assert entries[0].schema_version == app.history.HISTORY_SCHEMA_VERSION
+        assert entries[0].reason.is_empty()
+        assert entries[0].bytes == 3u64
     }
 }
