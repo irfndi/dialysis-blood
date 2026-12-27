@@ -34,6 +34,7 @@ cached at `evals/.cache/dialysis`; a cold build takes ~40 s.
 | 09 | `analyze` totals truncated with the top-N list | issue #21: directory total was the top-N sum, no "top N of M" label | `scripts/e2e.sh` + evals guard ("top 2 of 5", `total_entries`) |
 | 10 | macOS-vs-Linux fixture assumption in the schedule test | macOS-only failure `planned_bytes 0 != 8` (DIAL-33/#38): both files nested in one `Library/Caches` dir | `tests/schedule_tests.blood` macOS branch + `scripts/e2e-macos.sh` in CI |
 | 11 | Chained commands in `changesets/action` `version:` input | run 51890383001: "Too many arguments passed to changesets - we only accept the command name as an argument" | `scripts/version-packages.sh`, `scripts/check-workflows.sh` |
+| 12 | macOS-only schedule install-failure test blocked a hardcoded systemd path | run 52030083694, macOS job only: "schedule edit and enable surface install failures" failed because launchd install ignores `~/.config/systemd/user` | `tests/schedule_tests.blood` blocks `app.schedule.unit_dir`/`launchd_dir`, eval shape check |
 
 Cases 06, 09 and 10 guard fixes that were already merged before the suite
 existed; the other cases measure tooling added with this suite. Case 10 is a
