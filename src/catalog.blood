@@ -2633,15 +2633,33 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, sco
 /// The single removal funnel. Re-validates immediately before deleting.
 pub fn remove_path(path: str, root: str, home: str) -> (bool, str) needs { std.sys.Fs } {
     let v = app.safety.validate_candidate(path.clone(), root, home)
-    if !v.allowed { return (false, v.reason.clone()) }
-    let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot stat path") }
+    if !v.allowed {
+        // A concurrent cleaner can remove the path between scan and removal;
+        // a path that vanished is a benign lost race, not a safety refusal.
+        if !path_exists(path.clone()) && (v.reason == "cannot stat path" || v.reason == "cannot stat parent" || v.reason == "cannot stat ancestor" || v.reason == "cannot resolve path") {
+            return (false, "already gone")
+        }
+        return (false, v.reason.clone())
+    }
+    let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => {
+        if !path_exists(path.clone()) { return (false, "already gone") }
+        return (false, "cannot stat path")
+    } }
     if st.kind == .Symlink { return (false, "candidate is a symlink") }
     if st.kind == .Dir {
-        let res = try { std.sys.Fs.remove_tree(path)? } catch { std.sys.IoError { .. } => return (false, "remove failed") }
-        let _ = res
+        let removed = true
+        let _ = try { std.sys.Fs.remove_tree(path.clone())? } catch { std.sys.IoError { .. } => { removed = false } }
+        if !removed {
+            if !path_exists(path.clone()) { return (false, "already gone") }
+            return (false, "remove failed")
+        }
     } else if st.kind == .File {
-        let res = try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => return (false, "remove failed") }
-        let _ = res
+        let removed = true
+        let _ = try { std.sys.Fs.remove(path.clone())? } catch { std.sys.IoError { .. } => { removed = false } }
+        if !removed {
+            if !path_exists(path.clone()) { return (false, "already gone") }
+            return (false, "remove failed")
+        }
     } else {
         return (false, "unsupported file type")
     }

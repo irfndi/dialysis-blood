@@ -175,6 +175,7 @@ fn process_candidates(
     dry_run: bool,
     log_enabled: bool,
     home: str,
+    state_dir: str,
     run_id: str,
     ts: str,
     mut items: Vec<app.catalog.ItemResult>,
@@ -203,6 +204,10 @@ fn process_candidates(
             cat_bytes += cand.bytes
             cat_items += 1u64
             log_entry(mut pending, log_enabled, run_id.clone(), ts.clone(), category.clone(), cand.path.clone(), cand.bytes, "removed".clone(), "".clone())
+        } else if reason == "already gone" {
+            let item = app.catalog.ItemResult { category: category.clone(), path: cand.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "already gone".clone() }
+            items.push(item.clone())
+            not_cleaned.push(item)
         } else if reason == "remove failed" {
             let item = app.catalog.ItemResult { category: category.clone(), path: cand.path.clone(), bytes: 0u64, status: "skipped".clone(), reason: "locked or permission denied".clone() }
             items.push(item.clone())
@@ -217,6 +222,14 @@ fn process_candidates(
             log_entry(mut pending, log_enabled, run_id.clone(), ts.clone(), category.clone(), cand.path.clone(), 0u64, "skipped".clone(), reason.clone())
             cat_failed = true
             safety_refused = true
+        }
+        if pending.len() > 0u64 {
+            let flushed = app.history.append_entries(state_dir.clone(), pending.clone())
+            pending = Vec.new<app.history.HistoryEntry>()
+            if !flushed {
+                cat_failed = true
+                partial = true
+            }
         }
     }
     (cat_bytes, cat_items, cat_failed, partial, safety_refused)
@@ -443,6 +456,15 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
         }
         for e in mwl.entries { entries.push(e.clone()) }
     }
+    if !opts.dry_run && opts.log && app.history.logging_enabled() {
+        if !app.history.ensure_history_writable(state_dir.clone()) {
+            return CleanOutcome {
+                report: CleanReport { command: "clean", os: app.platform.name(app.platform.host()), version: "0.0.3", dry_run: opts.dry_run, total_bytes: 0u64, categories: [], items: [], not_cleaned: [] }
+                exit_code: 1u8
+                error: "state directory is not writable; refusing to delete without an operations log".clone()
+            }
+        }
+    }
     let run_id = app.history.new_run_id()
     let ts = app.history.now_rfc3339()
     let pending = Vec.new<app.history.HistoryEntry>()
@@ -499,7 +521,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
             items.push(w.clone())
             log_entry(mut pending, opts.log, run_id.clone(), ts.clone(), cat.id.clone(), w.path.clone(), 0u64, "skipped", "whitelisted".clone())
         }
-        let (cat_bytes, cat_items, cat_failed, cand_partial, cand_safety_refused) = process_candidates(scan.candidates.clone(), cat.id.clone(), opts.dry_run, opts.log, home.clone(), run_id.clone(), ts.clone(), mut items, mut not_cleaned, mut pending)
+        let (cat_bytes, cat_items, cat_failed, cand_partial, cand_safety_refused) = process_candidates(scan.candidates.clone(), cat.id.clone(), opts.dry_run, opts.log, home.clone(), state_dir.clone(), run_id.clone(), ts.clone(), mut items, mut not_cleaned, mut pending)
         if cand_partial { partial = true }
         if cand_safety_refused { safety_refused = true }
         let status = if cat_failed {
@@ -566,7 +588,7 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
             items.push(w.clone())
             log_entry(mut pending, opts.log, run_id.clone(), ts.clone(), rid.clone(), w.path.clone(), 0u64, "skipped".clone(), w.reason.clone())
         }
-        let (cat_bytes, cat_items, cat_failed, cand_partial, cand_safety_refused) = process_candidates(scan.candidates.clone(), rid.clone(), opts.dry_run, opts.log, home.clone(), run_id.clone(), ts.clone(), mut items, mut not_cleaned, mut pending)
+        let (cat_bytes, cat_items, cat_failed, cand_partial, cand_safety_refused) = process_candidates(scan.candidates.clone(), rid.clone(), opts.dry_run, opts.log, home.clone(), state_dir.clone(), run_id.clone(), ts.clone(), mut items, mut not_cleaned, mut pending)
         if cand_partial { partial = true }
         if cand_safety_refused { safety_refused = true }
         let status = if cat_failed {
@@ -583,7 +605,8 @@ pub fn perform_clean(opts: CleanOpts, home: str, state_dir: str) -> CleanOutcome
         total += cat_bytes
     }
 
-    app.history.append_entries(state_dir, pending)
+    let logged = app.history.append_entries(state_dir, pending)
+    if !logged { partial = true }
     if timed_out {
         exit_code = 124u8
     } else if safety_refused {

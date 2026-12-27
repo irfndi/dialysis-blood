@@ -852,3 +852,36 @@ test "tmp.user accepts only old owned regular files" {
         assert !found_link
     }
 }
+
+test "unwritable state dir refuses clean before deleting and logs nothing" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-nostate")?
+        defer t.close()?
+        let home = t.path()
+        make_fixture(home.clone())
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        app.support.write_text_file(state.clone(), "not a directory".clone())
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let outcome = app.cleaner.perform_clean(opts, home.clone(), state.clone())
+        assert outcome.exit_code == 1u8
+        assert !outcome.error.is_empty()
+        assert app.catalog.path_exists(app.catalog.join2(app.catalog.join2(home.clone(), ".cache/thumbnails".clone()), "a.bin".clone()))
+    }
+}
+
+test "vanished candidate is classified as a benign lost race" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-gone")?
+        defer t.close()?
+        let home = t.path()
+        make_fixture(home.clone())
+        let root = app.catalog.join2(home.clone(), ".cache/thumbnails".clone())
+        let target = app.catalog.join2(root.clone(), "a.bin".clone())
+        std.sys.Fs.remove(target.clone())?
+        let (ok, reason) = app.catalog.remove_path(target, root, home)
+        assert !ok
+        assert reason == "already gone"
+    }
+}

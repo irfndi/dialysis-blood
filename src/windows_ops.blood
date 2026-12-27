@@ -108,6 +108,10 @@ fn win_join(a: str, b: str) -> str {
     app.platform.join(.Windows, a, b)
 }
 
+fn state_join(a: str, b: str) -> str {
+    app.platform.join(app.platform.host(), a, b)
+}
+
 fn win_parent(path: str) -> str {
     try { std.path.parent_in(.Windows, path)? } catch { std.NotFound { .. } => "".clone() }
 }
@@ -703,11 +707,11 @@ fn safe_backup_id(id: str) -> bool {
 pub fn manifest_path(state_dir: str, backup_id: str) -> str {
     let name = backup_id.clone()
     name.push(".jsonl")
-    win_join(win_join(state_dir, "backups".clone()), name)
+    state_join(state_join(state_dir, "backups".clone()), name)
 }
 
 pub fn backup_dir(state_dir: str, backup_id: str) -> str {
-    win_join(win_join(state_dir, "backups".clone()), backup_id.clone())
+    state_join(state_join(state_dir, "backups".clone()), backup_id.clone())
 }
 
 pub fn append_manifest(path: str, entry: BackupEntry) -> bool needs { std.sys.Fs } {
@@ -721,15 +725,13 @@ pub fn append_manifest(path: str, entry: BackupEntry) -> bool needs { std.sys.Fs
     !failed
 }
 
-fn backup_one(item: LeftoverItem, state_dir: str, backup_id: str, index: u64) -> (bool, str) needs { std.sys.Fs } {
+fn backup_slot(item: LeftoverItem, state_dir: str, backup_id: str, index: u64) -> (bool, str) needs { std.sys.Fs } {
     let item_dir = "item".clone()
     std.text.push_u64(mut item_dir, index)
-    let dir = win_join(backup_dir(state_dir.clone(), backup_id.clone()), item_dir)
+    let dir = state_join(backup_dir(state_dir.clone(), backup_id.clone()), item_dir)
     let mk = try { std.sys.Fs.make_dir_all(dir.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot create backup dir") }
     let _ = mk
-    let stored = win_join(dir, basename(item.path.clone()))
-    let rn = try { std.sys.Fs.rename(item.path.clone(), stored.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot move to backup") }
-    let _ = rn
+    let stored = state_join(dir, basename(item.path.clone()))
     (true, stored)
 }
 
@@ -751,21 +753,22 @@ pub fn execute_leftovers(mut report: LeftoverReport, home: str, state_dir: str) 
             out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: 0u64, status: "refused".clone(), reason: v.reason.clone() })
             continue
         }
-        let (ok, stored) = backup_one(it.clone(), state_dir.clone(), backup_id.clone(), idx)
+        let (ok, stored) = backup_slot(it.clone(), state_dir.clone(), backup_id.clone(), idx)
         if !ok {
             out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: 0u64, status: "skipped".clone(), reason: stored.clone() })
             continue
         }
+        // Write-ahead: the manifest entry exists before the move, so a crash
+        // cannot leave a backed-up file that no manifest references.
         let wrote = append_manifest(manifest_path(state_dir.clone(), backup_id.clone()), BackupEntry { backup_id: backup_id.clone(), original: it.path.clone(), root: it.root.clone(), stored: stored.clone(), bytes: it.bytes, ts: ts.clone() })
         if !wrote {
-            let rn = try { std.sys.Fs.rename(stored.clone(), it.path.clone())? } catch { std.sys.IoError { .. } => {
-                let msg = "cannot write backup manifest; backup left at ".clone()
-                msg.push(stored.clone())
-                out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: 0u64, status: "failed".clone(), reason: msg })
-                continue
-            } }
-            let _ = rn
             out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: 0u64, status: "skipped".clone(), reason: "cannot write backup manifest".clone() })
+            continue
+        }
+        let moved = true
+        let _ = try { std.sys.Fs.rename(it.path.clone(), stored.clone())? } catch { std.sys.IoError { .. } => { moved = false } }
+        if !moved {
+            out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: 0u64, status: "skipped".clone(), reason: "cannot move to backup".clone() })
             continue
         }
         out.push(LeftoverItem { path: it.path.clone(), root: it.root.clone(), bytes: it.bytes, status: "backed-up".clone(), reason: stored })
@@ -775,13 +778,13 @@ pub fn execute_leftovers(mut report: LeftoverReport, home: str, state_dir: str) 
 }
 
 pub fn find_latest_manifest(state_dir: str) -> str needs { std.sys.Fs } {
-    let dir = win_join(state_dir, "backups".clone())
+    let dir = state_join(state_dir, "backups".clone())
     let entries = try { std.sys.Fs.list(dir.clone())? } catch { std.sys.IoError { .. } => return "".clone() }
     let best = "".clone()
     let best_ns: i64 = -9223372036854775807i64
     for e in entries {
         if !e.name.ends_with(".jsonl".clone()) { continue }
-        let p = win_join(dir.clone(), e.name.clone())
+        let p = state_join(dir.clone(), e.name.clone())
         let st = try { std.sys.Fs.lstat(p.clone())? } catch { std.sys.IoError { .. } => continue }
         if st.modified.ns > best_ns {
             best_ns = st.modified.ns
@@ -789,6 +792,25 @@ pub fn find_latest_manifest(state_dir: str) -> str needs { std.sys.Fs } {
         }
     }
     best
+}
+
+fn list_backup_orphans(state_dir: str, backup_id: str, referenced: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let out = Vec.new<str>()
+    let dir = backup_dir(state_dir, backup_id)
+    let entries = try { std.sys.Fs.list(dir.clone())? } catch { std.sys.IoError { .. } => return out }
+    for e in entries {
+        let item_dir = state_join(dir.clone(), e.name.clone())
+        let children = try { std.sys.Fs.list(item_dir.clone())? } catch { std.sys.IoError { .. } => continue }
+        for c in children {
+            let stored = state_join(item_dir.clone(), c.name.clone())
+            let known = false
+            for r in referenced.clone() {
+                if r == stored { known = true }
+            }
+            if !known { out.push(stored) }
+        }
+    }
+    out
 }
 
 pub fn undo_backup(backup_id: str, home: str, state_dir: str) -> UndoReport needs { std.sys.Fs } {
@@ -804,11 +826,18 @@ pub fn undo_backup(backup_id: str, home: str, state_dir: str) -> UndoReport need
     }
     let text = try { std.sys.Fs.read_text(manifest.clone())? } catch { std.sys.IoError { .. } => return UndoReport { command: "undo".clone(), backup_id: backup_id.clone(), restored: 0u64, failed: 1u64, items }, std.Malformed { .. } => return UndoReport { command: "undo".clone(), backup_id: backup_id.clone(), restored: 0u64, failed: 1u64, items } }
     let id = "".clone()
+    let referenced = Vec.new<str>()
     for line in text.lines() {
         let t = line.trim()
         if t.is_empty() { continue }
-        let e = try { std.json.decode<BackupEntry>(t.clone())? } catch { std.json.Bad { .. } => continue }
+        let decoded = try { std.json.decode<BackupEntry>(t.clone())? } catch { std.json.Bad { .. } => {
+            failed += 1u64
+            items.push(LeftoverItem { path: "".clone(), root: "".clone(), bytes: 0u64, status: "failed".clone(), reason: "malformed manifest entry".clone() })
+            continue
+        } }
+        let e = decoded
         if id.is_empty() { id = e.backup_id.clone() }
+        referenced.push(e.stored.clone())
         if !safe_backup_id(e.backup_id.clone()) {
             failed += 1u64
             items.push(LeftoverItem { path: e.original.clone(), root: e.root.clone(), bytes: 0u64, status: "refused".clone(), reason: "invalid backup id".clone() })
@@ -821,9 +850,18 @@ pub fn undo_backup(backup_id: str, home: str, state_dir: str) -> UndoReport need
             continue
         }
         let stored_prefix = backup_dir(state_dir.clone(), e.backup_id.clone())
-        if !stored_under_backup(e.stored.clone(), stored_prefix.clone()) || !path_exists_safe(e.stored.clone()) {
+        if !stored_under_backup(e.stored.clone(), stored_prefix.clone()) {
             failed += 1u64
-            items.push(LeftoverItem { path: e.original.clone(), root: e.root.clone(), bytes: 0u64, status: "refused".clone(), reason: "backup copy missing".clone() })
+            items.push(LeftoverItem { path: e.original.clone(), root: e.root.clone(), bytes: 0u64, status: "refused".clone(), reason: "backup copy outside backup dir".clone() })
+            continue
+        }
+        if !path_exists_safe(e.stored.clone()) {
+            if path_exists_safe(e.original.clone()) {
+                items.push(LeftoverItem { path: e.original.clone(), root: e.root.clone(), bytes: 0u64, status: "skipped".clone(), reason: "backup move never completed".clone() })
+            } else {
+                failed += 1u64
+                items.push(LeftoverItem { path: e.original.clone(), root: e.root.clone(), bytes: 0u64, status: "refused".clone(), reason: "backup copy missing".clone() })
+            }
             continue
         }
         if path_exists_safe(e.original.clone()) {
@@ -844,6 +882,13 @@ pub fn undo_backup(backup_id: str, home: str, state_dir: str) -> UndoReport need
         let _ = rn
         restored += 1u64
         items.push(LeftoverItem { path: e.original.clone(), root: e.root.clone(), bytes: e.bytes, status: "restored".clone(), reason: "".clone() })
+    }
+    let resolve_id = if !id.is_empty() { id.clone() } else { backup_id.clone() }
+    if !resolve_id.is_empty() && safe_backup_id(resolve_id.clone()) {
+        for orphan in list_backup_orphans(state_dir.clone(), resolve_id.clone(), referenced) {
+            failed += 1u64
+            items.push(LeftoverItem { path: orphan.clone(), root: "".clone(), bytes: 0u64, status: "failed".clone(), reason: "orphan backup (no manifest entry)".clone() })
+        }
     }
     UndoReport { command: "undo".clone(), backup_id: id, restored, failed, items }
 }
@@ -1171,13 +1216,18 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Proc
     }
     if sub == "undo" {
         let report = undo_backup(backup_id, home, state_dir)
+        let code: u8 = if report.failed > 0u64 {
+            if report.restored == 0u64 { 1u8 } else { 4u8 }
+        } else {
+            0u8
+        }
         if json {
             out_text(std.json.encode(report))
             out_text("\n")
         } else {
             print_undo(report)
         }
-        return 0u8
+        return code
     }
     let m = "windows: unknown subcommand: ".clone()
     m.push(sub)
