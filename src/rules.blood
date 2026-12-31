@@ -46,6 +46,8 @@ pub struct Rule {
     pub selectors: Vec<app.selectors.Selector>,
     pub targets: Vec<RuleTarget>,
     pub protect_subpaths: Vec<str>,
+    pub detect: Vec<str>,
+    pub unsupported: Vec<str>,
     pub skipped_keys: u64,
     pub source: str,
     pub format: RuleFormat,
@@ -80,6 +82,8 @@ fn empty_rule(format: RuleFormat, source: str) -> Rule {
         selectors: []
         targets: []
         protect_subpaths: []
+        detect: []
+        unsupported: []
         skipped_keys: 0u64
         source: source.clone()
         format
@@ -277,7 +281,7 @@ fn table_get(t: Vec<(str, str)>, key: str) -> str {
 
 fn parse_bool(v: str) -> bool {
     let t = std.text.lower(v.trim())
-    t == "true"
+    t == "true" || t == "1" || t == "yes"
 }
 
 fn parse_u64_or(v: str, fallback: u64) -> u64 {
@@ -448,6 +452,123 @@ fn is_private_target(path: str, pattern: str) -> bool {
     false
 }
 
+fn note_unsupported(list: Vec<str>, label: str) -> Vec<str> {
+    let low = std.text.lower(label.clone())
+    for x in list.clone() {
+        if std.text.lower(x.clone()) == low { return list.clone() }
+    }
+    let out = list.clone()
+    out.push(label.clone())
+    out
+}
+
+fn is_special_winapp2_section(name: str) -> bool {
+    let l = std.text.lower(name.trim())
+    l == "winapp2" || l == "winapp2.ini"
+}
+
+fn winapp2_section_title(name: str) -> str {
+    let s = name.trim().clone()
+    while !s.is_empty() && (s.ends_with("*") || s.ends_with(" ")) {
+        s = s[0u64..s.len() - 1u64].trim().clone()
+    }
+    s
+}
+
+fn known_winapp2_flag(flag: str) -> bool {
+    flag == "recurse" || flag == "removeself" || flag == "dir" || flag == "filesonly"
+}
+
+fn add_winapp2_filekey(cur: Rule, value: str) -> Rule {
+    let out = cur.clone()
+    let parts = value.split("|")
+    let path = first_or_empty(parts.clone(), 0u64)
+    let n = parts.len()
+    let pat_raw = "".clone()
+    let recursive = false
+    let idx: u64 = 1u64
+    while idx < n {
+        let tok = first_or_empty(parts.clone(), idx).trim()
+        let low = std.text.lower(tok.clone())
+        if idx == 1u64 && known_winapp2_flag(low.clone()) {
+            if low != "filesonly" { recursive = true }
+        } else if idx == 1u64 {
+            pat_raw = tok.clone()
+        } else if known_winapp2_flag(low.clone()) {
+            if low != "filesonly" { recursive = true }
+        } else if !tok.is_empty() {
+            let label = "FileKey flag ".clone()
+            label.push(tok.clone())
+            out.unsupported = note_unsupported(out.unsupported.clone(), label)
+            out.skipped_keys += 1u64
+        }
+        idx += 1u64
+    }
+    if pat_raw.is_empty() { pat_raw = "*".clone() }
+    let matcher = if recursive { "recurse_files".clone() } else { "children_files".clone() }
+    for rawp in pat_raw.split(";") {
+        let p = rawp.trim()
+        if p.is_empty() { continue }
+        let pat = if p == "*" || p == "*.*" { "*".clone() } else { p.clone() }
+        if path.is_empty() {
+            out.skipped_keys += 1u64
+            continue
+        }
+        if is_private_target(path.clone(), pat.clone()) {
+            out.skipped_keys += 1u64
+            continue
+        }
+        out.targets.push(RuleTarget { path: path.clone(), pattern: pat, matcher: matcher.clone() })
+    }
+    out.clone()
+}
+
+fn add_winapp2_excludekey(cur: Rule, value: str) -> Rule {
+    let out = cur.clone()
+    let parts = value.split("|")
+    let kind = std.text.lower(first_or_empty(parts.clone(), 0u64))
+    let path = first_or_empty(parts.clone(), 1u64)
+    let pat = first_or_empty(parts.clone(), 2u64)
+    if kind == "file" || kind == "path" {
+        if path.is_empty() {
+            out.skipped_keys += 1u64
+            return out.clone()
+        }
+        let base = strip_trailing_seps(path.clone())
+        if pat.is_empty() {
+            let combined = base.clone()
+            combined.push("/".clone())
+            combined.push("*".clone())
+            out.protect_subpaths.push(combined)
+        } else {
+            for rawp in pat.split(";") {
+                let pp = rawp.trim()
+                if pp.is_empty() { continue }
+                let combined = base.clone()
+                combined.push("/".clone())
+                combined.push(pp.clone())
+                out.protect_subpaths.push(combined)
+            }
+        }
+    } else {
+        let label = "ExcludeKey ".clone()
+        label.push(kind.clone())
+        out.unsupported = note_unsupported(out.unsupported.clone(), label)
+        out.skipped_keys += 1u64
+    }
+    out.clone()
+}
+
+fn finish_winapp2(r: Rule, section_name: str, mut out: Vec<Rule>) {
+    let final = r.clone()
+    if final.id.is_empty() { final.id = slug(section_name.clone()) }
+    if final.name.is_empty() { final.name = section_name.clone() }
+    if final.risk.is_empty() { final.risk = "safe".clone() }
+    if final.category.is_empty() { final.category = "winapp2".clone() }
+    if std.text.lower(final.risk.clone()) == "ask" { final.default_selected = false }
+    out.push(final)
+}
+
 fn parse_winapp2(text: str, source: str) -> Vec<Rule> {
     let out = Vec.new<Rule>()
     let cur = empty_rule(.Winapp2, source.clone())
@@ -458,12 +579,12 @@ fn parse_winapp2(text: str, source: str) -> Vec<Rule> {
         if t.is_empty() || t.starts_with(";") || t.starts_with("#") { continue }
         if t.starts_with("[") && t.ends_with("]") && !t.starts_with("[[") {
             if in_section {
-                out.push(normalize_rule(cur.clone(), section_name.clone(), section_name.clone(), "safe".clone()))
+                finish_winapp2(cur.clone(), section_name.clone(), mut out)
             }
             cur = empty_rule(.Winapp2, source.clone())
             cur.platform = "windows".clone()
-            section_name = t[1u64..t.len() - 1u64].trim().clone()
-            in_section = true
+            section_name = winapp2_section_title(t[1u64..t.len() - 1u64].trim().clone())
+            in_section = !is_special_winapp2_section(section_name.clone())
             continue
         }
         if !in_section { continue }
@@ -472,33 +593,40 @@ fn parse_winapp2(text: str, source: str) -> Vec<Rule> {
             let kl = std.text.lower(k.clone())
             let v = kv.1.trim().clone()
             if kl == "section" {
-                cur.id = slug(unquote(v.clone()))
-                cur.name = unquote(v.clone())
+                cur.category = unquote(v.clone())
             } else if kl == "default" {
-                cur.default_selected = v != "0"
-            } else if kl.starts_with("filekey") {
-                let parts = v.split("|")
-                let path = first_or_empty(parts.clone(), 0u64)
-                let pat = first_or_empty(parts.clone(), 1u64)
-                let flags = std.text.lower(first_or_empty(parts, 2u64))
-                let expanded_pat = if pat.is_empty() || pat == "*.*" || pat == "*" { "".clone() } else { pat.clone() }
-                let matcher = if flags.contains("recurse") { "recurse".clone() } else { "glob".clone() }
-                if !path.is_empty() {
-                    if is_private_target(path.clone(), expanded_pat.clone()) {
-                        cur.skipped_keys += 1u64
-                    } else {
-                        cur.targets.push(RuleTarget { path: path.clone(), pattern: expanded_pat, matcher })
-                    }
+                cur.default_selected = parse_bool(v.clone())
+            } else if kl == "warning" {
+                if !v.is_empty() {
+                    cur.risk = "ask".clone()
+                    cur.default_selected = false
                 }
-            } else if kl.starts_with("regkey") || kl.starts_with("excludekey") || kl == "warning" || kl == "specialdetect" {
+            } else if kl == "langsecref" {
+                if cur.category.is_empty() {
+                    let c = "langsec.".clone()
+                    c.push(v.clone())
+                    cur.category = c
+                }
+            } else if kl.starts_with("filekey") {
+                cur = add_winapp2_filekey(cur.clone(), v.clone())
+            } else if kl.starts_with("excludekey") {
+                cur = add_winapp2_excludekey(cur.clone(), v.clone())
+            } else if kl.starts_with("regkey") {
+                cur.unsupported = note_unsupported(cur.unsupported.clone(), "RegKey".clone())
+                cur.skipped_keys += 1u64
+            } else if kl == "specialdetect" {
+                cur.unsupported = note_unsupported(cur.unsupported.clone(), "SpecialDetect".clone())
+                cur.skipped_keys += 1u64
+            } else if kl.starts_with("detectfile") || kl.starts_with("detect") {
+                cur.detect.push(v.clone())
+            } else {
+                cur.unsupported = note_unsupported(cur.unsupported.clone(), k.clone())
                 cur.skipped_keys += 1u64
             }
-            // LangSecRef, Detect*, DetectFile* and Default are metadata/detection
-            // hints: they are ignored, never interpreted for deletion.
         }
     }
     if in_section {
-        out.push(normalize_rule(cur.clone(), section_name.clone(), section_name.clone(), "safe".clone()))
+        finish_winapp2(cur.clone(), section_name.clone(), mut out)
     }
     out
 }
@@ -1158,6 +1286,8 @@ pub struct RuleCheck {
     pub selectors: Vec<str>,
     pub targets: Vec<str>,
     pub protect_subpaths: Vec<str>,
+    pub detect: Vec<str>,
+    pub unsupported: Vec<str>,
     pub skipped_keys: u64,
     pub skipped_targets: u64,
 }
@@ -1176,6 +1306,8 @@ fn refuse_check(c: RuleCheck, reason: str) -> RuleCheck {
         selectors: c.selectors.clone()
         targets: c.targets.clone()
         protect_subpaths: c.protect_subpaths.clone()
+        detect: c.detect.clone()
+        unsupported: c.unsupported.clone()
         skipped_keys: c.skipped_keys
         skipped_targets: c.skipped_targets
     }
@@ -1203,7 +1335,9 @@ pub fn validate_rule_on(rule: Rule, home: str, p: app.platform.Platform) -> Rule
         reason: "".clone()
         selectors: []
         targets: []
-        protect_subpaths: rule.protect_subpaths.clone()
+        protect_subpaths: []
+        detect: rule.detect.clone()
+        unsupported: rule.unsupported.clone()
         skipped_keys: rule.skipped_keys
         skipped_targets: 0u64
     }
@@ -1233,11 +1367,18 @@ pub fn validate_rule_on(rule: Rule, home: str, p: app.platform.Platform) -> Rule
         sel_raws.push(sel.raw.clone())
     }
     check.selectors = sel_raws
+    let protect_out = Vec.new<str>()
     for pat in rule.protect_subpaths.clone() {
         if pat.is_empty() || app.safety.has_control(pat.clone()) || pat.contains("..") {
             return refuse_check(check, "malformed protect_subpaths entry".clone())
         }
+        let (expanded_pat, perr) = expand_macros(pat.clone(), home.clone(), p)
+        if !perr.is_empty() || expanded_pat.is_empty() || app.safety.has_control(expanded_pat.clone()) || expanded_pat.contains("..") {
+            return refuse_check(check, "unresolvable protect_subpaths macro in rule".clone())
+        }
+        protect_out.push(expanded_pat.clone())
     }
+    check.protect_subpaths = protect_out
     for t in rule.targets.clone() {
         if !pattern_shape_ok(t.pattern.clone()) {
             return refuse_check(check, "malformed or traversal pattern in rule target".clone())
@@ -1536,6 +1677,29 @@ fn add_children(c: Collector, dir: str, root: str, pattern: str, mut cands: Vec<
     }
 }
 
+fn add_children_files(c: Collector, dir: str, root: str, pattern: str, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs, std.sys.Env } {
+    let p = app.platform.host()
+    for e in list_dir(dir.clone()) {
+        if e.kind != .File { continue }
+        if !matches_pattern(e.name.clone(), pattern.clone()) { continue }
+        let path = app.platform.join(p, dir.clone(), e.name.clone())
+        let _ = add_candidate(c.clone(), path, root.clone(), mut cands, mut refused, mut whitelisted)
+    }
+}
+
+fn add_recurse_files(c: Collector, dir: str, root: str, pattern: str, depth: u64, max_depth: u64, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs, std.sys.Env } {
+    if depth > max_depth { return }
+    let p = app.platform.host()
+    for e in list_dir(dir.clone()) {
+        let path = app.platform.join(p, dir.clone(), e.name.clone())
+        if e.kind == .Dir {
+            add_recurse_files(c.clone(), path, root.clone(), pattern.clone(), depth + 1u64, max_depth, mut cands, mut refused, mut whitelisted)
+        } else if e.kind == .File && matches_pattern(e.name.clone(), pattern.clone()) {
+            let _ = add_candidate(c.clone(), path, root.clone(), mut cands, mut refused, mut whitelisted)
+        }
+    }
+}
+
 fn add_recursive(c: Collector, dir: str, root: str, pattern: str, depth: u64, max_depth: u64, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs, std.sys.Env } {
     if depth > max_depth { return }
     let p = app.platform.host()
@@ -1585,6 +1749,14 @@ fn add_files_recursive(c: Collector, dir: str, root: str, depth: u64, max_depth:
 fn scan_pattern(c: Collector, base: str, root: str, pattern: str, matcher: str, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs, std.sys.Env } {
     if matcher == "walk_files" {
         add_files_recursive(c.clone(), base.clone(), root, 0u64, 6u64, mut cands, mut refused, mut whitelisted)
+        return
+    }
+    if matcher == "children_files" {
+        add_children_files(c.clone(), base.clone(), root, pattern.clone(), mut cands, mut refused, mut whitelisted)
+        return
+    }
+    if matcher == "recurse_files" {
+        add_recurse_files(c.clone(), base.clone(), root, pattern.clone(), 0u64, 6u64, mut cands, mut refused, mut whitelisted)
         return
     }
     if pattern.is_empty() {
@@ -1656,11 +1828,21 @@ pub fn scan_rule(rule: Rule, home: str, whitelist: Vec<str>) -> RuleScan needs {
         }
     }
     let id = category_id(rule.clone())
+    let protect = Vec.new<str>()
+    for pp in rule.protect_subpaths.clone() {
+        let (expanded_pp, perr) = expand_macros(pp.clone(), home.clone(), p)
+        if !perr.is_empty() {
+            let r = "unresolvable protect_subpaths macro: ".clone()
+            r.push(pp.clone())
+            return RuleScan { rule: rule.clone(), candidates: cands, refused, whitelisted, skipped_reason: r }
+        }
+        protect.push(expanded_pp)
+    }
     let c = Collector {
         id: id.clone()
         home: home.clone()
         whitelist: whitelist.clone()
-        protect: rule.protect_subpaths.clone()
+        protect: protect.clone()
         selectors: expanded_selectors
         min_age_hours: rule.min_age_hours
         now_ns: std.sys.Clock.wall().ns

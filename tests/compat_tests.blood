@@ -244,8 +244,9 @@ test "mcdu, FreeMyDisk and winapp2 corpora parse into normalized rules" {
         assert f3.rules[0].platform == "windows"
         assert f3.rules[0].targets.len() == 1u64
         assert f3.rules[0].targets[0].pattern == "*.log"
-        assert f3.rules[0].targets[0].matcher == "recurse"
-        assert f3.rules[0].skipped_keys == 2u64
+        assert f3.rules[0].targets[0].matcher == "recurse_files"
+        assert f3.rules[0].skipped_keys == 1u64
+        assert f3.rules[0].protect_subpaths.len() == 1u64
         assert f3.rules[1].targets.len() == 0u64
         // winapp2 rules are refused on a non-Windows host
         if !std.os.windows() {
@@ -329,6 +330,135 @@ test "winapp2 env macros expand case-insensitively including $LOCALAPPDATA and %
         let (lone, elone) = app.rules.expand_macros("/tmp/$/x".clone(), "/tmp/home".clone(), .Linux)
         assert elone.is_empty()
         assert lone == "/tmp/$/x"
+    }
+}
+
+test "winapp2 fixture parses sections, exclusions and reports unsupported keys" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-winapp2-fixture")?
+        defer t.close()?
+        let home = t.path()
+        let lines = [
+            "; comment line".clone(),
+            "[winapp2]".clone(),
+            "Version=261121".clone(),
+            "[winapp2.ini]".clone(),
+            "LangSecRef=3029".clone(),
+            "[Alpha App *]".clone(),
+            "LangSecRef=3029".clone(),
+            "Detect=HKCU\\Software\\Alpha".clone(),
+            "DetectFile=%LocalAppData%\\Alpha*".clone(),
+            "Default=True".clone(),
+            "FileKey1=%LocalAppData%\\Alpha\\Cache|*.log;*.tmp|RECURSE".clone(),
+            "FileKey2=%LocalAppData%\\Alpha\\Data|*.*|REMOVESELF".clone(),
+            "FileKey3=%LOCALAPPDATA%\\Alpha\\Temp|stale.dat".clone(),
+            "ExcludeKey1=FILE|%LocalAppData%\\Alpha\\Data\\|keep.txt".clone(),
+            "ExcludeKey2=PATH|%LocalAppData%\\Alpha\\Cache\\sub|*.db".clone(),
+            "ExcludeKey3=REG|HKCU\\Software\\Alpha".clone(),
+            "RegKey1=HKCU\\Software\\Alpha\\MRU".clone(),
+            "".clone(),
+            "[Games App]".clone(),
+            "Section=Games".clone(),
+            "Warning=Deletes settings".clone(),
+            "Default=True".clone(),
+            "FileKey1=%AppData%\\Games\\Save|*.bak|RECURSE".clone(),
+            "".clone(),
+            "[Registry Only]".clone(),
+            "Detect=HKCU\\Software\\Other".clone(),
+            "RegKey1=HKCU\\Software\\Other".clone(),
+            "".clone(),
+            "[Unknown Key]".clone(),
+            "FutureKey=whatever".clone(),
+            "FileKey1=%AppData%\\Unknown|*.log".clone(),
+        ]
+        let ini_path = app.catalog.join2(home.clone(), "winapp2.ini".clone())
+        std.sys.write_text(ini_path.clone(), std.text.join(std.slice.to_vec(lines), "\n".clone()))?
+        let f = app.rules.load_file(ini_path)
+        assert f.error.is_empty()
+        assert f.format == .Winapp2
+        assert f.rules.len() == 4u64
+        let a = f.rules[0].clone()
+        assert a.id == "alpha_app"
+        assert a.name == "Alpha App"
+        assert a.category == "langsec.3029"
+        assert a.platform == "windows"
+        assert a.risk == "safe"
+        assert a.default_selected
+        assert a.detect.len() == 2u64
+        assert a.targets.len() == 4u64
+        assert a.targets[0].pattern == "*.log" && a.targets[0].matcher == "recurse_files"
+        assert a.targets[1].pattern == "*.tmp" && a.targets[1].matcher == "recurse_files"
+        assert a.targets[2].pattern == "*" && a.targets[2].matcher == "recurse_files"
+        assert a.targets[3].pattern == "stale.dat" && a.targets[3].matcher == "children_files"
+        assert a.protect_subpaths.len() == 2u64
+        assert a.protect_subpaths[0] == "%LocalAppData%\\Alpha\\Data/keep.txt"
+        assert a.protect_subpaths[1] == "%LocalAppData%\\Alpha\\Cache\\sub/*.db"
+        assert a.skipped_keys == 2u64
+        let exp_unsupported = a.unsupported.len() == 2u64
+        assert exp_unsupported
+        let b = f.rules[1].clone()
+        assert b.id == "games_app"
+        assert b.category == "Games"
+        assert b.risk == "ask"
+        assert !b.default_selected
+        assert b.targets.len() == 1u64
+        let c = f.rules[2].clone()
+        assert c.id == "registry_only"
+        assert c.targets.len() == 0u64
+        assert c.skipped_keys == 1u64
+        assert c.unsupported.len() == 1u64
+        let d = f.rules[3].clone()
+        assert d.id == "unknown_key"
+        assert d.targets.len() == 1u64
+        assert d.skipped_keys == 1u64
+        assert d.unsupported.len() == 1u64
+        let win_home = "C:\\Users\\diab".clone()
+        let ca = app.rules.validate_rule_on(a.clone(), win_home.clone(), .Windows)
+        assert ca.status == "ok"
+        assert ca.targets.len() == 4u64
+        assert ca.protect_subpaths.len() == 2u64
+        assert ca.protect_subpaths[0].starts_with("C:\\Users\\diab\\AppData\\Local\\Alpha\\Data\\")
+        assert ca.targets[0].contains("Alpha\\Cache")
+        assert ca.detect.len() == 2u64
+        assert ca.unsupported.len() == 2u64
+        let cb = app.rules.validate_rule_on(b.clone(), win_home.clone(), .Windows)
+        assert cb.status == "ok"
+        assert cb.risk == "ask"
+        let cc = app.rules.validate_rule_on(c.clone(), win_home, .Windows)
+        assert cc.status != "ok"
+        assert cc.reason == "rule has no file targets"
+    }
+}
+
+test "winapp2 exclusions and path wildcards filter scanned candidates" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-winapp2-scan")?
+        defer t.close()?
+        let home = t.path()
+        let cache_a = app.catalog.join2(home.clone(), ".cache/wild_a".clone())
+        let cache_b = app.catalog.join2(home.clone(), ".cache/wild_b".clone())
+        std.sys.Fs.make_dir_all(cache_a.clone())?
+        std.sys.Fs.make_dir_all(cache_b.clone())?
+        std.sys.write_text(app.catalog.join2(cache_a.clone(), "drop.log".clone()), "dddd")?
+        std.sys.write_text(app.catalog.join2(cache_a.clone(), "keep.log".clone()), "kkkk")?
+        std.sys.write_text(app.catalog.join2(cache_b.clone(), "drop.log".clone()), "dddd")?
+        let r = app.rules.make_rule("wild".clone(), macro_path("HOME".clone(), "/.cache/wild_*".clone()), "*.log".clone(), "children_files".clone(), "".clone(), "safe".clone())
+        r.protect_subpaths.push(macro_path("HOME".clone(), "/.cache/wild_a/keep.log".clone()))
+        let c = app.rules.validate_rule(r.clone(), home.clone())
+        assert c.status == "ok"
+        assert c.protect_subpaths.len() == 1u64
+        assert c.protect_subpaths[0] == app.catalog.join2(home.clone(), ".cache/wild_a/keep.log".clone())
+        let scan = app.rules.scan_rule(r, home, [])
+        assert scan.skipped_reason.is_empty()
+        assert scan.candidates.len() == 2u64
+        for cand in scan.candidates.clone() {
+            assert cand.path.ends_with("drop.log".clone())
+        }
+        let skipped_keep = false
+        for w in scan.whitelisted {
+            if w.reason == "protected subpath" && w.path.ends_with("keep.log".clone()) { skipped_keep = true }
+        }
+        assert skipped_keep
     }
 }
 

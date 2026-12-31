@@ -151,9 +151,15 @@ engine. Checkbox items are independent unless marked "depends on".
 - [x] **WIN-10** Optional winapp2.ini ingestion (CC-BY-SA-4.0, opt-in,
       user-supplied; parser for detect/file/reg/exclude keys; deny private data
       and registry deletion; safe cache/temp `FileKey` only). Implemented with
-      case-insensitive env macros, `SpecialDetect`/`LangSecRef` ignored,
-      `RegKey`/`ExcludeKey` counted, privacy targets dropped, and 2,683/4,068
-      upstream sections honored on the Windows-host funnel.
+      `[Section]` blocks (special `[winapp2]`/`[winapp2.ini]` ignored),
+      `Section=`/`LangSecRef` categories, `Detect`/`DetectFile` metadata,
+      `Default=`/`Warning=` (`Warning` maps to risk `ask`), multi-pattern
+      `FileKeyN=` with `RECURSE`/`REMOVESELF`/`DIR` and semicolon patterns,
+      `ExcludeKeyN=` FILE/PATH compiled into validated `protect_subpaths`, and
+      case-insensitive env macros/path wildcards. Registry keys, `ExcludeKeyN=REG`
+      and unknown flags are reported as unsupported (never guessed); privacy
+      targets are dropped. 2,738/4,068 upstream sections honored on the
+      Windows-host funnel.
 - [x] **WIN-11** Report-only privacy list: MRU, recent documents, run dialog,
       search history, shellbags, jump lists. Implemented report-only
       `report.privacy` paths and `dialysis windows privacy` registry trace
@@ -328,9 +334,11 @@ under `corpora/mcdu/`.
       targets (`path` + glob `pattern` + matcher), `protect_subpaths`,
       `skipped_keys`; every rule runs through the existing fail-closed funnel.
 - [x] **DD-10 (P2)** winapp2.ini loader is implemented (user-supplied path,
-      `FileKey` only, `RegKey`/`ExcludeKey` counted and never interpreted,
-      Windows-only) with attribution in `corpora/README.md`. `--update-winapp2`
-      remains an honest refusal; load a local corpus with `--rules-path`.
+      Windows-only): `FileKeyN` file targets, `ExcludeKeyN` FILE/PATH exclusions
+      as validated `protect_subpaths`, `RegKey`/unknown keys/`ExcludeKey=REG`
+      reported as unsupported, with attribution in `corpora/README.md`.
+      `--update-winapp2` remains an honest refusal; load a local corpus with
+      `--rules-path`.
 - [x] **DD-11 (P2)** CleanerML loader for BleachBit XMLs (allow-list of
       `delete`/`path`/`search` actions; reject command/shred/truncate/sqlite3).
       Vars, glob/walk/file searches, OS filters and privacy filtering are

@@ -44,7 +44,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | BleachBit (109 cleaners) | 109 | 93 | 2 | 0 | 14 | 100.0% | 98.9% |
 | BCUninstaller / Revo leftover rules | 31 | 14 | 7 | 0 | 10 | 100.0% | 83.3% |
 | cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 100.0% | 75.0% |
-| CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 100.0% | 66.7% |
+| CCleaner / winapp2.ini (4,068 sections) | 6 | 2 | 1 | 0 | 3 | 100.0% | 83.3% |
 | Czkawka / Krokiet | 19 | 19 | 0 | 0 | 0 | 100.0% | 100.0% |
 | Stacer | 6 | 4 | 2 | 0 | 0 | 100.0% | 83.3% |
 | gdu / dust / dua-cli | 9 | 9 | 0 | 0 | 0 | 100.0% | 100.0% |
@@ -54,7 +54,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 19 | 0 | 0 | 2 | 100.0% | 100.0% |
-| **Overall** | **352** | **282** | **25** | **0** | **45** | **100.0%** | **95.9%** |
+| **Overall** | **352** | **283** | **24** | **0** | **45** | **100.0%** | **96.1%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -66,7 +66,7 @@ for CleanerML and the platform-aware funnel for Windows-host winapp2 rules
 | Corpus | Rows | Parsed with safe file targets | Honored (≥1 safe in-scope target) | Refused | Notes |
 |---|---:|---:|---:|---:|---|
 | BleachBit CleanerML (`cleaners/*.xml`) | 109 | 87 | 75 (68.8%) | 34 | 775 safe delete targets honored; 22 command-only cleaners and 12 wholly out-of-scope cleaners refused; regex/vacuum/winreg/cookie actions skipped |
-| MoscaDotTo/Winapp2 (`Winapp2.ini`) | 4,068 | 3,192 | 2,683 (65.9%) | 1,385 | 911 unsafe/private targets dropped; 876 registry-only/privacy-only or path-less sections; 509 sections with no in-scope target after macro expansion |
+| MoscaDotTo/Winapp2 (`Winapp2.ini`) | 4,068 | 3,257 | 2,738 (67.3%) | 1,330 | 1,050 unsafe/private/out-of-scope targets dropped; 616 sections carry unrepresentable registry keys (`RegKeyN`/`ExcludeKeyN=REG`) reported as unsupported; exclusions honored via validated `protect_subpaths` |
 
 CleanerML and winapp2 are ingestion paths for user-supplied data and do not
 change the built-in CleanerML/winapp2 rows above. Winapp2 rules are
@@ -360,7 +360,7 @@ Windows-only; the count is the Windows-host funnel result.
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
 | Browser cache & profile cleanup (7 browser groups) | Covered | cache.browsers | cache only; private browser data excluded |
-| Per-app cache/leftover rules (thousands of sections) | Partial | cache.apps, cache.games, cache.electron | native categories plus opt-in winapp2.ini ingestion via `--rules-path` (WIN-10) |
+| Per-app cache/leftover rules (thousands of sections) | Covered | cache.apps, cache.games, cache.electron, rule.* | native categories plus complete opt-in winapp2.ini ingestion via `--rules-path` (WIN-10): `[Section]` blocks, `FileKeyN` multi-pattern/flags, `ExcludeKeyN` -> validated `protect_subpaths`, env macros, path wildcards, `Section`/`LangSecRef`/`Detect`/`Default`/`Warning`; registry keys and unknown flags are reported as unsupported rather than guessed |
 | Windows system/temp/log rules | Partial | tmp.user, cache.windows, logs.user, report.windows | admin items report-only |
 | Registry key deletion (RegKey*) | Excluded | — | registry deletion out of scope |
 | Private browser data (cookies, sessions, autofill, passwords) | Excluded | — | user data; never default-deleted |

@@ -60,18 +60,32 @@ mo uninstall --references                      # same preview through the mole f
 
 ### Winapp2.ini
 
-- Sections are parsed into rules (id = `Section=` value or section header).
-- `FileKeyN=path|pattern|flags` entries become file targets; `RECURSE` selects
-  recursive matching. `REMOVESELF` is ignored because a declared rule root is
-  never deleted itself.
-- `RegKeyN`, `ExcludeKeyN`, `Warning`, `SpecialDetect` are counted in
-  `skipped_keys` and never interpreted. `Detect*`, `DetectFile*`, `LangSecRef`
-  and `Default` are ignored metadata/detection hints.
+- Every `[Section]` block becomes a rule (id = slug of the section header, with
+  a trailing ` *` convention stripped). Special metadata sections `[winapp2]`
+  and `[winapp2.ini]` are ignored, as are `;`/`#` comment lines.
+- `Section=` sets the rule category (CCleaner grouping); `LangSecRef=` is
+  recorded as the category when no `Section=` is present. `Detect=`,
+  `DetectN=`, `DetectFile=` and `DetectFileN=` values are retained on the rule
+  as detection metadata.
+- `FileKeyN=path|pattern[;pattern...][|RECURSE|REMOVESELF|DIR]` entries become
+  file targets. Patterns are split on `;`, `*`/`*.*` means all files, and
+  `RECURSE`/`REMOVESELF`/`DIR` select files-only recursive matching (the
+  directory itself is never removed). Path segments may contain wildcards and
+  `%LOCALAPPDATA%`-style macros.
+- `ExcludeKeyN=FILE|path|pattern` and `ExcludeKeyN=PATH|path|pattern` entries
+  become `protect_subpaths` (macro-expanded and validated by the same funnel
+  before scanning); `ExcludeKeyN=REG|...` is registry-only and reported as
+  unsupported.
+- `Default=True` selects the section by default; `Warning=` maps the rule to
+  risk `ask` so it is skipped unless explicitly opted in.
+- `RegKeyN`, `SpecialDetect`, `ExcludeKeyN=REG`, unknown flags and unknown keys
+  are counted in `skipped_keys` and listed per rule in `unsupported` (never
+  guessed or interpreted for deletion).
 - Path macros are expanded case-insensitively (`%LocalAppData%`,
   `%APPDATA%`, `%TEMP%`, `$LOCALAPPDATA`, `$APPDATA`, `${app_data}`, …).
-  Targets whose macro is unknown or whose root is outside the user-scope
-  allow-list are dropped and counted in `skipped_targets`; the rule is
-  refused when no safe target remains.
+  Targets and exclusions whose macro is unknown or whose root is outside the
+  user-scope allow-list are dropped/refused and counted; a rule is refused
+  when no safe target remains.
 - Winapp2 rules are Windows-only and are refused on other hosts.
 - Private-data targets (cookies, history, saved logins, sessions, bookmarks,
   autofill, shell/MRU data) are dropped before the funnel.
