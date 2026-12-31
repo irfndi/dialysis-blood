@@ -1,5 +1,6 @@
 namespace app.catalog
 
+@sealed
 pub struct RootSpec {
     pub base: u8,
     pub env: str,
@@ -22,7 +23,7 @@ pub struct Category {
 fn spec(base: u8, env: str, rel: str) -> RootSpec {
     RootSpec { base, env: env.clone(), rel: rel.clone() }
 }
-fn home_root(rel: str) -> RootSpec { spec(0u8, "".clone(), rel) }
+pub fn home_root(rel: str) -> RootSpec { spec(0u8, "".clone(), rel) }
 fn abs_root(rel: str) -> RootSpec { spec(1u8, "".clone(), rel) }
 fn profile_root(rel: str) -> RootSpec { spec(2u8, "".clone(), rel) }
 fn glob_cache_root(rel: str) -> RootSpec { spec(3u8, "".clone(), rel) }
@@ -59,6 +60,7 @@ pub fn categories_for(p: app.platform.Platform) -> Vec<Category> {
 /// One BleachBit cleaner id mapped onto a Dialysis category with the roots
 /// that belong to it. `platform` is a bitmask: 1 Linux, 2 Windows, 4 macOS.
 /// The same table feeds catalog roots and the BleachBit alias front-end.
+@sealed
 pub struct CleanerSpec {
     pub cleaner: str,
     pub category: str,

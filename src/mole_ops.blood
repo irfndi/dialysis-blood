@@ -43,13 +43,13 @@ fn is_abs_root(p: str) -> bool {
 
 pub fn load_optimize_whitelists(home: str) -> app.safety.Whitelist needs { std.sys.Fs } {
     let base = app.mole_shared.load_whitelists(home.clone())
-    if !base.ok { return app.safety.Whitelist { ok: false, entries: [] } }
+    if !base.ok { return app.safety.whitelist_failed() }
     let entries = Vec.new<str>()
     for e in base.entries { entries.push(e.clone()) }
     let opt = app.mole.load_whitelist_optimize(home.clone())
-    if !opt.ok { return app.safety.Whitelist { ok: false, entries: [] } }
+    if !opt.ok { return app.safety.whitelist_failed() }
     for e in opt.entries { entries.push(e.clone()) }
-    app.safety.Whitelist { ok: true, entries }
+    app.safety.whitelist_from(entries)
 }
 
 fn refresh_totals(report: OpReport) -> OpReport {

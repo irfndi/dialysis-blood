@@ -860,7 +860,7 @@ test "tmp.user accepts only old owned regular files" {
         std.sys.Fs.set_times(target.clone(), std.sys.FileTime.Omit, std.sys.FileTime.At { value: std.time.Timestamp { ns: old_ns } })?
         let link = app.catalog.join2(dir.clone(), "oldlink".clone())
         std.sys.Fs.symlink(target.clone(), link.clone())?
-        let cat = app.catalog.Category { id: "tmp.user".clone(), title: "test".clone(), tier: 1u8, default_on: true, privilege: "user".clone(), description: "".clone(), roots: [app.catalog.RootSpec { base: 0u8, env: "".clone(), rel: "tmp-bench".clone() }], procs: [], is_command: false, command: "".clone() }
+        let cat = app.catalog.Category { id: "tmp.user".clone(), title: "test".clone(), tier: 1u8, default_on: true, privilege: "user".clone(), description: "".clone(), roots: [app.catalog.home_root("tmp-bench".clone())], procs: [], is_command: false, command: "".clone() }
         let scan = app.catalog.scan_category(cat, home.clone(), [])
         let found_old = false
         let found_young = false

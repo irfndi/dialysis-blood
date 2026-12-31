@@ -39,9 +39,9 @@ fn expand_pattern(raw: str, home: str) -> str {
 // malformed entries (relative, traversal, control characters) are ignored.
 // A file that exists but cannot be read fails closed (ok = false).
 fn load_whitelist_file(path: str, home: str) -> app.safety.Whitelist needs { std.sys.Fs } {
-    let exists = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => return app.safety.Whitelist { ok: false, entries: [] } }
-    if !exists { return app.safety.Whitelist { ok: true, entries: [] } }
-    let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return app.safety.Whitelist { ok: false, entries: [] }, std.Malformed { .. } => return app.safety.Whitelist { ok: false, entries: [] } }
+    let exists = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => return app.safety.whitelist_failed() }
+    if !exists { return app.safety.whitelist_empty() }
+    let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return app.safety.whitelist_failed(), std.Malformed { .. } => return app.safety.whitelist_failed() }
     let entries = Vec.new<str>()
     for line in text.lines() {
         let t = line.trim()
@@ -55,7 +55,7 @@ fn load_whitelist_file(path: str, home: str) -> app.safety.Whitelist needs { std
         for x in entries { if x == e { seen = true } }
         if !seen { entries.push(e) }
     }
-    app.safety.Whitelist { ok: true, entries }
+    app.safety.whitelist_from(entries)
 }
 
 pub fn load_whitelist(home: str) -> app.safety.Whitelist needs { std.sys.Fs } {
