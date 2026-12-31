@@ -76,13 +76,13 @@ pub fn read_at_bytes(path: str, offset: u64, max: u64) -> Vec<u8> needs { std.sy
 
 pub fn load_whitelists(home: str) -> app.safety.Whitelist needs { std.sys.Fs } {
     let own = app.safety.load_whitelist(home.clone())
-    if !own.ok { return app.safety.Whitelist { ok: false, entries: [] } }
+    if !own.ok { return app.safety.whitelist_failed() }
     let mole = app.mole.load_whitelist(home.clone())
-    if !mole.ok { return app.safety.Whitelist { ok: false, entries: [] } }
+    if !mole.ok { return app.safety.whitelist_failed() }
     let entries = Vec.new<str>()
     for e in own.entries { entries.push(e.clone()) }
     for e in mole.entries { entries.push(e.clone()) }
-    app.safety.Whitelist { ok: true, entries }
+    app.safety.whitelist_from(entries)
 }
 
 pub fn validate_target(path: str, root: str, home: str, entries: Vec<str>) -> (bool, str) needs { std.sys.Fs } {

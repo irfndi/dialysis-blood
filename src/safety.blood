@@ -1,6 +1,8 @@
 namespace app.safety
 
-/// Result of the single path-validation funnel.
+/// Result of the single path-validation funnel. Sealed: only this namespace can
+/// mint a verdict, so no caller can forge an `allowed` result past the checks.
+@sealed
 pub struct Verdict {
     pub allowed: bool,
     pub reason: str,
@@ -590,9 +592,25 @@ pub fn validate_root(root: str, home: str) -> Verdict needs { std.sys.Fs } {
     validate_root_in(app.platform.host(), root, home)
 }
 
+/// Loaded whitelist; `ok = false` means the file existed but could not be read,
+/// which must fail closed. Sealed so callers build states only through the
+/// helpers below.
+@sealed
 pub struct Whitelist {
     pub ok: bool,
     pub entries: Vec<str>,
+}
+
+pub fn whitelist_from(move entries: Vec<str>) -> Whitelist {
+    Whitelist { ok: true, entries }
+}
+
+pub fn whitelist_empty() -> Whitelist {
+    Whitelist { ok: true, entries: [] }
+}
+
+pub fn whitelist_failed() -> Whitelist {
+    Whitelist { ok: false, entries: [] }
 }
 
 pub fn load_whitelist(home: str) -> Whitelist needs { std.sys.Fs } {

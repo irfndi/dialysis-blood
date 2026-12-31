@@ -7,6 +7,7 @@ namespace app.undo
 
 pub const SCHEMA_VERSION: u64 = 1u64
 
+@sealed
 @derive(std.Json)
 pub struct UndoEntry {
     pub schema_version: u64,
@@ -19,6 +20,7 @@ pub struct UndoEntry {
     pub restored_ts: str,
 }
 
+@sealed
 @derive(std.Json)
 pub struct UndoItem {
     pub id: str,

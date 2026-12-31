@@ -120,6 +120,7 @@ pub struct Config {
     pub rules: Vec<Rule>,
 }
 
+@sealed
 pub struct Loaded {
     pub ok: bool,
     pub config: Config,
@@ -556,6 +557,7 @@ pub fn rule_equal(a: Rule, b: Rule) -> bool {
 
 // --- cron engine ---------------------------------------------------------
 
+@sealed
 pub struct CronSpec {
     pub minute: u64,
     pub hour: u64,
@@ -566,6 +568,7 @@ pub struct CronSpec {
     pub dow_any: bool,
 }
 
+@sealed
 pub struct CronParse {
     pub ok: bool,
     pub spec: CronSpec,
@@ -805,6 +808,7 @@ pub fn next_run_label(when: str) -> str needs { std.sys.Clock } {
 
 // --- rule category resolution -------------------------------------------
 
+@sealed
 pub struct Resolved {
     pub ok: bool
     pub ids: Vec<str>,
