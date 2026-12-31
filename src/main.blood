@@ -1,7 +1,7 @@
 /// Dialysis — a safe, fast, open-source disk cleaner with a CLI and TUI.
 namespace app
 
-const VERSION: str = "0.0.4"
+const VERSION: str = "0.0.5"
 
 @derive(cli.Command)
 pub struct CleanCmd {
