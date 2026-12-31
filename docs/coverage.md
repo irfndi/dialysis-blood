@@ -54,7 +54,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 19 | 0 | 0 | 2 | 100.0% | 100.0% |
-| **Overall** | **352** | **283** | **24** | **0** | **45** | **100.0%** | **96.1%** |
+| **Overall** | **352** | **284** | **23** | **0** | **45** | **100.0%** | **96.3%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
