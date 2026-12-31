@@ -175,14 +175,19 @@ engine. Checkbox items are independent unless marked "depends on".
 ## P3 — cross-platform analyze / find / uninstall (M5)
 
 - [x] **AN-01** Interactive tree, treemap, apparent vs disk size, hardlink
-      dedupe, archive browsing, JSON/CSV export. Covered: `analyze
+      dedupe, archive browsing, JSON/CSV export, parallel walk, top-N files
+      and dust-style bars. Covered: `analyze
       --interactive/--tree/--treemap/--csv/--json` with apparent vs allocated
       disk bytes and hardlink-deduplicated totals; headline totals cover the
       whole tree and truncated lists are labelled `top N of M`; `--no-color` is
-      accepted and the scan is single-pass (no double traversal). Cost is an
-      honest single-threaded full-tree stat walk: very large homes still take
-      minutes, and `--json` pays the same scan cost (issue #21). Archive
-      browsing is covered read-only via `--archives` for zip/tar/tar.gz/tgz
+      accepted. The single-pass walk runs breadth-first on a bounded thread
+      pool (`--threads N`, default auto, `1` serial) with deterministic output
+      ordering (hardlink ties resolve the same way serial and parallel) and a
+      serial/parallel equality e2e check plus `scripts/bench-analyze.sh`.
+      `--largest N` returns a real top-N file list sorted by bytes desc then
+      path asc (`0` = all), and text output adds binary sizes and proportional
+      `[###...] NN.N%` bars while JSON stays byte-stable. Archive browsing is
+      covered read-only via `--archives` for zip/tar/tar.gz/tgz
       (uncompressed totals, largest members, corrupt/truncated notes, 32 MiB
       read / 5000-member / 64 MiB inflate caps; text, JSON and CSV).
 - [x] **AN-02** Scan-result cache for fast rescans: `find --use-cache` /

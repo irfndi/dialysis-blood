@@ -59,6 +59,8 @@ pub struct AnalyzeCmd {
     pub csv: bool,
     @cli.Command(long: "archives", help: "Read-only scan of zip/tar/tgz archives under the path")
     pub archives: bool,
+    @cli.Command(long: "threads", default: "0", help: "Worker threads for the parallel walk (0 = auto, 1 = serial)")
+    pub threads: u64,
     @cli.Command(positional: true, help: "Directory to analyze (default: home)")
     paths: Vec<str>,
 }
@@ -226,7 +228,7 @@ pub fn run_clean_cmd(c: CleanCmd) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys
     outcome.exit_code
 }
 
-pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Clock, std.sys.Process } {
+pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
     let home = app.safety.user_home()
     let path = home.clone()
     for p in c.paths { path = p.clone() }
@@ -243,7 +245,7 @@ pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
     if c.interactive {
         return app.commands.run_interactive_tree(path)
     }
-    let report = app.commands.analyze_dir_full(path, c.depth, c.top, c.largest, c.tree, c.archives)
+    let report = app.commands.analyze_dir_threaded(path, c.depth, c.top, c.largest, c.tree, c.archives, c.threads)
     if c.json {
         out_text(std.json.encode(report))
         out_text("\n")
@@ -417,7 +419,7 @@ pub fn run_rules_cmd(c: RulesCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
 
 const HELP_TEXT: str = "Dialysis — safe, fast, open-source disk cleaner\n\nUsage: dialysis <COMMAND>\n\nCommands:\n  clean [category ...]   Clean selected categories (default: tier A)\n  analyze [path]         Read-only disk usage breakdown\n  find <tool> -d DIR     Read-only Czkawka-compatible finders\n  windows <subcommand>   Windows uninstall inventory, leftovers/undo, privacy report\n  status                 Read-only snapshot\n  history                Show the operations log\n  config                 Show roots, allow-list and whitelist\n  rules                  Show loaded rule-corpus status\n  completion <shell>     Print shell completion (bash|zsh|fish)\n\nRun `dialysis` with no arguments for the interactive TUI.\nRun `dialysis <command> --help` for command flags.\n"
 
-fn main_body() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+fn main_body() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, std.tasks.Tasks } {
     let args = std.os.args()
     let front = app.compat.current_front()
     if front == .Mole { return app.mole.run(args) }
@@ -476,7 +478,7 @@ fn main_body() -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, term
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, std.tasks.PoolTasks } {
         main_body()
     }
 }
