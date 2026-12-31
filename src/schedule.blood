@@ -1723,6 +1723,8 @@ fn quiet_command_opts(rule: Rule, dry_run: bool, id: str) -> app.cleaner.CleanOp
         debug: false
         no_color: true
         gpu_shaders: false
+        all_cache: false
+        all_logs: false
         game_media: false
         system: rule.allow_system
         docker: rule.allow_system

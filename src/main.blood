@@ -19,6 +19,10 @@ pub struct CleanCmd {
     pub no_color: bool,
     @cli.Command(long: "gpu-shaders", help: "Include GPU shader caches (tier B)")
     pub gpu_shaders: bool,
+    @cli.Command(long: "all-cache", help: "Include the whole ~/.cache root (tier B)")
+    pub all_cache: bool,
+    @cli.Command(long: "all-logs", help: "Include all user log roots (tier B)")
+    pub all_logs: bool,
     @cli.Command(long: "game-media", help: "Include old game recordings/screenshots (90-day age guard)")
     pub game_media: bool,
     @cli.Command(long: "system", help: "Include opt-in system commands (journal, package managers, reports)")
@@ -157,6 +161,8 @@ fn to_clean_opts(c: CleanCmd, dry_run: bool, log: bool, yes: bool, rules: Vec<ap
         debug: c.debug
         no_color: c.no_color
         gpu_shaders: c.gpu_shaders
+        all_cache: c.all_cache
+        all_logs: c.all_logs
         game_media: c.game_media
         system: c.system
         docker: c.docker

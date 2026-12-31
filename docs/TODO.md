@@ -60,6 +60,14 @@ engine. Checkbox items are independent unless marked "depends on".
       profiles. (mole macOS/Linux/Windows, BleachBit)
 - [x] **LX-11** Report `~/.cache/systemd-coredump`, `/var/lib/systemd/coredump`,
       `/var/crash`, `/var/log` (report-only). (Stacer, mole linux)
+- [x] **LX-21** Whole user cache and log roots behind opt-in gates:
+      `cache.user_all` (`--all-cache`) covers every validated entry under
+      `~/.cache` through the fail-closed funnel, keeping the curated
+      categories unchanged and reserving report-only roots
+      (`~/.cache/systemd-coredump`); `logs.user_all` (`--all-logs`) covers
+      `~/.local/state`, `~/.local/share/*/logs`, `~/.local/share/*/*/logs`
+      and `~/.config/*/logs`. Symlinks are never followed, refused paths are
+      reported, and `/var/log` stays report-only. (Stacer)
 
 ### Linux system and package managers (opt-in, shell out)
 

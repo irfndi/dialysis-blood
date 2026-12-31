@@ -33,7 +33,7 @@ test "dry-run reports the plan without deleting anything" {
         let home = t.path()
         make_fixture(home.clone())
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: true, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone(), "cache.devtools".clone(), "trash".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: true, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone(), "cache.devtools".clone(), "trash".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let outcome = app.cleaner.perform_clean(opts, home.clone(), state.clone())
         assert outcome.exit_code == 0u8
         assert outcome.report.total_bytes == 40u64
@@ -52,7 +52,7 @@ test "real clean removes only allow-listed entries and records history" {
         let home = t.path()
         make_fixture(home.clone())
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone(), "cache.devtools".clone(), "trash".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone(), "cache.devtools".clone(), "trash".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let outcome = app.cleaner.perform_clean(opts, home.clone(), state.clone())
         assert outcome.exit_code == 0u8
         assert !app.catalog.path_exists(app.catalog.join2(app.catalog.join2(home.clone(), ".cache/thumbnails".clone()), "a.bin".clone()))
@@ -79,7 +79,7 @@ test "unreadable whitelist refuses clean with exit 3" {
         make_fixture(home.clone())
         std.sys.Fs.make_dir_all(app.safety.whitelist_path(home.clone()))?
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let outcome = app.cleaner.perform_clean(opts, home, state)
         assert outcome.exit_code == 3u8
         assert !outcome.error.is_empty()
@@ -100,7 +100,7 @@ test "category resolver fuzz rejects unknown names" (seed: u64) {
         hostile.push(pool[a].clone())
         hostile.push("/")
         hostile.push(pool[b].clone())
-        let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [hostile.clone()], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [hostile.clone()], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
         let sel = app.cleaner.select_categories(opts, cats.clone())
         assert !sel.error.is_empty()
         assert sel.cats.len() == 0u64
@@ -108,7 +108,7 @@ test "category resolver fuzz rejects unknown names" (seed: u64) {
     }
     for c in cats.clone() {
         let id = c.id.clone()
-        let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [id.clone()], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [id.clone()], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
         let sel = app.cleaner.select_categories(opts, cats.clone())
         assert sel.error.is_empty()
         assert sel.cats.len() == 1u64
@@ -141,7 +141,7 @@ test "expanded linux categories remove only declared caches and preserve app dat
             let _ = try { std.sys.write_text(p, "x")? } catch { std.sys.IoError { .. } => () }
         }
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: true, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.browsers".clone(), "cache.electron".clone(), "cache.devtools".clone(), "cache.desktop".clone(), "cache.flatpak".clone(), "cache.package".clone(), "gpu_shaders".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: true, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.browsers".clone(), "cache.electron".clone(), "cache.devtools".clone(), "cache.desktop".clone(), "cache.flatpak".clone(), "cache.package".clone(), "gpu_shaders".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let snap = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
         let ctx = app.catalog.scan_ctx_with_snapshot(home.clone(), snap)
         let outcome = app.cleaner.perform_clean_with_ctx(opts, home.clone(), state, ctx)
@@ -214,7 +214,7 @@ test "new linux selectors and report categories stay safe" {
         let _ = try { std.sys.Fs.make_dir_all(bin.clone())? } catch { std.sys.IoError { .. } => () }
         let _ = try { std.sys.Fs.symlink(app.catalog.join2(versions.clone(), "2.0".clone()), app.catalog.join2(bin, "claude".clone()))? } catch { std.sys.IoError { .. } => () }
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.telegram".clone(), "cache.wine".clone(), "cache.editor_obsolete".clone(), "cache.snap".clone(), "cache.ai_versions".clone(), "report.coredumps".clone(), "report.privacy".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.telegram".clone(), "cache.wine".clone(), "cache.editor_obsolete".clone(), "cache.snap".clone(), "cache.ai_versions".clone(), "report.coredumps".clone(), "report.privacy".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let outcome = app.cleaner.perform_clean(opts, home.clone(), state.clone())
         assert outcome.exit_code == 0u8
         for rel in gone {
@@ -225,7 +225,7 @@ test "new linux selectors and report categories stay safe" {
         }
         assert app.catalog.path_exists(app.catalog.join2(app.catalog.join2(versions.clone(), "2.0".clone()), "active.bin".clone()))
         assert app.catalog.path_exists(app.catalog.join2(app.catalog.join2(versions.clone(), "3.0".clone()), "keep.bin".clone()))
-        let dry = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let dry = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
         let plan = app.cleaner.perform_clean(dry, home.clone(), state)
         for item in plan.report.items {
             assert !item.path.contains(".ollama")
@@ -247,13 +247,13 @@ test "system commands require opt-in and preview exact commands" {
         defer t.close()?
         let home = t.path()
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let skipped_opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["system.apt".clone(), "system.docker.prune".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let skipped_opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["system.apt".clone(), "system.docker.prune".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let skipped = app.cleaner.perform_clean(skipped_opts, home.clone(), state.clone())
         for c in skipped.report.categories {
             assert c.status == "skipped"
             assert c.reason.contains("opt-in")
         }
-        let opt_in_opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: true, docker: true, only: [], skip: [], categories: ["system.apt".clone(), "system.docker.prune".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let opt_in_opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: true, docker: true, only: [], skip: [], categories: ["system.apt".clone(), "system.docker.prune".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let planned = app.cleaner.perform_clean(opt_in_opts, home.clone(), state)
         let seen_apt = false
         let seen_docker = false
@@ -285,8 +285,8 @@ test "homebrew cleanup and autoremove preview exact opt-in commands" {
         }
     }
     assert found_cleanup && found_autoremove
-    let base = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
-    let sys_opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: true, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+    let base = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+    let sys_opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: true, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
     let defaults = app.cleaner.select_categories(base.clone(), cats.clone())
     for c in defaults.cats {
         assert c.id != "system.brew" && c.id != "system.brew.cleanup"
@@ -319,7 +319,7 @@ test "docker prune gates on --docker and --yes and previews df before prune" {
         defer t.close()?
         let home = t.path()
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let preview_opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: true, only: [], skip: [], categories: ["system.docker.prune".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let preview_opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: true, only: [], skip: [], categories: ["system.docker.prune".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let preview = app.cleaner.perform_clean(preview_opts, home.clone(), state.clone())
         let seen_df = false
         let seen_prune = false
@@ -335,7 +335,7 @@ test "docker prune gates on --docker and --yes and previews df before prune" {
                 assert c.reason == "docker system df; docker system prune"
             }
         }
-        let gated_opts = app.cleaner.CleanOpts { dry_run: false, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: true, only: [], skip: [], categories: ["system.docker.prune".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let gated_opts = app.cleaner.CleanOpts { dry_run: false, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: true, only: [], skip: [], categories: ["system.docker.prune".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let gated = app.cleaner.perform_clean(gated_opts, home, state)
         assert gated.exit_code == 4u8
         let skipped_cat = false
@@ -370,7 +370,7 @@ test "symlinks inside allow-listed caches are skipped, not refused" {
         let _ = try { std.sys.write_text(target.clone(), "font")? } catch { std.sys.IoError { .. } => () }
         let _ = try { std.sys.Fs.symlink(target.clone(), app.catalog.join2(target_dir.clone(), "link.cache-12".clone()))? } catch { std.sys.IoError { .. } => () }
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let dry = app.cleaner.CleanOpts { dry_run: true, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let dry = app.cleaner.CleanOpts { dry_run: true, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let plan = app.cleaner.perform_clean(dry, home.clone(), state.clone())
         assert plan.exit_code == 0u8
         let refusals: u64 = 0
@@ -382,7 +382,7 @@ test "symlinks inside allow-listed caches are skipped, not refused" {
         assert refusals == 0u64
         assert skipped_links == 1u64
         assert app.history.read_entries(state.clone()).len() == 0u64
-        let real = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let real = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let done = app.cleaner.perform_clean(real, home.clone(), state.clone())
         assert done.exit_code == 0u8
         assert app.catalog.path_exists(app.catalog.join2(target_dir.clone(), "link.cache-12".clone()))
@@ -399,10 +399,10 @@ test "history keeps only removals and status reports the whole last run" {
         let home = t.path()
         make_fixture(home.clone())
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let dry = app.cleaner.CleanOpts { dry_run: true, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone(), "cache.devtools".clone(), "trash".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let dry = app.cleaner.CleanOpts { dry_run: true, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone(), "cache.devtools".clone(), "trash".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let _ = app.cleaner.perform_clean(dry, home.clone(), state.clone())
         assert app.commands.status_snapshot(home.clone(), state.clone()).last_cleanup_at.is_empty()
-        let real = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone(), "cache.devtools".clone(), "trash".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let real = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone(), "cache.devtools".clone(), "trash".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let outcome = app.cleaner.perform_clean(real, home.clone(), state.clone())
         assert outcome.exit_code == 0u8
         let st = app.commands.status_snapshot(home.clone(), state.clone())
@@ -429,7 +429,7 @@ test "bleachbit cleaner aliases narrow to their own cache roots" {
         let markers = app.bleachbit.resolve_scoped("npm.cache".clone()).markers
         let scopes = Vec.new<app.cleaner.Scope>()
         scopes.push(app.cleaner.Scope { category: "cache.devtools".clone(), markers })
-        let opts = app.cleaner.CleanOpts { dry_run: true, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.devtools".clone()], mole_whitelist: false, rules: [], scopes }
+        let opts = app.cleaner.CleanOpts { dry_run: true, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.devtools".clone()], mole_whitelist: false, rules: [], scopes }
         let plan = app.cleaner.perform_clean(opts, home.clone(), state)
         assert plan.exit_code == 0u8
         let planned: u64 = 0
@@ -510,7 +510,7 @@ test "linux dogfood coverage additions clean new caches and keep linked projects
         let _ = try { std.sys.Fs.symlink(app.catalog.join2(home.clone(), ".project/keep.txt".clone()), link_in_dir.clone())? } catch { std.sys.IoError { .. } => () }
         assert app.catalog.path_exists(link_in_dir)
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.devtools".clone(), "cache.headless_chrome".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.devtools".clone(), "cache.headless_chrome".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let snap = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
         let ctx = app.catalog.scan_ctx_with_snapshot(home.clone(), snap)
         let outcome = app.cleaner.perform_clean_with_ctx(opts, home.clone(), state, ctx)
@@ -519,7 +519,7 @@ test "linux dogfood coverage additions clean new caches and keep linked projects
             assert !app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone()))
         }
         assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".project/keep.txt".clone()))
-        let defaults = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let defaults = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
         let sel = app.cleaner.select_categories(defaults, app.catalog.categories())
         let headless_default = false
         for c in sel.cats { if c.id == "cache.headless_chrome" { headless_default = true } }
@@ -536,7 +536,7 @@ test "clean honours an injected process snapshot instead of ambient state" {
         let target = ".cache/google-chrome-headless/Default/Cache/k.bin".clone()
         write_fixture_file(home.clone(), target.clone())
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.headless_chrome".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.headless_chrome".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let unknown = app.process_registry.ProcessSnapshot { known: false, source: "test".clone(), names: [] }
         let blocked = app.cleaner.perform_clean_with_ctx(opts.clone(), home.clone(), state.clone(), app.catalog.scan_ctx_with_snapshot(home.clone(), unknown))
         assert blocked.exit_code == 4u8
@@ -665,7 +665,7 @@ test "bleachbit remaining cleaner specs attach roots and resolve aliases" {
         for rel in kept { write_fixture_file(home.clone(), rel.clone()) }
         write_fixture_file(home.clone(), ".kde/share/apps/gwenview/recenturls/recent.rc".clone())
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.apps".clone(), "logs.user".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.apps".clone(), "logs.user".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let outcome = app.cleaner.perform_clean(opts, home.clone(), state)
         assert outcome.exit_code == 0u8
         for rel in gone { assert !app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone())) }
@@ -770,7 +770,7 @@ test "macos running-app guards cover specific category roots only" {
 }
 
 test "TUI default selection matches CLI tier-1 defaults" {
-    let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+    let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
     for p in [app.platform.Platform.Linux, app.platform.Platform.Windows, app.platform.Platform.MacOs] {
         let cats = app.catalog.categories_for(p)
         let sel = app.cleaner.select_categories(opts.clone(), cats.clone())
@@ -980,7 +980,7 @@ test "unwritable state dir refuses clean before deleting and logs nothing" {
         make_fixture(home.clone())
         let state = app.catalog.join2(home.clone(), ".state".clone())
         app.support.write_text_file(state.clone(), "not a directory".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let outcome = app.cleaner.perform_clean(opts, home.clone(), state.clone())
         assert outcome.exit_code == 1u8
         assert !outcome.error.is_empty()
@@ -1020,7 +1020,7 @@ test "go clean commands are opt-in command categories with exact previews" {
                 assert m.command == "go clean -modcache"
             }
         }
-        let defaults = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let defaults = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
         let sel = app.cleaner.select_categories(defaults.clone(), app.catalog.categories())
         for c in sel.cats {
             assert c.id != "cache.go.build"
@@ -1030,7 +1030,7 @@ test "go clean commands are opt-in command categories with exact previews" {
         defer t.close()?
         let home = t.path()
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.go.build".clone(), "cache.go.mod".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.go.build".clone(), "cache.go.mod".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let outcome = app.cleaner.perform_clean(opts, home.clone(), state)
         assert outcome.exit_code == 0u8
         let seen_build = false
@@ -1062,7 +1062,7 @@ test "python pycache category removes only pyc under validated home roots" {
             assert c.tier == 2u8 && !c.default_on && c.privilege == "user"
         }
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.pycache".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.pycache".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let snap = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
         let ctx = app.catalog.scan_ctx_with_snapshot(home.clone(), snap)
         let outcome = app.cleaner.perform_clean_with_ctx(opts, home.clone(), state, ctx)
@@ -1214,7 +1214,7 @@ test "claude, vscode fork and android studio caches clean only declared paths" {
         for rel in removed { write_fixture_file(home.clone(), rel.clone()) }
         for rel in kept { write_fixture_file(home.clone(), rel.clone()) }
         let state = app.catalog.join2(home.clone(), ".state".clone())
-        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.claude".clone(), "cache.electron".clone(), "cache.devtools".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.claude".clone(), "cache.electron".clone(), "cache.devtools".clone()], mole_whitelist: false, rules: [], scopes: [] }
         let snap = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
         let outcome = app.cleaner.perform_clean_with_ctx(opts, home.clone(), state, app.catalog.scan_ctx_with_snapshot(home.clone(), snap))
         assert outcome.exit_code == 0u8
@@ -1277,13 +1277,13 @@ test "gpu shader cache leaves and platform builders cover Chromium and driver ca
 test "gpu_shaders category is only selected with the opt-in flag on every platform" {
     for p in [app.platform.Platform.Linux, app.platform.Platform.Windows, app.platform.Platform.MacOs] {
         let cats = app.catalog.categories_for(p.clone())
-        let off = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let off = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
         let sel_off = app.cleaner.select_categories(off, cats.clone())
         assert sel_off.error.is_empty()
         let seen_off = false
         for c in sel_off.cats.clone() { if c.id == "gpu_shaders" { seen_off = true } }
         assert !seen_off
-        let on = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: true, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let on = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: true, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
         let sel_on = app.cleaner.select_categories(on, cats)
         let seen_on = false
         for c in sel_on.cats.clone() { if c.id == "gpu_shaders" { seen_on = true } }
@@ -1308,7 +1308,7 @@ test "linux gpu shader caches are removed only with gpu-shaders and driver cache
         let state = app.catalog.join2(home.clone(), ".state".clone())
         let snap = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
         let ctx = app.catalog.scan_ctx_with_snapshot(home.clone(), snap)
-        let off = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let off = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
         let outcome = app.cleaner.perform_clean_with_ctx(off, home.clone(), state, ctx)
         assert outcome.exit_code == 0u8
         for rel in [".cache/mesa_shader_cache/index", ".cache/mesa_shader_cache_db/index", ".cache/radv_builtin_shaders/blob", ".nv/GLCache/v1.bin", ".cache/nvidia/GLCache/v2.bin", ".local/share/Steam/steamapps/shadercache/440/a.bin", ".cache/lutris/shaders/steam.idx"] {
@@ -1316,12 +1316,169 @@ test "linux gpu shader caches are removed only with gpu-shaders and driver cache
         }
         let snap2 = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
         let ctx2 = app.catalog.scan_ctx_with_snapshot(home.clone(), snap2)
-        let on = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: true, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let on = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: true, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
         let outcome2 = app.cleaner.perform_clean_with_ctx(on, home.clone(), state, ctx2)
         assert outcome2.exit_code == 0u8
         for rel in [".cache/mesa_shader_cache/index", ".cache/mesa_shader_cache_db/index", ".cache/radv_builtin_shaders/blob", ".nv/GLCache/v1.bin", ".cache/nvidia/GLCache/v2.bin", ".local/share/Steam/steamapps/shadercache/440/a.bin", ".cache/lutris/shaders/steam.idx"] {
             assert !app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone()))
         }
         assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".cache/keep-user-data/file.bin".clone()))
+    }
+}
+
+test "user_all cache and log categories are only selected with opt-in flags" {
+    let cats = app.catalog.categories_for(app.platform.Platform.Linux)
+    let cache_cat = app.catalog.find_category(cats.clone(), "cache.user_all".clone())
+    let logs_cat = app.catalog.find_category(cats.clone(), "logs.user_all".clone())
+    assert cache_cat.is_some() && logs_cat.is_some()
+    if cache_cat is .Some(c) { assert c.tier == 2u8 && !c.default_on }
+    if logs_cat is .Some(c) { assert c.tier == 2u8 && !c.default_on }
+    let off = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+    let sel_off = app.cleaner.select_categories(off, cats.clone())
+    assert sel_off.error.is_empty()
+    for c in sel_off.cats.clone() {
+        assert c.id != "cache.user_all"
+        assert c.id != "logs.user_all"
+    }
+    let on = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: true, all_logs: true, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+    let sel_on = app.cleaner.select_categories(on, cats)
+    let seen_cache = false
+    let seen_logs = false
+    for c in sel_on.cats.clone() {
+        if c.id == "cache.user_all" { seen_cache = true }
+        if c.id == "logs.user_all" { seen_logs = true }
+    }
+    assert seen_cache && seen_logs
+}
+
+test "cache.user_all cleans the whole ~/.cache root and never follows symlinks" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-allcache")?
+        defer t.close()?
+        let outside = std.r#test.TempDir.with_prefix("dialysis-allcache-out")?
+        defer outside.close()?
+        let home = t.path()
+        write_fixture_file(home.clone(), ".cache/app-a/blob.bin".clone())
+        write_fixture_file(home.clone(), ".cache/app-b/nested/deep.dat".clone())
+        write_fixture_file(home.clone(), ".cache/thumbnails/t.png".clone())
+        write_fixture_file(home.clone(), ".cache/pip/http.bin".clone())
+        write_fixture_file(home.clone(), ".cache/systemd-coredump/core.bin".clone())
+        write_fixture_file(home.clone(), ".cache/unknown/keep.bin".clone())
+        write_fixture_file(home.clone(), ".config/app/settings.json".clone())
+        write_fixture_file(outside.path(), "keep.bin".clone())
+        let _ = try { std.sys.Fs.symlink(outside.path(), app.catalog.join2(home.clone(), ".cache/escape".clone()))? } catch { std.sys.IoError { .. } => () }
+        let _ = try { std.sys.Fs.symlink(app.catalog.join2(outside.path(), "keep.bin".clone()), app.catalog.join2(home.clone(), ".cache/app-b/link".clone()))? } catch { std.sys.IoError { .. } => () }
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        let snap = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
+        let ctx = app.catalog.scan_ctx_with_snapshot(home.clone(), snap)
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: true, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user_all".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let outcome = app.cleaner.perform_clean_with_ctx(opts, home.clone(), state, ctx)
+        assert outcome.exit_code == 0u8
+        for rel in [".cache/app-a", ".cache/app-b", ".cache/thumbnails", ".cache/pip"] {
+            assert !app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone()))
+        }
+        assert app.catalog.path_exists(app.catalog.join2(outside.path(), "keep.bin".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".cache/escape".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".cache/systemd-coredump/core.bin".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".config/app/settings.json".clone()))
+        let skipped_link = false
+        for it in outcome.report.items {
+            if it.status == "skipped" && it.reason == "symlink (not followed)" { skipped_link = true }
+        }
+        assert skipped_link
+    }
+}
+
+test "cache.user_all refuses protected paths and reports them" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-allcache-refuse")?
+        defer t.close()?
+        let home = t.path()
+        write_fixture_file(home.clone(), ".cache/Cookies".clone())
+        write_fixture_file(home.clone(), ".cache/app-a/blob.bin".clone())
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        let snap = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
+        let ctx = app.catalog.scan_ctx_with_snapshot(home.clone(), snap)
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: true, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.user_all".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let outcome = app.cleaner.perform_clean_with_ctx(opts, home.clone(), state, ctx)
+        assert outcome.exit_code == 3u8
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".cache/Cookies".clone()))
+        assert !app.catalog.path_exists(app.catalog.join2(home.clone(), ".cache/app-a".clone()))
+        let refused = false
+        for it in outcome.report.items {
+            if it.status == "refused" && it.path.ends_with(".cache/Cookies".clone()) { refused = true }
+        }
+        assert refused
+    }
+}
+
+test "logs.user_all covers user log roots behind opt-in and leaves app data alone" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-alllogs")?
+        defer t.close()?
+        let outside = std.r#test.TempDir.with_prefix("dialysis-alllogs-out")?
+        defer outside.close()?
+        let home = t.path()
+        write_fixture_file(home.clone(), ".local/state/app/state.json".clone())
+        write_fixture_file(home.clone(), ".local/state/blood/history.jsonl".clone())
+        write_fixture_file(home.clone(), ".local/share/Steam/logs/console.log".clone())
+        write_fixture_file(home.clone(), ".local/share/SomeApp/data/keep.bin".clone())
+        write_fixture_file(home.clone(), ".local/share/Code/logs/nested.log".clone())
+        write_fixture_file(home.clone(), ".config/Code/logs/main.log".clone())
+        write_fixture_file(home.clone(), ".config/app/settings.json".clone())
+        write_fixture_file(outside.path(), "keep.bin".clone())
+        let _ = try { std.sys.Fs.symlink(outside.path(), app.catalog.join2(home.clone(), ".local/state/escape".clone()))? } catch { std.sys.IoError { .. } => () }
+        let state = app.catalog.join2(home.clone(), ".dialysis".clone())
+        let snap = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
+        let ctx = app.catalog.scan_ctx_with_snapshot(home.clone(), snap)
+        let off = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let ctx2 = app.catalog.scan_ctx_with_snapshot(home.clone(), app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] })
+        let outcome_off = app.cleaner.perform_clean_with_ctx(off, home.clone(), state.clone(), ctx)
+        assert outcome_off.exit_code == 0u8
+        let planned_off = false
+        for c in outcome_off.report.categories.clone() {
+            if c.id == "logs.user_all" { planned_off = true }
+        }
+        assert !planned_off
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".local/state/app/state.json".clone()))
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: true, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["logs.user_all".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let outcome = app.cleaner.perform_clean_with_ctx(opts, home.clone(), state, ctx2)
+        assert outcome.exit_code == 0u8
+        assert !app.catalog.path_exists(app.catalog.join2(home.clone(), ".local/state/app".clone()))
+        assert !app.catalog.path_exists(app.catalog.join2(home.clone(), ".local/state/blood".clone()))
+        assert !app.catalog.path_exists(app.catalog.join2(home.clone(), ".local/share/Steam/logs/console.log".clone()))
+        assert !app.catalog.path_exists(app.catalog.join2(home.clone(), ".local/share/Code/logs/nested.log".clone()))
+        assert !app.catalog.path_exists(app.catalog.join2(home.clone(), ".config/Code/logs/main.log".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".local/share/SomeApp/data/keep.bin".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".config/app/settings.json".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(outside.path(), "keep.bin".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".local/state/escape".clone()))
+    }
+}
+
+test "logs.user_all refuses protected files inside log roots" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-alllogs-refuse")?
+        defer t.close()?
+        let home = t.path()
+        write_fixture_file(home.clone(), ".local/state/id_rsa".clone())
+        write_fixture_file(home.clone(), ".local/state/app/state.json".clone())
+        let state = app.catalog.join2(home.clone(), ".dialysis".clone())
+        let snap = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
+        let ctx = app.catalog.scan_ctx_with_snapshot(home.clone(), snap)
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, all_cache: false, all_logs: true, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["logs.user_all".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let outcome = app.cleaner.perform_clean_with_ctx(opts, home.clone(), state, ctx)
+        assert outcome.exit_code == 3u8
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".local/state/id_rsa".clone()))
+        assert !app.catalog.path_exists(app.catalog.join2(home.clone(), ".local/state/app".clone()))
+        let refused = false
+        for it in outcome.report.items {
+            if it.status == "refused" && it.path.ends_with(".local/state/id_rsa".clone()) { refused = true }
+        }
+        assert refused
     }
 }

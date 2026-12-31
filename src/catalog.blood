@@ -1211,6 +1211,37 @@ fn linux_categories() -> Vec<Category> {
         command: "sudo -n nix-collect-garbage --delete-older-than 30d"
     })
 
+    cats.push(Category {
+        id: "cache.user_all"
+        title: "Cache · whole ~/.cache"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Every entry under ~/.cache through the fail-closed validator (opt-in with --all-cache; symlinks are never followed and report-only roots are reserved)"
+        roots: [home_root(".cache")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "logs.user_all"
+        title: "Logs · user log roots"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "User log roots ~/.local/state, ~/.local/share/*/logs and ~/.config/*/logs through the fail-closed validator (opt-in with --all-logs; /var/log stays report-only)"
+        roots: [
+            home_root(".local/state"),
+            home_glob_root(".local/share/*/logs"),
+            home_glob_root(".local/share/*/*/logs"),
+            home_glob_root(".config/*/logs"),
+        ]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
     cats
 }
 
@@ -2651,6 +2682,18 @@ pub fn is_report_only(cat: Category) -> bool {
     cat.id.starts_with("report.")
 }
 
+/// Opt-in categories that cover a whole user root rather than an allow-list.
+pub fn is_full_root_category(id: str) -> bool {
+    id == "cache.user_all" || id == "logs.user_all"
+}
+
+fn category_at(p: app.platform.Platform, idx: u64) -> Option<Category> {
+    let cats = categories_for(p)
+    if idx >= cats.len() { return .None }
+    let c = cats[idx].clone()
+    .Some(c)
+}
+
 /// Read-only measurement for report-only categories: sizes are shown but
 /// nothing is ever enumerated for deletion.
 pub fn report_scan(cat: Category, home: str) -> Vec<ItemResult> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
@@ -3097,7 +3140,16 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, sco
                 }
             }
             let path = app.platform.join(p, root.clone(), e.name.clone())
-            if owner_of(local_owners, path.clone(), self_idx) != self_idx { continue }
+            let owner = owner_of(local_owners, path.clone(), self_idx)
+            if owner != self_idx {
+                if !is_full_root_category(cat.id.clone()) { continue }
+                if category_at(p, owner) is .Some(oc) {
+                    if is_report_only(oc) {
+                        whitelisted.push(ItemResult { category: cat.id.clone(), path: path.clone(), bytes: 0u64, status: "skipped", reason: "reserved for report-only category".clone() })
+                        continue
+                    }
+                }
+            }
             let blocked = blocked_reason(local_blocked, path.clone())
             if !blocked.is_empty() {
                 if blocked_seen.is_empty() { blocked_seen = blocked.clone() }

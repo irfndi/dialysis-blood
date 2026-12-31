@@ -450,6 +450,8 @@ fn clean_cmd(p: Parsed, home: str) -> u8 needs { std.sys.Fs, std.os.Libc, std.sy
         debug: p.debug
         no_color: false
         gpu_shaders: false
+        all_cache: false
+        all_logs: false
         game_media: false
         system: false
         docker: false
