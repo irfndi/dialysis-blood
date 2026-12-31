@@ -370,7 +370,7 @@ dialysis audit gargantua --rules-dir DIR       # Gargantua macOS cross-check
 
 | Command | Purpose | Key flags | Deletes? |
 |---|---|---|---|
-| `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--system`, `--docker`, `--json`, `--verbose/-v`, `--debug`, `--no-color`, `--mole-whitelist`, `--rules-path FILE` | Yes, permanently, after confirmation |
+| `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--all-cache`, `--all-logs`, `--system`, `--docker`, `--json`, `--verbose/-v`, `--debug`, `--no-color`, `--mole-whitelist`, `--rules-path FILE` | Yes, permanently, after confirmation |
 | `analyze [path]` | Directory tree sizes and largest files with apparent vs allocated disk bytes and hardlink dedupe; bounded parallel walk with deterministic output, dust-style bars, and read-only archive browsing with `--archives` | `--depth N`, `--top N`, `--largest N`, `--threads N`, `--tree`, `--treemap`, `--interactive`, `--csv`, `--json`, `--archives`, `--no-color` | No |
 | `find <tool> -d DIR ...` | Czkawka-compatible finders (`dup`, `empty-folders`, `big`, `disk-usage`, `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`, `similar`, `recent`, `similar-images`, `similar-videos`, `same-music`, `bad-extensions`, `video-optimizer`, `exif-remover`) | `-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `-s size/partial/hash`, `--same-basename`, `--max-file-size`, `--partial-bytes`, `-Z`, `--prehash-cache`, `--cache-file`, `--use-cache`, `--refresh-cache`, `--no-cache`, `--days`, `--depth`, `--json` | No (delete flags refused) |
 | `status` | Disk free/total, top cache consumers, last cleanup total (`bytes · items · time` of the last run) | `--json`, `--watch`, `--interval 2s` | No |
@@ -611,11 +611,13 @@ and never delete.
 | `cache.desktop_env` | off (B) | Opt-in GNOME/KDE/X11/Nautilus session logs, and Zoom/LibreOffice/VLC caches; skipped while those apps run | U |
 | `cache.apps` | off (B) | Opt-in caches for Linux desktop apps (audacious, beagle, easytag, epiphany, evolution, exaile, geary, gedit, gftp, gimp, google-earth, gpodder, hippo, java/icedtea, liferea, nexuiz, openoffice, pidgin icons, profanity, recoll, rhythmbox, secondlife) | U |
 | `logs.user` | off (B) | Allow-listed app log directories only; unknown logs are left alone | U |
+| `logs.user_all` | off (B) | Whole user log roots (`~/.local/state`, `~/.local/share/*/logs`, `~/.local/share/*/*/logs`, `~/.config/*/logs`) behind `--all-logs`; symlinks refused/skipped, `/var/log` stays report-only | U |
 | `cache.flatpak` | off (B) | Per-app `~/.var/app/*/cache`; app data is never touched | U |
 | `cache.package` | off (B) | yay/paru build caches; skipped while a package manager runs | U |
 | `tmp.user` | on | Own files in `/tmp` and `/var/tmp` older than 7 days | U |
 | `trash` | on | `~/.local/share/Trash/{files,info}` entries matched by `.trashinfo` | U |
 | `gpu_shaders` | off (B) | Mesa/NVIDIA/Steam/Lutris shader caches behind `--gpu-shaders` | U |
+| `cache.user_all` | off (B) | Every validated entry under `~/.cache` behind `--all-cache`; curated categories unchanged, report-only roots reserved, symlinks never followed | U |
 | `report.coredumps` | off (B) | Report-only sizes of `~/.cache/systemd-coredump`, `/var/lib/systemd/coredump`, `/var/crash` | R |
 | `report.logs` | off (B) | Report-only size of `/var/log` | R |
 | `report.privacy` | off (B) | Report-only shell/app history and recent-item files (bash, zsh, fish, sqlite3, vim, octave, GNOME/KDE/Nautilus/VLC/LibreOffice, filezilla, mc, links, elinks); never deleted | R |

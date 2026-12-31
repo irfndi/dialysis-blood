@@ -46,7 +46,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 100.0% | 75.0% |
 | CCleaner / winapp2.ini (4,068 sections) | 6 | 2 | 1 | 0 | 3 | 100.0% | 83.3% |
 | Czkawka / Krokiet | 19 | 19 | 0 | 0 | 0 | 100.0% | 100.0% |
-| Stacer | 6 | 4 | 2 | 0 | 0 | 100.0% | 83.3% |
+| Stacer | 6 | 5 | 1 | 0 | 0 | 100.0% | 91.7% |
 | gdu / dust / dua-cli | 9 | 9 | 0 | 0 | 0 | 100.0% | 100.0% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 11 | 0 | 0 | 0 | 100.0% | 100.0% |
 | Pearcleaner / AppCleaner | 6 | 4 | 0 | 0 | 2 | 100.0% | 100.0% |
@@ -54,7 +54,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 19 | 0 | 0 | 2 | 100.0% | 100.0% |
-| **Overall** | **352** | **283** | **24** | **0** | **45** | **100.0%** | **96.1%** |
+| **Overall** | **352** | **284** | **23** | **0** | **45** | **100.0%** | **96.3%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -396,8 +396,8 @@ Windows-only; the count is the Windows-host funnel result.
 |---|---|---|---|
 | Package caches (APT/DNF/Pacman) | Covered | system.apt/dnf/pacman | LX-12 opt-in |
 | Crash reports (/var/crash) | Covered | report.coredumps | LX-11 report-only |
-| Application logs (/var/log) | Partial | logs.user, report.logs | allow-listed user logs opt-in; /var/log report-only |
-| Application cache (~/.cache) | Partial | cache.user/cache.devtools | allow-listed roots only |
+| Application logs (/var/log) | Partial | logs.user, logs.user_all, report.logs | opt-in `logs.user` allow-list plus opt-in `logs.user_all` (`--all-logs`) for `~/.local/state`, `~/.local/share/*/logs`, `~/.local/share/*/*/logs`, `~/.config/*/logs`; `/var/log` stays report-only (admin) |
+| Application cache (~/.cache) | Covered | cache.user, cache.devtools, cache.user_all | opt-in `cache.user_all` (`--all-cache`) covers the whole validated `~/.cache` root; curated categories unchanged |
 | Trash | Covered | trash | M1 |
 | Dashboard / startup apps / services / processes | Covered | status | read-only `startup_apps`, `services` and `/proc` process sections in JSON and text |
 
