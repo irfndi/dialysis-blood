@@ -193,6 +193,7 @@ _mole() {
     'installer:Find and remove installer files'
     'slim:Report-only universal binary check'
     'history:Show the operations log'
+    'undo:Restore a Trash-routed removal'
     'completion:Print shell completion'
   )
   if (( CURRENT == 2 )); then
@@ -238,7 +239,7 @@ complete -c mole -n "__fish_seen_subcommand_from completion" -a "bash zsh fish"
 const DIALYSIS_BASH: str = r#"_dialysis_completion() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
   if [ "$COMP_CWORD" -eq 1 ]; then
-    COMPREPLY=( $(compgen -W "clean analyze status history config rules completion" -- "$cur") )
+    COMPREPLY=( $(compgen -W "clean analyze status history undo config rules completion" -- "$cur") )
     return 0
   fi
   if [ "${COMP_WORDS[1]}" = "completion" ]; then
@@ -257,6 +258,7 @@ _dialysis() {
     'analyze:Read-only disk usage breakdown'
     'status:Read-only snapshot'
     'history:Show the operations log'
+    'undo:Restore a Trash-routed removal'
     'config:Show roots, allow-list and whitelist'
     'rules:Validate and list rule corpora'
     'completion:Print shell completion'
@@ -274,6 +276,7 @@ const DIALYSIS_FISH: str = r#"complete -c dialysis -n "__fish_use_subcommand" -a
 complete -c dialysis -n "__fish_use_subcommand" -a analyze -d "Read-only disk usage breakdown"
 complete -c dialysis -n "__fish_use_subcommand" -a status -d "Read-only snapshot"
 complete -c dialysis -n "__fish_use_subcommand" -a history -d "Show the operations log"
+complete -c dialysis -n "__fish_use_subcommand" -a undo -d "Restore a Trash-routed removal"
 complete -c dialysis -n "__fish_use_subcommand" -a config -d "Show roots, allow-list and whitelist"
 complete -c dialysis -n "__fish_use_subcommand" -a rules -d "Validate and list rule corpora"
 complete -c dialysis -n "__fish_use_subcommand" -a completion -d "Print shell completion"

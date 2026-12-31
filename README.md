@@ -363,6 +363,7 @@ dialysis audit gargantua --rules-dir DIR       # Gargantua macOS cross-check
 | `find <tool> -d DIR ...` | Czkawka-compatible finders (`dup`, `empty-folders`, `big`, `disk-usage`, `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`, `similar`, `recent`, `similar-images`, `similar-videos`, `same-music`, `bad-extensions`, `video-optimizer`, `exif-remover`) | `-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `-s size/partial/hash`, `--same-basename`, `--max-file-size`, `--partial-bytes`, `--cache-file`, `--use-cache`, `--refresh-cache`, `--no-cache`, `--days`, `--depth`, `--json` | No (delete flags refused) |
 | `status` | Disk free/total, top cache consumers, last cleanup total (`bytes · items · time` of the last run) | `--json`, `--watch`, `--interval 2s` | No |
 | `history` | Operations log from `history.jsonl` (real removals only) | `--json`, `--limit N` | No |
+| `undo` | List Trash-routed removals from `undo.jsonl` and restore one from the Trash back to its original path | `--id ID`, `--list`, `--dry-run/-n`, `--json` | Moves the Trash copy back to where it came from |
 | `config` | Declared roots, allow-list categories, whitelist status | `--json` | No |
 | `windows <subcommand>` | Windows app inventory, vendor uninstall, backed-up leftovers with undo, report-only privacy view | `inventory`, `uninstall`, `leftovers`, `undo`, `privacy`; `--json`, `--dry-run`, `--yes` | `leftovers --yes` only, inside the funnel; `inventory`/`privacy` never delete |
 | `rules --rules-path FILE` | Parse and validate a rule corpus (mcdu TOML, FreeMyDisk TOML, winapp2 INI, CleanerML XML) | `--rules-path` (repeatable), `--json` | No |
@@ -698,6 +699,16 @@ with exit code `3` (fail closed). The operations log is JSON Lines at
 of the log and out of the `status` history counter. `status` reports the last
 clean run's total (`Last cleanup: 3.4 GB · 634 items · <time>`).
 
+Trash-routed removals (`uninstall`, `purge`, `installers`, `--orphans` and the
+TUI delete action) are recorded in a schema-versioned undo journal at
+`undo.jsonl` in the same state directory: the original path, the Trash copy
+(freedesktop `~/.local/share/Trash/files` or macOS `~/.Trash`) and the
+timestamp. `dialysis undo` lists the entries; `dialysis undo --id ID` moves
+the item back to its original path and exits `3` when the destination already
+exists or the entry is already restored (`--dry-run` previews, `--json` is
+machine-readable). A Trash move is rolled back when the journal entry cannot
+be written, so no removal goes unrecorded.
+
 ---
 
 ## Safety model
@@ -815,6 +826,7 @@ src/
   find.blood         read-only Czkawka-compatible finders
   imagehash.blood    PNG/BMP/PPM/PGM decoding and perceptual dHash
   history.blood      JSONL operations log
+  undo.blood         Trash-routed removal undo journal and `dialysis undo`
   rules.blood        rule-corpus loaders (mcdu/FreeMyDisk TOML, winapp2 INI, CleanerML) + funnel
   selectors.blood    shared candidate selectors (versions, obsolete, suffix, except, tool)
   process_registry.blood  per-OS process snapshot with unknown-state skip
@@ -837,6 +849,7 @@ tests/
   find_tests.blood       duplicate/similar/image-hash/header-check finder tests
   analyze_tests.blood    analyzer flags and output tests
   archive_tests.blood    archive metadata and cap tests
+  undo_tests.blood       undo journal record/restore and fail-closed tests
   schedule_tests.blood   schedule rule, timer and plan/apply tests
   selectors_tests.blood  rule selector parsing and matching tests
   process_registry_tests.blood  process snapshot parsing and skip tests

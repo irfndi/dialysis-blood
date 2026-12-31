@@ -1,0 +1,453 @@
+namespace app.undo
+
+// Undo journal: every Trash-routed removal records where the item came from,
+// where the Trash copy lives and when it was removed, so `dialysis undo` can
+// put it back. The journal is a schema-versioned JSON Lines file under the
+// state directory (`undo.jsonl`), rewritten atomically on every change.
+
+pub const SCHEMA_VERSION: u64 = 1u64
+
+@derive(std.Json)
+pub struct UndoEntry {
+    pub schema_version: u64,
+    pub id: str,
+    pub ts: str,
+    pub path: str,
+    pub trash_path: str,
+    pub trash_info: str,
+    pub status: str,
+    pub restored_ts: str,
+}
+
+@derive(std.Json)
+pub struct UndoItem {
+    pub id: str,
+    pub ts: str,
+    pub path: str,
+    pub trash_path: str,
+    pub status: str,
+    pub reason: str,
+}
+
+@derive(std.Json)
+pub struct UndoReport {
+    pub command: str,
+    pub dry_run: bool,
+    pub id: str,
+    pub restored: u64,
+    pub refused: u64,
+    pub failed: u64,
+    pub items: Vec<UndoItem>,
+}
+
+pub fn journal_path(state_dir: str) -> str {
+    app.platform.join(app.platform.host(), state_dir, "undo.jsonl")
+}
+
+fn join(a: str, b: str) -> str {
+    app.platform.join(app.platform.host(), a, b)
+}
+
+fn parent_of(path: str) -> str {
+    try { std.path.parent_in(app.platform.flavor(app.platform.host()), path)? } catch { _ => "".clone() }
+}
+
+fn empty_entry() -> UndoEntry {
+    UndoEntry {
+        schema_version: SCHEMA_VERSION
+        id: "".clone()
+        ts: "".clone()
+        path: "".clone()
+        trash_path: "".clone()
+        trash_info: "".clone()
+        status: "".clone()
+        restored_ts: "".clone()
+    }
+}
+
+fn json_field_str(c: std.json.Cursor, key: str, fb: str) -> str {
+    let opt = try { c.opt_field(key)? } catch { std.json.Bad { .. } => .None }
+    if opt is .Some(v) {
+        return try { v.as_str()? } catch { std.json.Bad { .. } => fb.clone() }
+    }
+    fb.clone()
+}
+
+fn json_field_u64(c: std.json.Cursor, key: str, fb: u64) -> u64 {
+    let opt = try { c.opt_field(key)? } catch { std.json.Bad { .. } => .None }
+    if opt is .Some(v) {
+        return try { v.as_u64()? } catch { std.json.Bad { .. } => fb }
+    }
+    fb
+}
+
+/// Decodes one journal row tolerantly: missing fields default, unknown fields
+/// are ignored. Rows without both a source path and a Trash path are rejected.
+pub fn decode_line(t: str) -> Option<UndoEntry> {
+    let c = std.json.Cursor.new(std.bytes.of_str(t.clone()))
+    let k = try { c.kind()? } catch { std.json.Bad { .. } => return .None }
+    if k != .Object { return .None }
+    let path = json_field_str(c, "path".clone(), "".clone())
+    let trash_path = json_field_str(c, "trash_path".clone(), "".clone())
+    if path.is_empty() && trash_path.is_empty() { return .None }
+    .Some(UndoEntry {
+        schema_version: json_field_u64(c, "schema_version".clone(), SCHEMA_VERSION)
+        id: json_field_str(c, "id".clone(), "".clone())
+        ts: json_field_str(c, "ts".clone(), "".clone())
+        path
+        trash_path
+        trash_info: json_field_str(c, "trash_info".clone(), "".clone())
+        status: json_field_str(c, "status".clone(), "trashed".clone())
+        restored_ts: json_field_str(c, "restored_ts".clone(), "".clone())
+    })
+}
+
+/// Reads the journal fail-closed: a missing file is an empty journal, while an
+/// unreadable, malformed or future-schema file reports `false` so callers do
+/// not act on a journal they cannot trust.
+pub fn read_journal(state_dir: str) -> (bool, Vec<UndoEntry>) needs { std.sys.Fs } {
+    let out = Vec.new<UndoEntry>()
+    let path = journal_path(state_dir)
+    let exists = try { std.sys.Fs.exists(path.clone())? } catch { _ => return (false, Vec.new<UndoEntry>()) }
+    if !exists { return (true, out) }
+    let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return (false, Vec.new<UndoEntry>()), std.Malformed { .. } => return (false, Vec.new<UndoEntry>()) }
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        let parsed = decode_line(t.clone())
+        if parsed is .Some(e) {
+            if e.schema_version > SCHEMA_VERSION { return (false, Vec.new<UndoEntry>()) }
+            out.push(e)
+        } else {
+            return (false, Vec.new<UndoEntry>())
+        }
+    }
+    (true, out)
+}
+
+pub fn write_journal(state_dir: str, entries: Vec<UndoEntry>) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.make_dir_all(state_dir.clone())? } catch { std.sys.IoError { .. } => return false }
+    let content = "".clone()
+    for e in entries {
+        content.push(std.json.encode(e))
+        content.push("\n")
+    }
+    let _ = try { std.sys.Fs.write_atomic(journal_path(state_dir), std.bytes.of_str(content))? } catch { std.sys.IoError { .. } => return false }
+    true
+}
+
+fn make_id(existing: Vec<UndoEntry>) -> str needs { std.sys.Clock, std.sys.Process } {
+    let base = "undo-".clone()
+    std.text.push_u64(mut base, std.sys.Clock.now())
+    base.push("-")
+    std.text.push_u64(mut base, std.sys.Process.pid().to_u64())
+    let id = base.clone()
+    let n: u64 = 2u64
+    loop {
+        let clash = false
+        for e in existing.clone() {
+            if e.id == id { clash = true }
+        }
+        if !clash { break }
+        id = base.clone()
+        id.push("-")
+        std.text.push_u64(mut id, n)
+        n += 1u64
+    }
+    id
+}
+
+/// Appends a journal entry for a completed Trash move. Fails closed (`false`)
+/// when the journal cannot be read or written; callers roll the move back.
+pub fn record_trash(state_dir: str, path: str, trash_path: str, trash_info: str) -> (bool, str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let (ok, entries) = read_journal(state_dir.clone())
+    if !ok { return (false, "".clone()) }
+    let id = make_id(entries.clone())
+    entries.push(UndoEntry {
+        schema_version: SCHEMA_VERSION
+        id: id.clone()
+        ts: app.history.now_rfc3339()
+        path: path.clone()
+        trash_path: trash_path.clone()
+        trash_info: trash_info.clone()
+        status: "trashed".clone()
+        restored_ts: "".clone()
+    })
+    if !write_journal(state_dir, entries) { return (false, "".clone()) }
+    (true, id)
+}
+
+fn under_linux_trash(home: str, trash_path: str) -> bool {
+    let root = join(join(home.clone(), ".local/share/Trash".clone()), "files".clone())
+    app.safety.is_strict_descendant(trash_path.clone(), root)
+}
+
+fn under_apple_trash(home: str, trash_path: str) -> bool {
+    let root = join(home.clone(), ".Trash".clone())
+    app.safety.is_strict_descendant(trash_path.clone(), root)
+}
+
+fn expected_trash_info(home: str, trash_path: str) -> str {
+    if !under_linux_trash(home.clone(), trash_path.clone()) { return "".clone() }
+    let base = try { std.path.file_name_in(app.platform.flavor(app.platform.host()), trash_path)? } catch { _ => return "".clone() }
+    let info_dir = join(join(home.clone(), ".local/share/Trash".clone()), "info".clone())
+    let name = base.clone()
+    name.push(".trashinfo")
+    let info = join(info_dir.clone(), name.clone())
+    if !app.safety.is_strict_descendant(info.clone(), info_dir) { return "".clone() }
+    info
+}
+
+fn path_present(path: str) -> bool needs { std.sys.Fs } {
+    let st = try { std.sys.Fs.lstat(path.clone())? } catch { _ => return false }
+    true
+}
+
+fn item_for(e: UndoEntry, status: str, reason: str) -> UndoItem {
+    UndoItem {
+        id: e.id.clone()
+        ts: e.ts.clone()
+        path: e.path.clone()
+        trash_path: e.trash_path.clone()
+        status: status.clone()
+        reason: reason.clone()
+    }
+}
+
+fn make_report(dry_run: bool, id: str, items: Vec<UndoItem>, restored: u64, refused: u64, failed: u64) -> UndoReport {
+    UndoReport {
+        command: "undo".clone()
+        dry_run
+        id: id.clone()
+        restored
+        refused
+        failed
+        items: items.clone()
+    }
+}
+
+/// Lists journal entries without touching the filesystem beyond the journal.
+pub fn list_report(state_dir: str) -> UndoReport needs { std.sys.Fs } {
+    let items = Vec.new<UndoItem>()
+    let (ok, entries) = read_journal(state_dir)
+    if !ok {
+        items.push(UndoItem {
+            id: "".clone()
+            ts: "".clone()
+            path: "".clone()
+            trash_path: "".clone()
+            status: "failed".clone()
+            reason: "undo journal unreadable, malformed or unsupported".clone()
+        })
+        return make_report(false, "".clone(), items, 0u64, 0u64, 1u64)
+    }
+    for e in entries {
+        if e.status == "restored" {
+            let reason = "restored at ".clone()
+            reason.push(e.restored_ts.clone())
+            items.push(item_for(e, "restored".clone(), reason))
+        } else {
+            items.push(item_for(e, "available".clone(), "".clone()))
+        }
+    }
+    make_report(false, "".clone(), items, 0u64, 0u64, 0u64)
+}
+
+/// Restores one journal entry from the Trash back to its original path.
+pub fn restore_entry(state_dir: str, home: str, id: str, dry_run: bool) -> UndoReport needs { std.sys.Fs, std.sys.Clock } {
+    let items = Vec.new<UndoItem>()
+    let (ok, entries) = read_journal(state_dir.clone())
+    if !ok {
+        items.push(UndoItem {
+            id: id.clone()
+            ts: "".clone()
+            path: "".clone()
+            trash_path: "".clone()
+            status: "failed".clone()
+            reason: "undo journal unreadable, malformed or unsupported".clone()
+        })
+        return make_report(dry_run, id, items, 0u64, 0u64, 1u64)
+    }
+    let found: Option<UndoEntry> = .None
+    for e in entries.clone() {
+        if e.id == id { found = .Some(e.clone()) }
+    }
+    if found is .None {
+        items.push(UndoItem {
+            id: id.clone()
+            ts: "".clone()
+            path: "".clone()
+            trash_path: "".clone()
+            status: "failed".clone()
+            reason: "unknown undo id".clone()
+        })
+        return make_report(dry_run, id, items, 0u64, 0u64, 1u64)
+    }
+    let entry = found.unwrap_or(empty_entry())
+    if entry.status == "restored" {
+        items.push(item_for(entry, "refused".clone(), "already restored".clone()))
+        return make_report(dry_run, id, items, 0u64, 1u64, 0u64)
+    }
+    if entry.path.is_empty() || app.safety.has_control(entry.path.clone()) || !app.safety.is_absolute_on(app.platform.host(), entry.path.clone()) {
+        items.push(item_for(entry, "refused".clone(), "invalid recorded path".clone()))
+        return make_report(dry_run, id, items, 0u64, 1u64, 0u64)
+    }
+    let root = parent_of(entry.path.clone())
+    let lex = app.safety.lexical_candidate_in(app.platform.host(), entry.path.clone(), root, home.clone())
+    if !lex.allowed {
+        items.push(item_for(entry, "refused".clone(), lex.reason.clone()))
+        return make_report(dry_run, id, items, 0u64, 1u64, 0u64)
+    }
+    if entry.trash_path.is_empty() || app.safety.has_control(entry.trash_path.clone()) || !(under_linux_trash(home.clone(), entry.trash_path.clone()) || under_apple_trash(home.clone(), entry.trash_path.clone())) {
+        items.push(item_for(entry, "refused".clone(), "trash path outside trash root".clone()))
+        return make_report(dry_run, id, items, 0u64, 1u64, 0u64)
+    }
+    if path_present(entry.path.clone()) {
+        items.push(item_for(entry, "refused".clone(), "destination exists".clone()))
+        return make_report(dry_run, id, items, 0u64, 1u64, 0u64)
+    }
+    if !path_present(entry.trash_path.clone()) {
+        items.push(item_for(entry, "failed".clone(), "trash copy missing".clone()))
+        return make_report(dry_run, id, items, 0u64, 0u64, 1u64)
+    }
+    if dry_run {
+        items.push(item_for(entry, "dry-run".clone(), "would restore".clone()))
+        return make_report(true, id, items, 0u64, 0u64, 0u64)
+    }
+    if !root.is_empty() {
+        let _ = try { std.sys.Fs.make_dir_all(root.clone())? } catch { std.sys.IoError { .. } => () }
+    }
+    let moved = true
+    let _ = try { std.sys.Fs.rename(entry.trash_path.clone(), entry.path.clone())? } catch { std.sys.IoError { .. } => { moved = false } }
+    if !moved {
+        items.push(item_for(entry, "failed".clone(), "restore failed".clone()))
+        return make_report(false, id, items, 0u64, 0u64, 1u64)
+    }
+    let info = expected_trash_info(home.clone(), entry.trash_path.clone())
+    if !info.is_empty() {
+        let _ = try { std.sys.Fs.remove(info.clone())? } catch { std.sys.IoError { .. } => () }
+    }
+    let updated = Vec.new<UndoEntry>()
+    for e in entries {
+        if e.id == id {
+            let done = e.clone()
+            done.status = "restored".clone()
+            done.restored_ts = app.history.now_rfc3339()
+            updated.push(done)
+        } else {
+            updated.push(e.clone())
+        }
+    }
+    if !write_journal(state_dir, updated) {
+        items.push(item_for(entry, "restored".clone(), "restored but undo journal update failed".clone()))
+        return make_report(false, id, items, 1u64, 0u64, 1u64)
+    }
+    items.push(item_for(entry, "restored".clone(), "".clone()))
+    make_report(false, id, items, 1u64, 0u64, 0u64)
+}
+
+fn report_code(r: UndoReport) -> u8 {
+    if r.restored > 0u64 && (r.failed > 0u64 || r.refused > 0u64) { return 4u8 }
+    if r.failed > 0u64 { return 1u8 }
+    if r.refused > 0u64 { return 3u8 }
+    0u8
+}
+
+fn out_text(s: str) needs { std.sys.Stdio } {
+    app.compat.out_text(s)
+}
+
+fn print_report(r: UndoReport) needs { std.sys.Stdio } {
+    if r.id.is_empty() {
+        let head = "Undo journal · ".clone()
+        std.text.push_u64(mut head, r.items.len())
+        head.push(" entries\n")
+        out_text(head)
+    } else {
+        let head = "Undo restore · ".clone()
+        head.push(r.id.clone())
+        if r.dry_run { head.push(" · dry run") }
+        head.push(" · restored ")
+        std.text.push_u64(mut head, r.restored)
+        head.push(", refused ")
+        std.text.push_u64(mut head, r.refused)
+        head.push(", failed ")
+        std.text.push_u64(mut head, r.failed)
+        head.push("\n")
+        out_text(head)
+    }
+    for it in r.items {
+        let line = "  ".clone()
+        line.push(it.status.clone())
+        line.push("  ")
+        if !it.id.is_empty() {
+            line.push(it.id.clone())
+            line.push("  ")
+        }
+        if !it.path.is_empty() {
+            line.push(it.path.clone())
+        } else if !it.trash_path.is_empty() {
+            line.push(it.trash_path.clone())
+        }
+        if !it.reason.is_empty() {
+            line.push("  (")
+            line.push(it.reason.clone())
+            line.push(")")
+        }
+        line.push("\n")
+        out_text(line)
+    }
+}
+
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+    let id = "".clone()
+    let dry = false
+    let json = false
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--id" {
+            if i + 1u64 >= args.len() {
+                std.sys.Stdio.eprintln("undo: missing value for --id\n".clone())
+                return 1u8
+            }
+            id = args[i + 1u64].clone()
+            i += 2u64
+            continue
+        } else if a == "--dry-run" || a == "-n" {
+            dry = true
+        } else if a == "--json" {
+            json = true
+        } else if a == "--list" {
+            id = "".clone()
+        } else if a == "--help" || a == "-h" {
+            out_text("Usage: dialysis undo [--id ID] [--list] [--dry-run|-n] [--json]\n\nLists Trash-routed removals recorded in the undo journal (see `uninstall`, `purge`, `installers` and TUI deletes) or restores one with `--id ID`: the item is moved from its Trash copy back to the original path. Restores refuse when the destination already exists, when the journal entry is unknown or already restored, and when the Trash copy is missing.\n".clone())
+            return 0u8
+        } else {
+            let m = "undo: unknown option: ".clone()
+            m.push(a.clone())
+            m.push("\n")
+            std.sys.Stdio.eprintln(m)
+            return 1u8
+        }
+        i += 1u64
+    }
+    let home = app.safety.user_home()
+    if home.is_empty() {
+        std.sys.Stdio.eprintln("undo: HOME is not set\n".clone())
+        return 1u8
+    }
+    let state_dir = app.safety.user_state_dir(home.clone())
+    let report = if id.is_empty() {
+        list_report(state_dir)
+    } else {
+        restore_entry(state_dir, home, id.clone(), dry)
+    }
+    if json {
+        out_text(std.json.encode(report.clone()))
+        out_text("\n".clone())
+    } else {
+        print_report(report.clone())
+    }
+    report_code(report)
+}

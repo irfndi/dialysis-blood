@@ -2669,11 +2669,20 @@ pub fn remove_path(path: str, root: str, home: str) -> (bool, str) needs { std.s
     (true, "")
 }
 
-/// Moves a file or directory to the OS trash where feasible.
-pub fn move_to_trash(path: str, home: str) -> (bool, str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+/// Moves a file or directory to the OS trash where feasible. Trash moves on
+/// Linux/macOS are recorded in the undo journal under the state directory;
+/// the move is rolled back when the journal entry cannot be written.
+pub fn move_to_trash(path: str, home: str) -> (bool, str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    let state_dir = app.safety.user_state_dir(home.clone())
+    move_to_trash_in_state(path, home, state_dir)
+}
+
+/// Same as `move_to_trash` with an explicit state directory for the undo
+/// journal (unit tests and callers that already resolved it).
+pub fn move_to_trash_in_state(path: str, home: str, state_dir: str) -> (bool, str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
     let p = app.platform.host()
     if p == .Windows { return move_to_trash_windows(path) }
-    if p == .MacOs { return move_to_trash_macos(path, home) }
+    if p == .MacOs { return move_to_trash_macos(path, home, state_dir) }
     let trash_files = join2(join2(home.clone(), ".local/share/Trash"), "files")
     let trash_info = join2(join2(home.clone(), ".local/share/Trash"), "info")
     try { std.sys.Fs.make_dir_all(trash_files.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot create trash") }
@@ -2694,12 +2703,18 @@ pub fn move_to_trash(path: str, home: str) -> (bool, str) needs { std.sys.Fs, st
     body.push("\nDeletionDate=")
     body.push(std.time.format_rfc3339(std.time.Timestamp { ns: now_ns }))
     body.push("\n")
-    try { std.sys.Fs.rename(path, dest)? } catch { std.sys.IoError { .. } => return (false, "cannot move to trash") }
-    try { std.sys.Fs.write(info, std.bytes.of_str(body))? } catch { std.sys.IoError { .. } => return (false, "moved but could not write trashinfo") }
+    try { std.sys.Fs.rename(path.clone(), dest.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot move to trash") }
+    try { std.sys.Fs.write(info.clone(), std.bytes.of_str(body))? } catch { std.sys.IoError { .. } => return (false, "moved but could not write trashinfo") }
+    let (recorded, _id) = app.undo.record_trash(state_dir, path.clone(), dest.clone(), info.clone())
+    if !recorded {
+        let _ = try { std.sys.Fs.rename(dest.clone(), path.clone())? } catch { std.sys.IoError { .. } => () }
+        let _ = try { std.sys.Fs.remove(info.clone())? } catch { std.sys.IoError { .. } => () }
+        return (false, "cannot record undo entry")
+    }
     (true, "")
 }
 
-fn move_to_trash_macos(path: str, home: str) -> (bool, str) needs { std.sys.Fs, std.sys.Clock } {
+fn move_to_trash_macos(path: str, home: str, state_dir: str) -> (bool, str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
     let trash = join2(home, ".Trash")
     try { std.sys.Fs.make_dir_all(trash.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot create trash") }
     let base = app.compat.file_name(path.clone())
@@ -2709,7 +2724,12 @@ fn move_to_trash_macos(path: str, home: str) -> (bool, str) needs { std.sys.Fs, 
         std.text.push_u64(mut stamped, std.sys.Clock.now())
         dest = join2(trash, stamped)
     }
-    try { std.sys.Fs.rename(path, dest)? } catch { std.sys.IoError { .. } => return (false, "cannot move to trash") }
+    try { std.sys.Fs.rename(path.clone(), dest.clone())? } catch { std.sys.IoError { .. } => return (false, "cannot move to trash") }
+    let (recorded, _id) = app.undo.record_trash(state_dir, path.clone(), dest.clone(), "".clone())
+    if !recorded {
+        let _ = try { std.sys.Fs.rename(dest.clone(), path.clone())? } catch { std.sys.IoError { .. } => () }
+        return (false, "cannot record undo entry")
+    }
     (true, "")
 }
 
