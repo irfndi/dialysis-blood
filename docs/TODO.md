@@ -191,6 +191,11 @@ engine. Checkbox items are independent unless marked "depends on".
       pool (`--threads N`, default auto, `1` serial) with deterministic output
       ordering (hardlink ties resolve the same way serial and parallel) and a
       serial/parallel equality e2e check plus `scripts/bench-analyze.sh`.
+      Long walks show throttled stderr progress (entries visited, dirs, bytes,
+      elapsed; TTY-only unless `--progress`, `--quiet` suppresses), the default
+      text report streams scan summary, top entries and largest files as soon
+      as each is known, and SIGINT/SIGTERM prints the partial report as
+      `interrupted` with a non-zero exit instead of producing no output.
       `--largest N` returns a real top-N file list sorted by bytes desc then
       path asc (`0` = all), and text output adds binary sizes and proportional
       `[###...] NN.N%` bars while JSON stays byte-stable. Archive browsing is

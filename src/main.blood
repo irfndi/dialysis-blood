@@ -61,6 +61,10 @@ pub struct AnalyzeCmd {
     pub archives: bool,
     @cli.Command(long: "threads", default: "0", help: "Worker threads for the parallel walk (0 = auto, 1 = serial)")
     pub threads: u64,
+    @cli.Command(long: "progress", help: "Show scan progress on stderr even when stderr is not a TTY")
+    pub progress: bool,
+    @cli.Command(long: "quiet", help: "Suppress scan progress")
+    pub quiet: bool,
     @cli.Command(positional: true, help: "Directory to analyze (default: home)")
     paths: Vec<str>,
 }
@@ -228,7 +232,7 @@ pub fn run_clean_cmd(c: CleanCmd) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys
     outcome.exit_code
 }
 
-pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Clock, std.sys.Process, std.tasks.Tasks, std.sys.Signals } {
     let home = app.safety.user_home()
     let path = home.clone()
     for p in c.paths { path = p.clone() }
@@ -245,7 +249,21 @@ pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
     if c.interactive {
         return app.commands.run_interactive_tree(path)
     }
-    let report = app.commands.analyze_dir_threaded(path, c.depth, c.top, c.largest, c.tree, c.archives, c.threads)
+    let progress = !c.quiet && (c.progress || std.sys.Stdio.is_tty(2))
+    let stream_text = !c.json && !c.csv && !c.tree && !c.treemap
+    let opts = app.commands.AnalyzeOptions {
+        max_depth: c.depth
+        top: c.top
+        largest_n: c.largest
+        want_tree: c.tree
+        want_archives: c.archives
+        threads: c.threads
+        progress
+        quiet: c.quiet
+        watch_signals: true
+        stream_text
+    }
+    let report = app.commands.analyze_dir_opts(path, opts)
     if c.json {
         out_text(std.json.encode(report))
         out_text("\n")
@@ -255,13 +273,13 @@ pub fn run_analyze_cmd(c: AnalyzeCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
         app.commands.print_analyze_tree(report)
     } else if c.treemap {
         app.commands.print_analyze_treemap(report)
-    } else {
+    } else if !stream_text {
         app.commands.print_analyze(report)
     }
     if c.archives && !c.json && !c.csv {
         app.commands.print_analyze_archives(report)
     }
-    if report.scan_status == "unavailable" { 1u8 } else if report.scan_status == "partial" { 4u8 } else { 0u8 }
+    if report.scan_status == "unavailable" { 1u8 } else if report.scan_status == "interrupted" { 130u8 } else if report.scan_status == "partial" { 4u8 } else { 0u8 }
 }
 
 fn parse_interval_ns(s: str) -> i64 {

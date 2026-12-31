@@ -151,3 +151,26 @@ test "parallel analyze walk matches serial output deterministically" {
         assert serial.largest.len() == auto.largest.len()
     }
 }
+
+test "analyze progress line reports entries, directories, bytes and elapsed time" {
+    let line = app.commands.format_progress_line(1234u64, 12u64, 2048u64, 1500u64)
+    assert line.contains("1234 entries visited")
+    assert line.contains("12 dirs")
+    assert line.contains("2.0 KiB")
+    assert line.contains("elapsed 1.5s")
+    let line2 = app.commands.format_progress_line(0u64, 0u64, 0u64, 50u64)
+    assert line2.contains("0 entries visited")
+    assert line2.contains("elapsed 0.0s")
+}
+
+test "analyze accepts progress and quiet flags" {
+    let parsed = cli.parse<app.Cmd>(["analyze", "--progress", "--quiet", "/tmp"])?
+    if parsed is .Analyze(a) {
+        assert a.progress && a.quiet
+        assert a.paths.len() == 1u64 && a.paths[0] == "/tmp"
+    } else { assert false }
+    let defaults = cli.parse<app.Cmd>(["analyze"])?
+    if defaults is .Analyze(a) {
+        assert !a.progress && !a.quiet
+    } else { assert false }
+}
