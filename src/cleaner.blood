@@ -293,12 +293,14 @@ fn run_exact_command(cmd_text: str) -> (bool, str, bool, bool) needs { std.sys.P
 
 fn command_opt_in_flag(cat: app.catalog.Category) -> str {
     if cat.id == "recycle_bin" || cat.id == "system.snap" || cat.id.starts_with("report.") { return "" }
+    if cat.id == "cache.go.build" || cat.id == "cache.go.mod" { return "" }
     if cat.id == "system.docker.prune" { return "--docker" }
     "--system".clone()
 }
 
 fn command_opt_in_ok(cat: app.catalog.Category, opts: CleanOpts) -> bool {
     if cat.id == "recycle_bin" || cat.id == "system.snap" || cat.id.starts_with("report.") { return true }
+    if cat.id == "cache.go.build" || cat.id == "cache.go.mod" { return true }
     if cat.id == "system.docker.prune" { return opts.docker }
     if cat.id == "system.docker" { return opts.docker || opts.system }
     opts.system

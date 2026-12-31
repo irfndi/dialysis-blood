@@ -908,3 +908,74 @@ test "vanished candidate is classified as a benign lost race" {
         assert reason == "already gone"
     }
 }
+
+test "go clean commands are opt-in command categories with exact previews" {
+    provide { std.sys.Host, std.os.Libc } {
+        for p in [app.platform.Platform.Linux, app.platform.Platform.Windows, app.platform.Platform.MacOs] {
+            let cats = app.catalog.categories_for(p.clone())
+            let build = app.catalog.find_category(cats.clone(), "cache.go.build".clone())
+            let modc = app.catalog.find_category(cats.clone(), "cache.go.mod".clone())
+            assert build.is_some() && modc.is_some()
+            if build is .Some(b) {
+                assert b.is_command && b.tier == 2u8 && !b.default_on && b.privilege == "user"
+                assert b.command == "go clean -cache"
+            }
+            if modc is .Some(m) {
+                assert m.is_command && m.tier == 2u8 && !m.default_on && m.privilege == "user"
+                assert m.command == "go clean -modcache"
+            }
+        }
+        let defaults = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let sel = app.cleaner.select_categories(defaults.clone(), app.catalog.categories())
+        for c in sel.cats {
+            assert c.id != "cache.go.build"
+            assert c.id != "cache.go.mod"
+        }
+        let t = std.r#test.TempDir.with_prefix("dialysis-gocmd")?
+        defer t.close()?
+        let home = t.path()
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        let opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.go.build".clone(), "cache.go.mod".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let outcome = app.cleaner.perform_clean(opts, home.clone(), state)
+        assert outcome.exit_code == 0u8
+        let seen_build = false
+        let seen_mod = false
+        for item in outcome.report.items {
+            if item.path == "go clean -cache" { seen_build = true }
+            if item.path == "go clean -modcache" { seen_mod = true }
+            assert !item.path.split(" ").contains("-y")
+        }
+        assert seen_build && seen_mod
+    }
+}
+
+test "python pycache category removes only pyc under validated home roots" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-pycache")?
+        defer t.close()?
+        let home = t.path()
+        write_fixture_file(home.clone(), "code/proj/__pycache__/mod.cpython-312.pyc".clone())
+        write_fixture_file(home.clone(), "code/proj/main.py".clone())
+        write_fixture_file(home.clone(), "code/proj/__pycache__/notes.txt".clone())
+        write_fixture_file(home.clone(), "code/node_modules/pkg/__pycache__/skip.pyc".clone())
+        write_fixture_file(home.clone(), ".hidden/__pycache__/hidden.pyc".clone())
+        let cats = app.catalog.categories()
+        let cat = app.catalog.find_category(cats, "cache.pycache".clone())
+        assert cat.is_some()
+        if cat is .Some(c) {
+            assert c.tier == 2u8 && !c.default_on && c.privilege == "user"
+        }
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.pycache".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let snap = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
+        let ctx = app.catalog.scan_ctx_with_snapshot(home.clone(), snap)
+        let outcome = app.cleaner.perform_clean_with_ctx(opts, home.clone(), state, ctx)
+        assert outcome.exit_code == 0u8
+        assert !app.catalog.path_exists(app.catalog.join2(home.clone(), "code/proj/__pycache__/mod.cpython-312.pyc".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), "code/proj/main.py".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), "code/proj/__pycache__/notes.txt".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), "code/node_modules/pkg/__pycache__/skip.pyc".clone()))
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".hidden/__pycache__/hidden.pyc".clone()))
+    }
+}

@@ -27,6 +27,13 @@ engine. Checkbox items are independent unless marked "depends on".
       Homebrew downloads. (mole linux)
 - [x] **LX-04** Version selectors: keep current symlink target + newest other
       version for Claude Code and Cursor Agent. (mole linux)
+- [x] **LX-19** Developer-cache partial closure: opt-in `cache.pycache`
+      removes only `__pycache__/*.pyc` under validated top-level home roots
+      (depth 8, VCS/virtualenv trees skipped; source `.py` files kept); Go
+      build and module caches via opt-in exact commands `cache.go.build`
+      (`go clean -cache`) and `cache.go.mod` (`go clean -modcache`);
+      `versions:` retention keeps the newest N via `DIALYSIS_KEEP_VERSIONS`
+      with deterministic mtime/name ordering.
 - [x] **LX-05** Editor caches: `CachedData`, `CachedExtensionVSIXs`, `logs` for
       VS Code / Cursor; also `.obsolete` extension selector (`cache.editor_obsolete`),
       Code - OSS / Insiders / VSCodium editor data. (mole linux)

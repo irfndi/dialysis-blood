@@ -38,10 +38,10 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 
 | Upstream corpus | Rows | Covered | Partial | Missing | Excluded | Actionable % | Weighted % |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| mole-macOS (main) | 23 | 20 | 2 | 0 | 1 | 100.0% | 95.5% |
-| mole-Linux | 39 | 37 | 2 | 0 | 0 | 100.0% | 97.4% |
+| mole-macOS (main) | 23 | 21 | 1 | 0 | 1 | 100.0% | 97.7% |
+| mole-Linux | 39 | 38 | 1 | 0 | 0 | 100.0% | 98.7% |
 | mole-Windows | 23 | 18 | 5 | 0 | 0 | 100.0% | 89.1% |
-| BleachBit (109 cleaners) | 109 | 86 | 9 | 0 | 14 | 100.0% | 95.3% |
+| BleachBit (109 cleaners) | 109 | 88 | 7 | 0 | 14 | 100.0% | 96.3% |
 | BCUninstaller / Revo leftover rules | 31 | 12 | 9 | 0 | 10 | 100.0% | 78.6% |
 | cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 100.0% | 75.0% |
 | CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 100.0% | 66.7% |
@@ -54,7 +54,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 18 | 1 | 0 | 2 | 100.0% | 97.4% |
-| **Overall** | **352** | **268** | **39** | **0** | **45** | **100.0%** | **93.6%** |
+| **Overall** | **352** | **272** | **35** | **0** | **45** | **100.0%** | **94.3%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -103,7 +103,7 @@ Windows-only; the count is the Windows-host funnel result.
 | Electron app caches | Covered | cache.electron | M4; including `t3code-v2` Cache/Code Cache |
 | Homebrew cache | Covered | cache.devtools | M4 |
 | Xcode DerivedData / Archives / Simulator / DeviceSupport | Covered | cache.devtools, xcode_archives, device_support | Archives/DeviceSupport opt-in |
-| AI coding CLI old versions | Partial | cache.ai_versions | Claude Code/Cursor Agent opt-in |
+| AI coding CLI old versions | Covered | cache.ai_versions | Claude Code/Cursor Agent opt-in; keeps active symlink + newest N (`DIALYSIS_KEEP_VERSIONS`) |
 | ~/.bun/install/cache, ~/.cache per-app allow-list (matching Linux), ms-playwright-mcp, Caches/deno | Covered | cache.devtools | added after macOS dogfooding (#20) |
 | Old rustup toolchains | Covered | rustup_toolchains | opt-in tier B; keeps active default and newest |
 | Trash ~/.Trash | Covered | trash | M4 |
@@ -138,7 +138,7 @@ Windows-only; the count is the Windows-host funnel result.
 | yay / paru build caches | Covered | cache.package | opt-in |
 | JS toolchain caches (npm, yarn, pnpm, bun, deno, webpack, etc.) | Covered | cache.devtools | corepack/expo/turbo/parcel/oh-my-zsh cache added; alternate bun caches (`~/.cache/.bun/install/cache`, `~/.cache/bun`) and `~/.npm/_npx` added from dogfooding |
 | Python caches (pip, uv, poetry, pyenv, rbenv, ruff, mypy, pre-commit) | Covered | cache.devtools | added |
-| Go build cache + module cache via go tool | Partial | cache.devtools | `tool:go` selector available to rules (INF-02); `~/.cache/gotmp` and `~/.cache/golangci-lint` covered |
+| Go build cache + module cache via go tool | Covered | cache.devtools, cache.go.build, cache.go.mod | `go clean -cache` / `go clean -modcache` opt-in exact commands (no `-y`); `tool:go` selector available to rules (INF-02); `~/.cache/gotmp` and `~/.cache/golangci-lint` covered |
 | Rust/Cargo/rustup caches | Covered | cache.devtools | added; ffmpeg-sys/fframes crate caches covered |
 | Zig cache | Covered | cache.devtools | added |
 | PHP/Ruby/Perl/Elixir/OCaml caches | Covered | cache.devtools | added |
@@ -206,7 +206,7 @@ Windows-only; the count is the Windows-host funnel result.
 | chatgpt — ChatGPT [macos] | Covered | cache.apps | macOS opt-in Codex GPU caches |
 | chatgpt_classic — ChatGPT Classic [macos] | Covered | cache.user | macOS ~/Library/Caches; conversation stores excluded |
 | chromium — Chromium [any] | Covered | cache.browsers | (any) |
-| claude — Claude [any] | Partial | cache.ai_versions | old versions only (opt-in) |
+| claude — Claude [any] | Covered | cache.ai_versions | old-version pruning opt-in (keeps active + newest N) |
 | d4x — Downloader for X [linux] | Excluded | — | history/cookies privacy data |
 | deepscan — Deep scan [any] | Excluded | — | whole-home regex deep scan of project/tooling dirs and arbitrary backups; not an allow-listed cache |
 | discord — Discord [any] | Covered | cache.electron | caches only; cookies/history excluded |
@@ -259,7 +259,7 @@ Windows-only; the count is the Windows-host funnel result.
 | palemoon — Pale Moon [any] | Covered | cache.browsers | browser caches only; cookies/history excluded |
 | pidgin — Pidgin [any] | Covered | cache.apps | icon cache only; chat logs excluded |
 | profanity — Profanity [unix] | Covered | cache.apps | opt-in download/log cache |
-| python — Python [any] | Partial | cache.devtools | pip/uv cache, not __pycache__ (any) |
+| python — Python [any] | Covered | cache.devtools, cache.pycache | pip/uv cache plus opt-in `__pycache__`/*.pyc scan (source `.py` kept) (any) |
 | realplayer — RealPlayer [any] | Covered | logs.user, report.privacy | logs opt-in; cookies/history report-only |
 | recoll — Recoll [linux] | Covered | cache.apps | opt-in search index |
 | rhythmbox — Rhythmbox [linux] | Covered | cache.apps | opt-in cache; library excluded |
