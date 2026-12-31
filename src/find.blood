@@ -4,7 +4,7 @@ namespace app.find
 // reports what it found and never deletes anything; delete flags are refused.
 // `dialysis find <tool> -d DIR [flags]` mirrors `czkawka_cli <tool> -d DIR`.
 
-const HELP_TEXT: str = "Dialysis find — read-only, Czkawka-compatible finders\n\nUsage: dialysis find <tool> -d DIR [DIR ...] [options]\n\nTools:\n  dup             Duplicate files (size, partial hash, BLAKE3 content hash)\n  empty-folders   Directories with no entries\n  big             Files at or above --minimal-file-size\n  disk-usage      Recursive directory sizes\n  empty-files     Zero-byte files\n  temp            Temporary/backup/swap files\n  symlinks        All symbolic links\n  broken          Dangling symlinks and truncated/mislabelled files\n  ext             Files grouped by extension\n  bad-names       Names with unsafe or problematic characters\n  similar         Files with similar (digit-insensitive) names\n  recent          Files modified within --days (default 7)\n\nCommon options (Czkawka flag names):\n  -d, --directories DIR ...          Directories to scan (required, repeatable)\n  -e, --excluded-directories DIR ... Excluded directory subtrees\n  -E, --excluded-items GLOB ...      Excluded globs (DEFAULT, $$TRASH macros)\n  -x, --allowed-extensions EXT ...   Only these file extensions\n  -P, --excluded-extensions EXT ...  Skip these file extensions\n  -T, --thread-number N              Accepted for compatibility (scan is sequential)\n  -R, --not-recursive                Do not descend into subdirectories\n  -f, --file-to-save FILE            Write the JSON report to FILE\n      --json                         Print the JSON report to stdout\n  -m, --minimal-file-size BYTES      Minimum size (K/M/G suffix accepted)\n  -n, --number-of-files N            Limit results (0 = all)\n  -A, --allow-hardlinks              Count hardlinks as duplicates\n  -J, --smallest                     big: smallest files first (default biggest)\n      --days N                       Recent-file window in days (default 7)\n      --depth N                      Disk-usage directory depth (default 2)\n  -h, --help                         This help\n\nRead-only guarantee: -D/--delete-files is refused (exit 1) and nothing is\nremoved. Exit codes: 0 ok, 1 refused/runtime error, 2 usage error, 4 partial scan.\n"
+const HELP_TEXT: str = "Dialysis find — read-only, Czkawka-compatible finders\n\nUsage: dialysis find <tool> -d DIR [DIR ...] [options]\n\nTools:\n  dup             Duplicate files (size, partial hash, BLAKE3 content hash)\n  empty-folders   Directories with no entries\n  big             Files at or above --minimal-file-size\n  disk-usage      Recursive directory sizes\n  empty-files     Zero-byte files\n  temp            Temporary/backup/swap files\n  symlinks        All symbolic links\n  broken          Dangling symlinks and truncated/mislabelled files\n  ext             Files grouped by extension\n  bad-names       Names with unsafe or problematic characters\n  similar         Files with similar (digit-insensitive) names\n  recent          Files modified within --days (default 7)\n\nCommon options (Czkawka flag names):\n  -d, --directories DIR ...          Directories to scan (required, repeatable)\n  -e, --excluded-directories DIR ... Excluded directory subtrees\n  -E, --excluded-items GLOB ...      Excluded globs (DEFAULT, $$TRASH macros)\n  -x, --allowed-extensions EXT ...   Only these file extensions\n  -P, --excluded-extensions EXT ...  Skip these file extensions\n  -T, --thread-number N              Accepted for compatibility (scan is sequential)\n  -R, --not-recursive                Do not descend into subdirectories\n  -f, --file-to-save FILE            Write the JSON report to FILE\n      --json                         Print the JSON report to stdout\n  -m, --minimal-file-size BYTES      Minimum size (K/M/G suffix accepted)\n  -n, --number-of-files N            Limit results (0 = all)\n  -A, --allow-hardlinks              Count hardlinks as duplicates\n  -J, --smallest                     big: smallest files first (default biggest)\n      --days N                       Recent-file window in days (default 7)\n      --depth N                      Disk-usage directory depth (default 2)\n  -Z, --prehash-cache FILE           dup: reuse partial hashes via a JSON cache keyed by path+size+mtime\n  -h, --help                         This help\n\nRead-only guarantee: -D/--delete-files is refused (exit 1) and nothing is\nremoved. Exit codes: 0 ok, 1 refused/runtime error, 2 usage error, 4 partial scan.\n"
 
 const TOOL_HELP: str = "Supported tools: dup, empty-folders, big, disk-usage, empty-files, temp, symlinks, broken, ext, bad-names, similar, recent, similar-images, similar-videos, same-music, bad-extensions, video-optimizer, exif-remover\n"
 
@@ -33,6 +33,7 @@ pub struct Opts {
     pub cache_file: str,
     pub use_cache: bool,
     pub refresh_cache: bool,
+    pub prehash_cache: str,
 }
 
 pub struct ParseResult {
@@ -70,6 +71,7 @@ fn empty_opts() -> Opts {
         cache_file: "".clone()
         use_cache: false
         refresh_cache: false
+        prehash_cache: "".clone()
     }
 }
 
@@ -382,7 +384,7 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
             }
             continue
         }
-        if key == "-T" || key == "--thread-number" || key == "-f" || key == "--file-to-save" || key == "-m" || key == "--minimal-file-size" || key == "-n" || key == "--number-of-files" || key == "-s" || key == "--search-method" || key == "--days" || key == "--depth" || key == "--max-file-size" || key == "--max-size" || key == "--partial-bytes" || key == "--cache-file" || key == "--cache" {
+        if key == "-T" || key == "--thread-number" || key == "-f" || key == "--file-to-save" || key == "-m" || key == "--minimal-file-size" || key == "-n" || key == "--number-of-files" || key == "-s" || key == "--search-method" || key == "--days" || key == "--depth" || key == "--max-file-size" || key == "--max-size" || key == "--partial-bytes" || key == "--cache-file" || key == "--cache" || key == "-Z" || key == "--prehash-cache" {
             i += 1u64
             let v = inline.clone()
             if v.is_empty() {
@@ -447,6 +449,8 @@ pub fn parse_args(args: Vec<str>) -> ParseResult needs { std.sys.Env } {
             } else if key == "--cache-file" || key == "--cache" {
                 o.cache_file = expand_root(v.clone(), home.clone())
                 o.use_cache = true
+            } else if key == "-Z" || key == "--prehash-cache" {
+                o.prehash_cache = expand_root(v.clone(), home.clone())
             } else if key == "--days" {
                 let n = try { std.num.parse_u64(v.trim())? } catch { _ => 0u64 }
                 if n == 0u64 {
@@ -540,6 +544,63 @@ pub struct CacheEntry {
 pub struct ScanCache {
     pub version: u64,
     pub entries: Vec<CacheEntry>,
+}
+
+const PREHASH_CACHE_VERSION: u64 = 1u64
+
+@derive(std.Json)
+pub struct PrehashEntry {
+    pub path: str,
+    pub size: u64,
+    pub mtime_ns: i64,
+    pub limit: u64,
+    pub hash: str,
+}
+
+@derive(std.Json)
+pub struct PrehashCache {
+    pub version: u64,
+    pub entries: Vec<PrehashEntry>,
+}
+
+fn load_prehash_cache(path: str) -> (Vec<PrehashEntry>, bool) needs { std.sys.Fs } {
+    let entries = Vec.new<PrehashEntry>()
+    if path.is_empty() { return (entries, false) }
+    let text = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    if text.is_empty() { return (entries, false) }
+    let parsed = try { std.json.decode<PrehashCache>(text.clone())? } catch { std.json.Bad { .. } => PrehashCache { version: 0u64, entries: [] } }
+    if parsed.version != PREHASH_CACHE_VERSION { return (entries, false) }
+    for e in parsed.entries.clone() { entries.push(e.clone()) }
+    (entries, true)
+}
+
+fn save_prehash_cache(path: str, entries: Vec<PrehashEntry>) needs { std.sys.Fs } {
+    if path.is_empty() { return }
+    let sorted = entries.clone()
+    sorted.sort_by { (a, b) -> std.Ordering => std.text.cmp(a.path.clone(), b.path.clone()) }
+    let text = std.json.encode(PrehashCache { version: PREHASH_CACHE_VERSION, entries: sorted })
+    let parent = parent_of(path.clone())
+    if !parent.is_empty() {
+        let _ = try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => () }
+    }
+    let _ = try { std.sys.Fs.write(path.clone(), std.bytes.of_str(text))? } catch { std.sys.IoError { .. } => () }
+}
+
+fn cached_partial_hash(f: RawFile, opts: Opts, mut map: std.Map<str, PrehashEntry>) -> (str, bool) needs { std.sys.Fs } {
+    if !opts.prehash_cache.is_empty() {
+        if map.lookup(f.path.clone()) is .Some(e) {
+            if e.size == f.size && e.mtime_ns == f.modified_ns && e.limit == opts.partial_bytes && !e.hash.is_empty() {
+                return (e.hash.clone(), false)
+            }
+        }
+        let h = partial_hash_file(f.path.clone(), opts.partial_bytes)
+        if !h.is_empty() {
+            map.insert(f.path.clone(), PrehashEntry { path: f.path.clone(), size: f.size, mtime_ns: f.modified_ns, limit: opts.partial_bytes, hash: h.clone() })
+            return (h, true)
+        }
+        return (h, false)
+    }
+    (partial_hash_file(f.path.clone(), opts.partial_bytes), false)
 }
 
 struct Pending {
@@ -1025,6 +1086,19 @@ fn emit_dup_buckets(hashed: Vec<RawFile>, hashes: Vec<str>, size: u64, label: st
 fn dup_groups(files: Vec<RawFile>, opts: Opts) -> (Vec<FindGroup>, str) needs { std.sys.Fs } {
     let groups = Vec.new<FindGroup>()
     let mut_status = "complete".clone()
+    let prehash_enabled = !opts.prehash_cache.is_empty()
+    let prehash_map = std.Map.new<str, PrehashEntry>()
+    let prehash_dirty = false
+    let prehash_valid = true
+    if prehash_enabled {
+        let loaded = load_prehash_cache(opts.prehash_cache.clone())
+        let loaded_ok = loaded.1
+        for e in loaded.0.clone() {
+            if !e.path.is_empty() && !e.hash.is_empty() { prehash_map.insert(e.path.clone(), e.clone()) }
+        }
+        prehash_valid = loaded_ok
+        if !prehash_valid { prehash_dirty = true }
+    }
     let candidates = Vec.new<RawFile>()
     for f in files {
         if f.size < opts.minimal_size || f.size == 0u64 { continue }
@@ -1054,7 +1128,9 @@ fn dup_groups(files: Vec<RawFile>, opts: Opts) -> (Vec<FindGroup>, str) needs { 
                 let partials = Vec.new<str>()
                 let usable = Vec.new<RawFile>()
                 for f in bucket.clone() {
-                    let h = partial_hash_file(f.path.clone(), opts.partial_bytes)
+                    let cached = cached_partial_hash(f.clone(), opts.clone(), mut prehash_map)
+                    let h = cached.0
+                    if cached.1 { prehash_dirty = true }
                     if h.is_empty() { mut_status = "partial".clone() } else {
                         usable.push(f.clone())
                         partials.push(h)
@@ -1093,7 +1169,9 @@ fn dup_groups(files: Vec<RawFile>, opts: Opts) -> (Vec<FindGroup>, str) needs { 
                 let partials = Vec.new<str>()
                 let usable = Vec.new<RawFile>()
                 for f in bucket.clone() {
-                    let ph = partial_hash_file(f.path.clone(), opts.partial_bytes)
+                    let cached = cached_partial_hash(f.clone(), opts.clone(), mut prehash_map)
+                    let ph = cached.0
+                    if cached.1 { prehash_dirty = true }
                     if ph.is_empty() { mut_status = "partial".clone() } else {
                         usable.push(f.clone())
                         partials.push(ph)
@@ -1136,6 +1214,11 @@ fn dup_groups(files: Vec<RawFile>, opts: Opts) -> (Vec<FindGroup>, str) needs { 
             }
         }
         i = mut_end
+    }
+    if prehash_enabled && prehash_dirty {
+        let ents = Vec.new<PrehashEntry>()
+        for pair in prehash_map.entries() { ents.push(pair.1.clone()) }
+        save_prehash_cache(opts.prehash_cache.clone(), ents)
     }
     groups.sort_by { (a, b) -> std.Ordering => {
         let c = b.total_bytes.cmp(a.total_bytes)

@@ -564,6 +564,180 @@ test "find scan cache skips rewriting an unchanged cache" {
     }
 }
 
+test "find dup prehash cache reuses warm partial hashes with identical output" {
+    provide { std.sys.Host } {
+        let parsed_z = app.find.parse_args(["dup".clone(), "-d".clone(), "/tmp/find-a".clone(), "-Z".clone(), "/tmp/prehash.json".clone()])
+        assert parsed_z.ok
+        assert parsed_z.opts.prehash_cache == "/tmp/prehash.json"
+        let parsed_long = app.find.parse_args(["dup".clone(), "-d".clone(), "/tmp/find-a".clone(), "--prehash-cache".clone(), "/tmp/prehash2.json".clone()])
+        assert parsed_long.ok
+        assert parsed_long.opts.prehash_cache == "/tmp/prehash2.json"
+
+        let t = std.r#test.TempDir.with_prefix("dialysis-prehash-warm")?
+        defer t.close()?
+        let root = t.join("root")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let a = app.catalog.join2(root.clone(), "a.txt".clone())
+        let b = app.catalog.join2(root.clone(), "b.txt".clone())
+        let c = app.catalog.join2(root.clone(), "c.txt".clone())
+        let shared = "prehash payload shared across duplicate files with a tail"
+        std.sys.write_text(a.clone(), "${shared}-one")?
+        std.sys.write_text(b.clone(), "${shared}-one")?
+        std.sys.write_text(c.clone(), "${shared}-two")?
+
+        let cold_args = Vec.new<str>()
+        cold_args.push("dup".clone())
+        cold_args.push("-d".clone())
+        cold_args.push(root.clone())
+        cold_args.push("--json".clone())
+        let cold_parsed = app.find.parse_args(cold_args)
+        assert cold_parsed.ok
+        let cold = std.json.encode(app.find.run_report(cold_parsed.opts))
+        assert app.find.run_report(cold_parsed.opts).groups.len() == 1u64
+
+        let cache = t.join("prehash.json")?
+        let warm_args = Vec.new<str>()
+        warm_args.push("dup".clone())
+        warm_args.push("-d".clone())
+        warm_args.push(root.clone())
+        warm_args.push("-Z".clone())
+        warm_args.push(cache.clone())
+        warm_args.push("--json".clone())
+        let warm1_parsed = app.find.parse_args(warm_args.clone())
+        assert warm1_parsed.ok
+        let warm1 = std.json.encode(app.find.run_report(warm1_parsed.opts))
+        assert warm1 == cold
+        assert std.sys.Fs.exists(cache.clone())?
+
+        let cache_text = std.sys.Fs.read_text(cache.clone())?
+        let decoded = try { std.json.decode<app.find.PrehashCache>(cache_text.clone())? } catch { std.json.Bad { .. } => app.find.PrehashCache { version: 0u64, entries: [] } }
+        assert decoded.version == 1u64
+        assert decoded.entries.len() == 3u64
+        let found_a = false
+        for e in decoded.entries.clone() {
+            assert e.size > 0u64
+            assert e.limit == 4096u64
+            if e.path == a {
+                found_a = true
+                assert e.hash == app.find.partial_hash_file(a.clone(), 4096u64)
+                assert e.mtime_ns == std.sys.Fs.lstat(a.clone())?.modified.ns
+            }
+        }
+        assert found_a
+
+        let before_ns = std.sys.Fs.lstat(cache.clone())?.modified.ns
+        let before_text = std.sys.Fs.read_text(cache.clone())?
+        std.sys.Clock.sleep(std.time.Duration { ns: 2000000i64 })
+        let warm2_parsed = app.find.parse_args(warm_args.clone())
+        assert warm2_parsed.ok
+        let warm2 = std.json.encode(app.find.run_report(warm2_parsed.opts))
+        assert warm2 == cold
+        assert std.sys.Fs.lstat(cache.clone())?.modified.ns == before_ns
+        assert std.sys.Fs.read_text(cache.clone())? == before_text
+    }
+}
+
+test "find dup prehash cache invalidates stale entries on content or mtime change" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-prehash-stale")?
+        defer t.close()?
+        let root = t.join("root")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let a = app.catalog.join2(root.clone(), "a.txt".clone())
+        let b = app.catalog.join2(root.clone(), "b.txt".clone())
+        let c = app.catalog.join2(root.clone(), "c.txt".clone())
+        std.sys.write_text(a.clone(), "payload one")?
+        std.sys.write_text(b.clone(), "payload one")?
+        std.sys.write_text(c.clone(), "payload two")?
+        let cache = t.join("prehash.json")?
+
+        let args = Vec.new<str>()
+        args.push("dup".clone())
+        args.push("-d".clone())
+        args.push(root.clone())
+        args.push("--prehash-cache".clone())
+        args.push(cache.clone())
+        args.push("--json".clone())
+        let first = app.find.parse_args(args.clone())
+        assert first.ok
+        let rep1 = app.find.run_report(first.opts)
+        assert rep1.groups.len() == 1u64 && rep1.groups[0].files.len() == 2u64
+        let old_text = std.sys.Fs.read_text(cache.clone())?
+        let old_decoded = std.json.decode<app.find.PrehashCache>(old_text.clone())?
+
+        std.sys.Clock.sleep(std.time.Duration { ns: 2000000i64 })
+        std.sys.write_text(a.clone(), "payload two")?
+        let second = app.find.parse_args(args.clone())
+        assert second.ok
+        let rep2 = app.find.run_report(second.opts)
+        assert rep2.groups.len() == 1u64 && rep2.groups[0].files.len() == 2u64
+        let names = "".clone()
+        for f in rep2.groups[0].files.clone() { names.push(f.name.clone()); names.push(",") }
+        assert names.contains("a.txt") && names.contains("c.txt") && !names.contains("b.txt")
+
+        let new_text = std.sys.Fs.read_text(cache.clone())?
+        let new_decoded = std.json.decode<app.find.PrehashCache>(new_text.clone())?
+        let old_a_hash = "".clone()
+        for e in old_decoded.entries.clone() { if e.path == a { old_a_hash = e.hash.clone() } }
+        let new_a_hash = "".clone()
+        for e in new_decoded.entries.clone() {
+            if e.path == a {
+                new_a_hash = e.hash.clone()
+                assert e.mtime_ns == std.sys.Fs.lstat(a.clone())?.modified.ns
+                assert e.size == 11u64
+            }
+        }
+        assert !old_a_hash.is_empty() && !new_a_hash.is_empty() && old_a_hash != new_a_hash
+        assert new_a_hash == app.find.partial_hash_file(a.clone(), 4096u64)
+    }
+}
+
+test "find dup prehash cache rebuilds a corrupt cache and keeps cold output" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-prehash-corrupt")?
+        defer t.close()?
+        let root = t.join("root")?
+        std.sys.Fs.make_dir_all(root.clone())?
+        let a = app.catalog.join2(root.clone(), "a.txt".clone())
+        let b = app.catalog.join2(root.clone(), "b.txt".clone())
+        std.sys.write_text(a.clone(), "corrupt cache duplicate payload")?
+        std.sys.write_text(b.clone(), "corrupt cache duplicate payload")?
+        let cache = t.join("prehash.json")?
+        std.sys.write_text(cache.clone(), "{not-valid-json\n")?
+
+        let cold_args = Vec.new<str>()
+        cold_args.push("dup".clone())
+        cold_args.push("-d".clone())
+        cold_args.push(root.clone())
+        cold_args.push("--json".clone())
+        let cold_parsed = app.find.parse_args(cold_args)
+        assert cold_parsed.ok
+        let cold = std.json.encode(app.find.run_report(cold_parsed.opts))
+
+        let warm_args = Vec.new<str>()
+        warm_args.push("dup".clone())
+        warm_args.push("-d".clone())
+        warm_args.push(root.clone())
+        warm_args.push("-Z".clone())
+        warm_args.push(cache.clone())
+        warm_args.push("--json".clone())
+        let parsed = app.find.parse_args(warm_args.clone())
+        assert parsed.ok
+        let rep = app.find.run_report(parsed.opts)
+        assert std.json.encode(rep) == cold
+        assert rep.groups.len() == 1u64 && rep.groups[0].files.len() == 2u64
+
+        let rebuilt_text = std.sys.Fs.read_text(cache.clone())?
+        let rebuilt = try { std.json.decode<app.find.PrehashCache>(rebuilt_text.clone())? } catch { std.json.Bad { .. } => app.find.PrehashCache { version: 0u64, entries: [] } }
+        assert rebuilt.version == 1u64
+        assert rebuilt.entries.len() == 2u64
+
+        let second = app.find.parse_args(warm_args.clone())
+        assert second.ok
+        assert std.json.encode(app.find.run_report(second.opts)) == cold
+    }
+}
+
 test "find policy fuzz never accepts delete actions" (seed: u64) {
     provide { std.sys.Host } {
         let tools = ["dup".clone(), "empty-folders".clone(), "big".clone(), "empty-files".clone(), "temp".clone(), "symlinks".clone(), "broken".clone(), "ext".clone(), "bad-names".clone(), "similar".clone(), "recent".clone()]

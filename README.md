@@ -372,7 +372,7 @@ dialysis audit gargantua --rules-dir DIR       # Gargantua macOS cross-check
 |---|---|---|---|
 | `clean [category ...]` | Remove safe, rebuildable caches/temps/trash | `--dry-run`, `--yes/-y`, `--only <cat>`, `--skip <cat>`, `--gpu-shaders`, `--system`, `--docker`, `--json`, `--verbose/-v`, `--debug`, `--no-color`, `--mole-whitelist`, `--rules-path FILE` | Yes, permanently, after confirmation |
 | `analyze [path]` | Directory tree sizes and largest files with apparent vs allocated disk bytes and hardlink dedupe; bounded parallel walk with deterministic output, dust-style bars, and read-only archive browsing with `--archives` | `--depth N`, `--top N`, `--largest N`, `--threads N`, `--tree`, `--treemap`, `--interactive`, `--csv`, `--json`, `--archives`, `--no-color` | No |
-| `find <tool> -d DIR ...` | Czkawka-compatible finders (`dup`, `empty-folders`, `big`, `disk-usage`, `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`, `similar`, `recent`, `similar-images`, `similar-videos`, `same-music`, `bad-extensions`, `video-optimizer`, `exif-remover`) | `-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `-s size/partial/hash`, `--same-basename`, `--max-file-size`, `--partial-bytes`, `--cache-file`, `--use-cache`, `--refresh-cache`, `--no-cache`, `--days`, `--depth`, `--json` | No (delete flags refused) |
+| `find <tool> -d DIR ...` | Czkawka-compatible finders (`dup`, `empty-folders`, `big`, `disk-usage`, `empty-files`, `temp`, `symlinks`, `broken`, `ext`, `bad-names`, `similar`, `recent`, `similar-images`, `similar-videos`, `same-music`, `bad-extensions`, `video-optimizer`, `exif-remover`) | `-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `-s size/partial/hash`, `--same-basename`, `--max-file-size`, `--partial-bytes`, `-Z`, `--prehash-cache`, `--cache-file`, `--use-cache`, `--refresh-cache`, `--no-cache`, `--days`, `--depth`, `--json` | No (delete flags refused) |
 | `status` | Disk free/total, top cache consumers, last cleanup total (`bytes · items · time` of the last run) | `--json`, `--watch`, `--interval 2s` | No |
 | `history` | Operations log from `history.jsonl` (real removals only) | `--json`, `--limit N` | No |
 | `undo` | List Trash-routed removals from `undo.jsonl` and restore one from the Trash back to its original path | `--id ID`, `--list`, `--dry-run/-n`, `--json` | Moves the Trash copy back to where it came from |
@@ -550,7 +550,11 @@ candidates with `-s size|partial|hash` (default `hash`), can narrow groups with
 prefix digest. `--use-cache` (or `--cache-file FILE`) stores a per-directory
 scan cache keyed by directory mtime; a later run reuses unchanged directories
 (`cache_hits` in the JSON report) while `--refresh-cache` rebuilds and
-`--no-cache` disables it. Nothing is ever deleted: `-D/--delete-files` exits 1
+`--no-cache` disables it. `-Z FILE` (or `--prehash-cache FILE`) keeps a JSON
+partial-hash cache keyed by path, size and mtime so a warm `find dup` run reuses
+unchanged prefix hashes; stale entries are rehashed and a corrupt cache is
+rebuilt rather than trusted, keeping output identical to a cold run. Nothing is
+ever deleted: `-D/--delete-files` exits 1
 with a clear message. Exit codes are `0` ok, `1` refused/runtime error, `2`
 usage error, `4` partial (some paths could not be scanned).
 
