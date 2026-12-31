@@ -226,6 +226,9 @@ engine. Checkbox items are independent unless marked "depends on".
       `similar`, `recent`, `similar-images`, `similar-videos`, `same-music`,
       `bad-extensions`, `video-optimizer`, `exif-remover` with Czkawka flags
       (`-d/-e/-E/-x/-P/-T/-R/-f`) and JSON output; delete flags refused.
+      `find dup -Z FILE` / `--prehash-cache FILE` reuses partial hashes across
+      runs via a path+size+mtime keyed JSON cache that rebuilds stale or
+      corrupt entries.
 - [x] **AN-04** Duplicate finder algorithms beyond size+BLAKE3 (rmlint/fclones/jdupes)
       and format-header checks for `find broken`. Covered: `find dup -s
       size|partial|hash`, `--partial-bytes`, `--same-basename`, `--max-size`;

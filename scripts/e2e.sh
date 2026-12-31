@@ -1081,6 +1081,19 @@ assert same["total_files"] == 0, same
 assert c1["cache_hits"] == 0 and c2["cache_hits"] >= 1, (c1["cache_hits"], c2["cache_hits"])
 assert len(c2["groups"]) == len(c1["groups"])
 PY2
+"$BIN" find dup -d "$FIND_DIR" --json > "$TMP/find-cold.json"
+"$BIN" find dup -d "$FIND_DIR" -Z "$TMP/prehash.json" --json > "$TMP/find-prehash-1.json"
+"$BIN" find dup -d "$FIND_DIR" --prehash-cache "$TMP/prehash.json" --json > "$TMP/find-prehash-2.json"
+printf 'not a valid cache' > "$TMP/prehash-corrupt.json"
+"$BIN" find dup -d "$FIND_DIR" -Z "$TMP/prehash-corrupt.json" --json > "$TMP/find-prehash-3.json"
+python3 - "$TMP/find-cold.json" "$TMP/find-prehash-1.json" "$TMP/find-prehash-2.json" "$TMP/find-prehash-3.json" "$TMP/prehash.json" "$TMP/prehash-corrupt.json" <<'PY3'
+import json, sys
+cold, p1, p2, p3 = [json.load(open(p)) for p in sys.argv[1:5]]
+assert cold == p1 == p2 == p3, (cold, p1, p2, p3)
+for cache_path in sys.argv[5:7]:
+    cache = json.load(open(cache_path))
+    assert cache["version"] == 1 and len(cache["entries"]) >= 2, cache
+PY3
 "$BIN" find dup -d "$FIND_DIR" -R --json > "$TMP/find-dup-norec.json"
 python3 - "$TMP/find-dup-norec.json" <<'PY'
 import json, sys

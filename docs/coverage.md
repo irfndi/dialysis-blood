@@ -53,8 +53,8 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | Win11Debloat / WinUtil reference lists | 5 | 3 | 0 | 0 | 2 | 100.0% | 100.0% |
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
-| CLI compatibility — Czkawka (czkawka_cli) | 21 | 18 | 1 | 0 | 2 | 100.0% | 97.4% |
-| **Overall** | **352** | **281** | **26** | **0** | **45** | **100.0%** | **95.8%** |
+| CLI compatibility — Czkawka (czkawka_cli) | 21 | 19 | 0 | 0 | 2 | 100.0% | 100.0% |
+| **Overall** | **352** | **282** | **25** | **0** | **45** | **100.0%** | **95.9%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -515,7 +515,7 @@ Verified by `scripts/dropin-e2e.sh` on Linux and under Wine (`--wine`).
 
 | Upstream item | Our status | Our category / path | Milestone / note |
 |---|---|---|---|
-| dup | Covered | find dup | size/partial/BLAKE3 hash stages, `--same-basename`, per-directory scan cache |
+| dup | Covered | find dup | size/partial/BLAKE3 hash stages, `--same-basename`, per-directory scan cache, `-Z` prehash cache |
 | empty-folders | Covered | find empty-folders | read-only list |
 | big | Covered | find big | `-m/--minimal-file-size`, `-n/--number-of-files` |
 | disk-usage | Covered | find disk-usage | `--depth` |
@@ -533,7 +533,7 @@ Verified by `scripts/dropin-e2e.sh` on Linux and under Wine (`--wine`).
 | Common flags `-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f` | Covered | find | `DEFAULT` and `$TRASH` macros match both separators on Windows |
 | Per-tool flags `-m`, `-n`, `-A`, `-s`, `--days`, `--depth` | Covered | find | `-s size/partial/hash`, `--partial-bytes`, `--max-file-size` |
 | `-D` / `--delete-files` action strings | Excluded | — | `find` is read-only; exit 1 with a clear refusal (AN-07) |
-| `-Z` prehash cache | Partial | find dup | per-directory scan cache (`--use-cache` / `--cache-file`); not Czkawka's prehash format |
+| `-Z` prehash cache | Covered | find dup | JSON partial-hash cache keyed by path+size+mtime (`-Z` / `--prehash-cache FILE`); warm runs reuse prefixes, stale/corrupt entries are rehashed/rebuilt, output byte-identical to a cold run |
 | `-J` smallest/biggest sort mode | Covered | find big | `-J`/`--smallest` orders matches smallest-first instead of biggest-first; `-n` limit still applies |
 | Binary name `czkawka_cli` | Excluded | — | invoke `dialysis find <tool>`; no alias is shipped |
 
