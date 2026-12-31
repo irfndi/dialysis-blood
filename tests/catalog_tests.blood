@@ -265,6 +265,99 @@ test "system commands require opt-in and preview exact commands" {
     }
 }
 
+test "homebrew cleanup and autoremove preview exact opt-in commands" {
+    let cats = app.catalog.categories_for(app.platform.Platform.MacOs)
+    let cleanup = app.catalog.Category { id: "".clone(), title: "".clone(), tier: 0u8, default_on: false, privilege: "".clone(), description: "".clone(), roots: [], procs: [], is_command: false, command: "".clone() }
+    let found_cleanup = false
+    let found_autoremove = false
+    for c in cats.clone() {
+        if c.id == "system.brew.cleanup" {
+            found_cleanup = true
+            cleanup = c.clone()
+            assert c.is_command
+            assert c.privilege == "system"
+            assert c.command == "brew cleanup --prune=all"
+        }
+        if c.id == "system.brew" {
+            found_autoremove = true
+            assert c.is_command
+            assert c.command == "brew autoremove"
+        }
+    }
+    assert found_cleanup && found_autoremove
+    let base = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+    let sys_opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: true, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+    let defaults = app.cleaner.select_categories(base.clone(), cats.clone())
+    for c in defaults.cats {
+        assert c.id != "system.brew" && c.id != "system.brew.cleanup"
+    }
+    let chosen = app.cleaner.select_categories(sys_opts.clone(), cats)
+    let seen_cleanup = false
+    let seen_autoremove = false
+    for c in chosen.cats {
+        if c.id == "system.brew.cleanup" {
+            seen_cleanup = true
+            assert c.command == "brew cleanup --prune=all"
+            assert !c.command.contains(" -y") && !c.command.contains("--noconfirm")
+        }
+        if c.id == "system.brew" {
+            seen_autoremove = true
+            assert c.command == "brew autoremove"
+            assert !c.command.contains(" -y") && !c.command.contains("--noconfirm")
+        }
+    }
+    assert seen_cleanup && seen_autoremove
+    assert app.cleaner.command_opt_in_flag(cleanup.clone()) == "--system"
+    assert !app.cleaner.command_opt_in_ok(cleanup.clone(), base)
+    assert app.cleaner.command_opt_in_ok(cleanup, sys_opts)
+}
+
+test "docker prune gates on --docker and --yes and previews df before prune" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-docker")?
+        defer t.close()?
+        let home = t.path()
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        let preview_opts = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: true, only: [], skip: [], categories: ["system.docker.prune".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let preview = app.cleaner.perform_clean(preview_opts, home.clone(), state.clone())
+        let seen_df = false
+        let seen_prune = false
+        for item in preview.report.items {
+            assert !item.path.contains(" -f") && !item.path.contains(" -y")
+            if item.path == "docker system df" { seen_df = true; assert item.status == "dry-run" }
+            if item.path == "docker system prune" { seen_prune = true; assert item.status == "dry-run" }
+        }
+        assert seen_df && seen_prune
+        for c in preview.report.categories {
+            if c.id == "system.docker.prune" {
+                assert c.status == "planned"
+                assert c.reason == "docker system df; docker system prune"
+            }
+        }
+        let gated_opts = app.cleaner.CleanOpts { dry_run: false, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: true, only: [], skip: [], categories: ["system.docker.prune".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let gated = app.cleaner.perform_clean(gated_opts, home, state)
+        assert gated.exit_code == 4u8
+        let skipped_cat = false
+        for c in gated.report.categories {
+            if c.id == "system.docker.prune" {
+                skipped_cat = true
+                assert c.status == "skipped"
+                assert c.reason.contains("--docker --yes")
+            }
+        }
+        assert skipped_cat
+        let skipped_item = false
+        for it in gated.report.items {
+            if it.category == "system.docker.prune" {
+                assert it.status == "skipped"
+                skipped_item = true
+            }
+        }
+        assert skipped_item
+    }
+}
+
 test "symlinks inside allow-listed caches are skipped, not refused" {
     if !std.os.linux() { return }
     provide { std.sys.Host, std.os.Libc } {

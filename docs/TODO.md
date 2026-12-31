@@ -69,7 +69,9 @@ engine. Checkbox items are independent unless marked "depends on".
       never `-y`/`--noconfirm`.
 - [x] **LX-13** `system.flatpak` (`flatpak uninstall --unused`), `system.snap`
       (report old revisions + opt-in `snap remove --revision`), `system.docker`
-      (`docker system df` report; prune behind `--docker`), `system.nix`
+      (`docker system df` report; `system.docker.prune` behind `--docker --yes`,
+      previewing `docker system df` then `docker system prune` and reporting the
+      df output before pruning), `system.nix`
       (`nix-collect-garbage --delete-older-than 30d`).
 - [x] **LX-14** `logs.user`: allow-listed known app logs only; leave unknown
       files alone. (BleachBit, mole linux)
@@ -188,7 +190,9 @@ engine. Checkbox items are independent unless marked "depends on".
 - [x] **MAC-07** `optimize`: `/Library/Caches` opt-in `system.caches`
       category, QuickLook cache refresh, DNS flush report-only, SQLite VACUUM
       only for an explicit validated `--vacuum PATH`.
-- [x] **MAC-08** `brew autoremove`; never `slim` without separate design.
+- [x] **MAC-08** `brew cleanup --prune=all` (`system.brew.cleanup`) and
+      `brew autoremove` (`system.brew`), opt-in with `--system`, exact command
+      preview, never `-y`; never `slim` without separate design.
 
 ## P3 — cross-platform analyze / find / uninstall (M5)
 

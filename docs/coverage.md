@@ -41,20 +41,20 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | mole-macOS (main) | 23 | 22 | 0 | 0 | 1 | 100.0% | 100.0% |
 | mole-Linux | 39 | 38 | 1 | 0 | 0 | 100.0% | 98.7% |
 | mole-Windows | 23 | 18 | 5 | 0 | 0 | 100.0% | 89.1% |
-| BleachBit (109 cleaners) | 109 | 92 | 3 | 0 | 14 | 100.0% | 98.4% |
+| BleachBit (109 cleaners) | 109 | 93 | 2 | 0 | 14 | 100.0% | 98.9% |
 | BCUninstaller / Revo leftover rules | 31 | 14 | 7 | 0 | 10 | 100.0% | 83.3% |
 | cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 100.0% | 75.0% |
 | CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 100.0% | 66.7% |
 | Czkawka / Krokiet | 19 | 19 | 0 | 0 | 0 | 100.0% | 100.0% |
 | Stacer | 6 | 4 | 2 | 0 | 0 | 100.0% | 83.3% |
 | gdu / dust / dua-cli | 9 | 9 | 0 | 0 | 0 | 100.0% | 100.0% |
-| Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
+| Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 11 | 0 | 0 | 0 | 100.0% | 100.0% |
 | Pearcleaner / AppCleaner | 6 | 4 | 0 | 0 | 2 | 100.0% | 100.0% |
 | Win11Debloat / WinUtil reference lists | 5 | 3 | 0 | 0 | 2 | 100.0% | 100.0% |
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 18 | 1 | 0 | 2 | 100.0% | 97.4% |
-| **Overall** | **352** | **279** | **28** | **0** | **45** | **100.0%** | **95.4%** |
+| **Overall** | **352** | **281** | **26** | **0** | **45** | **100.0%** | **95.8%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -211,7 +211,7 @@ Windows-only; the count is the Windows-host funnel result.
 | deepscan — Deep scan [any] | Excluded | — | whole-home regex deep scan of project/tooling dirs and arbitrary backups; not an allow-listed cache |
 | discord — Discord [any] | Covered | cache.electron | caches only; cookies/history excluded |
 | dnf — DNF [linux] | Covered | system.dnf | LX-12 opt-in |
-| docker — Docker Desktop [any] | Partial | system.docker, system.docker.prune | CLI df report + prune opt-in |
+| docker — Docker Desktop [any] | Covered | system.docker, system.docker.prune | CLI df report; prune behind --docker --yes after reporting df (Docker Desktop VM data stays with its CLI) |
 | easytag — EasyTAG [unix] | Covered | cache.apps | opt-in cache |
 | elinks — ELinks [linux] | Covered | report.privacy | report-only history/cookies; deletion excluded |
 | emesene — emesene [linux] | Covered | cache.apps | opt-in cache dirs; chat logs excluded |
@@ -425,8 +425,8 @@ Windows-only; the count is the Windows-host funnel result.
 | Flatpak `uninstall --unused` | Covered | system.flatpak | LX-13 opt-in exact command |
 | Snap old revisions | Covered | system.snap | LX-13 reports revisions + opt-in remove --revision |
 | Nix garbage collection | Covered | system.nix | LX-13 opt-in exact command |
-| Docker prune | Covered | system.docker, system.docker.prune | report by default; prune with --docker |
-| Homebrew `cleanup --prune=all` + autoremove | Partial | cache.devtools, system.brew | cache path + opt-in brew autoremove |
+| Docker prune | Covered | system.docker, system.docker.prune | report by default; prune with --docker --yes after reporting df |
+| Homebrew `cleanup --prune=all` + autoremove | Covered | cache.devtools, system.brew.cleanup, system.brew | cache path + opt-in exact commands (never -y) |
 | Scoop cache + cleanup | Covered | cache.scoop | scoop cache path |
 | Winget temp | Covered | cache.winget | %TEMP%\WinGet |
 | Chocolatey cache | Covered | cache.choco | cache path |

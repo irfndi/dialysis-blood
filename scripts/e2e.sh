@@ -441,7 +441,51 @@ python3 - "$DOCKER_OUT" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 paths = [i["path"] for i in d["items"] if i["status"] == "dry-run"]
+assert "docker system df" in paths, paths
 assert "docker system prune" in paths, paths
+assert all(" -f" not in p and " -y" not in p for p in paths), paths
+PY
+
+# Docker prune: explicit --docker/--yes gate, df reported before pruning.
+FAKE_DOCKER_BIN="$TMP/fake-docker-bin"
+mkdir -p "$FAKE_DOCKER_BIN"
+cat > "$FAKE_DOCKER_BIN/docker" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
+case "$1 $2" in
+  "system df")
+    printf 'TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE\n'
+    printf 'Images          3         1         1.2GB     0.9GB (75%%)\n'
+    ;;
+  "system prune")
+    printf 'Total reclaimed space: 0B\n'
+    ;;
+esac
+FAKE
+chmod +x "$FAKE_DOCKER_BIN/docker"
+export FAKE_DOCKER_LOG="$TMP/fake-docker.log"
+GATE_OUT="$TMP/docker-gate.json"
+set +e
+PATH="$FAKE_DOCKER_BIN:$PATH" "$BIN" clean --json --docker --only system.docker.prune < /dev/null > "$GATE_OUT"
+gate_code=$?
+set -e
+[ "$gate_code" = "3" ] || fail "docker prune without --yes exit $gate_code (want 3)"
+[ ! -s "$FAKE_DOCKER_LOG" ] || fail "docker ran without --yes"
+PRUNE_OUT="$TMP/docker-prune.json"
+PATH="$FAKE_DOCKER_BIN:$PATH" "$BIN" clean --yes --json --docker --only system.docker.prune > "$PRUNE_OUT"
+python3 - "$PRUNE_OUT" "$FAKE_DOCKER_LOG" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+log = open(sys.argv[2]).read().splitlines()
+assert log and log[-1] == "system prune", log
+assert log.count("system prune") == 1 and log.count("system df") >= 1, log
+assert all(a in ("system df", "system prune") for a in log), log
+prune_items = [i for i in d["items"] if i["category"] == "system.docker.prune"]
+assert [i["path"] for i in prune_items] == ["docker system df", "docker system prune"], prune_items
+assert prune_items[0]["status"] == "report" and "Images" in prune_items[0]["reason"], prune_items
+assert prune_items[1]["status"] == "removed", prune_items
+cat = [c for c in d["categories"] if c["id"] == "system.docker.prune"][0]
+assert "df:" in cat["reason"] and "Images" in cat["reason"], cat
 PY
 
 # 9. drop-in aliases (mo, mole, bleachbit), rule corpus loader, timeout/signal codes
