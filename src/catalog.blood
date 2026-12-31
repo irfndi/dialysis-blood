@@ -2140,12 +2140,25 @@ fn macos_categories() -> Vec<Category> {
     })
 
     cats.push(Category {
+        id: "system.brew.cleanup"
+        title: "System · Homebrew cleanup"
+        tier: 2u8
+        default_on: false
+        privilege: "system"
+        description: "brew cleanup --prune=all (opt-in with --system; exact command shown; never passes -y)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "brew cleanup --prune=all"
+    })
+
+    cats.push(Category {
         id: "system.brew"
         title: "System · Homebrew autoremove"
         tier: 2u8
         default_on: false
         privilege: "system"
-        description: "brew autoremove (opt-in with --system; exact command shown)"
+        description: "brew autoremove (opt-in with --system; exact command shown; never passes -y)"
         roots: []
         procs: []
         is_command: true

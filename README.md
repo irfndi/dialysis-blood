@@ -612,7 +612,7 @@ and never delete.
 | `system.snap` | off (B) | Reports disabled revisions; `--system` removes each with `sudo -n snap remove <name> --revision <rev>` | S |
 | `system.nix` | off (B) | `sudo -n nix-collect-garbage --delete-older-than 30d` behind `--system` | S |
 | `system.docker` | off (B) | Report-only `docker system df` behind `--docker` | R |
-| `system.docker.prune` | off (B) | `docker system prune` behind `--docker` (no `-y`/`-f`) | S |
+| `system.docker.prune` | off (B) | `docker system prune` behind `--docker --yes` (reports `docker system df` first; never passes `-y`/`-f`) | S |
 
 Unknown `~/.cache` directories and everything outside the declared roots are
 reported under "not cleaned" and left untouched.
@@ -658,7 +658,8 @@ device names.
 | `cache.ai_versions` | off (B) | Claude Code / Cursor Agent old version dirs, keeping active symlink target and newest | U |
 | `logs.user` | off (B) | Allow-listed app log directories only | U |
 | `xcode_archives` | off (B) | `~/Library/Developer/Xcode/Archives` (opt-in; may hold release builds) | U |
-| `system.brew` | off (B) | `brew autoremove` behind `--system` | S |
+| `system.brew.cleanup` | off (B) | `brew cleanup --prune=all` behind `--system` (no `-y`) | S |
+| `system.brew` | off (B) | `brew autoremove` behind `--system` (no `-y`) | S |
 | `report.snapshots` | off (B) | Report-only APFS/Time Machine local snapshot list (`tmutil listlocalsnapshots /`) | R |
 | `tmp.user` | on | Own files older than 7 days in `/private/tmp` and `DARWIN_USER_CACHE_DIR` | U |
 | `trash` | on | `~/.Trash` (volume trashes under `/Volumes/*/.Trashes` are never touched) | U |

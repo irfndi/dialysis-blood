@@ -291,14 +291,14 @@ fn run_exact_command(cmd_text: str) -> (bool, str, bool, bool) needs { std.sys.P
     (true, out.stdout.clone(), ok, false)
 }
 
-fn command_opt_in_flag(cat: app.catalog.Category) -> str {
+pub fn command_opt_in_flag(cat: app.catalog.Category) -> str {
     if cat.id == "recycle_bin" || cat.id == "system.snap" || cat.id.starts_with("report.") { return "" }
     if cat.id == "cache.go.build" || cat.id == "cache.go.mod" { return "" }
     if cat.id == "system.docker.prune" { return "--docker" }
     "--system".clone()
 }
 
-fn command_opt_in_ok(cat: app.catalog.Category, opts: CleanOpts) -> bool {
+pub fn command_opt_in_ok(cat: app.catalog.Category, opts: CleanOpts) -> bool {
     if cat.id == "recycle_bin" || cat.id == "system.snap" || cat.id.starts_with("report.") { return true }
     if cat.id == "cache.go.build" || cat.id == "cache.go.mod" { return true }
     if cat.id == "system.docker.prune" { return opts.docker }
@@ -375,9 +375,65 @@ fn run_snap_category(cat: app.catalog.Category, opts: CleanOpts, state_dir: str,
     (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: removed, status, reason }, code)
 }
 
+fn run_docker_prune(mut pending: Vec<app.history.HistoryEntry>, cat: app.catalog.Category, opts: CleanOpts, state_dir: str, run_id: str, ts: str, mut report_items: Vec<app.catalog.ItemResult>) -> (CategoryResult, u8) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if !opts.docker {
+        let reason = "needs opt-in (--docker): docker system prune".clone()
+        record_command_item(mut pending, mut report_items, cat.clone(), opts, state_dir, run_id, ts, "".clone(), "skipped".clone(), reason.clone())
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason }, 4u8)
+    }
+    if opts.dry_run {
+        record_command_item(mut pending, mut report_items, cat.clone(), opts.clone(), state_dir.clone(), run_id.clone(), ts.clone(), "docker system df".clone(), "dry-run".clone(), "report before prune".clone())
+        record_command_item(mut pending, mut report_items, cat.clone(), opts.clone(), state_dir.clone(), run_id.clone(), ts.clone(), "docker system prune".clone(), "dry-run".clone(), "command".clone())
+        let reason = "docker system df; docker system prune".clone()
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 2u64, status: "planned".clone(), reason }, 0u8)
+    }
+    if !opts.yes {
+        let reason = "needs opt-in (--docker --yes): docker system prune".clone()
+        record_command_item(mut pending, mut report_items, cat.clone(), opts, state_dir, run_id, ts, "".clone(), "skipped".clone(), reason.clone())
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason }, 4u8)
+    }
+    let (df_ran, df_out, df_ok, df_tmo) = run_exact_command("docker system df".clone())
+    if df_tmo {
+        let reason = "docker timed out".clone()
+        record_command_item(mut pending, mut report_items, cat.clone(), opts, state_dir, run_id, ts, "docker system df".clone(), "timeout".clone(), reason.clone())
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "timeout".clone(), reason }, 124u8)
+    }
+    if !df_ran {
+        let reason = "docker not available".clone()
+        record_command_item(mut pending, mut report_items, cat.clone(), opts, state_dir, run_id, ts, "".clone(), "skipped".clone(), reason.clone())
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 0u64, status: "skipped", reason }, 4u8)
+    }
+    let df_text = if df_ok { flatten_output(df_out) } else { "docker system df failed".clone() }
+    record_command_item(mut pending, mut report_items, cat.clone(), opts.clone(), state_dir.clone(), run_id.clone(), ts.clone(), "docker system df".clone(), "report".clone(), df_text.clone())
+    let (ran, _stdout, ok, timed_out) = run_exact_command("docker system prune".clone())
+    if timed_out {
+        let reason = "docker timed out".clone()
+        record_command_item(mut pending, mut report_items, cat.clone(), opts, state_dir, run_id, ts, "docker system prune".clone(), "timeout".clone(), reason.clone())
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 1u64, status: "timeout".clone(), reason }, 124u8)
+    }
+    if !ran {
+        let reason = "docker not available".clone()
+        record_command_item(mut pending, mut report_items, cat.clone(), opts, state_dir, run_id, ts, "".clone(), "skipped".clone(), reason.clone())
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 1u64, status: "skipped", reason }, 4u8)
+    }
+    if !ok {
+        let reason = "docker failed (needs elevation)".clone()
+        record_command_item(mut pending, mut report_items, cat.clone(), opts, state_dir, run_id, ts, "docker system prune".clone(), "skipped".clone(), reason.clone())
+        return (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 1u64, status: "skipped", reason }, 4u8)
+    }
+    record_command_item(mut pending, mut report_items, cat.clone(), opts, state_dir, run_id, ts, "docker system prune".clone(), "removed".clone(), "docker system prune".clone())
+    let reason = "docker system prune (df: ".clone()
+    reason.push(df_text.clone())
+    reason.push(")".clone())
+    (CategoryResult { id: cat.id.clone(), title: cat.title.clone(), tier: cat.tier, bytes: 0u64, items: 1u64, status: "removed", reason }, 0u8)
+}
+
 fn run_command_category(mut pending: Vec<app.history.HistoryEntry>, cat: app.catalog.Category, opts: CleanOpts, home: str, state_dir: str, run_id: str, ts: str, mut report_items: Vec<app.catalog.ItemResult>) -> (CategoryResult, u8) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     if cat.id == "system.snap" {
         return run_snap_category(cat, opts, state_dir, run_id, ts, mut report_items, mut pending)
+    }
+    if cat.id == "system.docker.prune" {
+        return run_docker_prune(mut pending, cat, opts, state_dir, run_id, ts, mut report_items)
     }
     let flag = command_opt_in_flag(cat.clone())
     if !flag.is_empty() && !command_opt_in_ok(cat.clone(), opts) {
