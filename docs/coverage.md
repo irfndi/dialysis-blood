@@ -407,7 +407,7 @@ Windows-only; the count is the Windows-host funnel result.
 |---|---|---|---|
 | Interactive tree + tree navigation | Covered | analyze --interactive | line-driven tree browser with apparent/disk sizes |
 | Treemap | Covered | analyze --treemap | proportional text treemap bars |
-| Parallel scan / apparent vs disk size | Covered | analyze | apparent, allocated disk blocks and hardlink-deduped totals; bounded parallel breadth-first walk (`--threads N`, pool default) with deterministic ordering and a serial fallback |
+| Parallel scan / apparent vs disk size | Covered | analyze | apparent, allocated disk blocks and hardlink-deduped totals; bounded parallel breadth-first walk (`--threads N`, pool default) with deterministic ordering and a serial fallback; throttled stderr progress (`--progress`/`--quiet`), streamed text sections, and SIGINT/SIGTERM partial report with non-zero exit |
 | Mark-for-delete then execute (dua) | Covered | analyze --interactive | `m N` marks, `u N` unmarks, `d` moves marked entries through the validator to Trash |
 | Cross-filesystem guard | Covered | safety model | same-device check |
 | JSON output | Covered | analyze --json | M1 |

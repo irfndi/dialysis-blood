@@ -184,6 +184,71 @@ grep -q '(disk ' "$TMP/analyze-tree.txt"
 grep -q '%' "$TMP/analyze-treemap.txt"
 head -n 1 "$TMP/analyze.csv" | grep -q '^path,kind,bytes,disk_bytes'
 grep -q 'Dialysis tree' "$TMP/analyze-interactive.txt"
+# 5a. progress on stderr, --quiet, streamed text sections, and interrupted partial output
+LARGE="$TMP/large-home"
+python3 - "$LARGE" <<'PY'
+import os, sys
+root = sys.argv[1]
+for i in range(150):
+    d = os.path.join(root, "d%03d" % i)
+    os.makedirs(d, exist_ok=True)
+    for j in range(100):
+        with open(os.path.join(d, "f%03d.bin" % j), "wb") as fh:
+            fh.write(b"x" * (1 + (i + j) % 24))
+PY
+"$BIN" analyze "$LARGE" --threads 1 --progress --top 2 --largest 1 --no-color > "$TMP/analyze-progress.txt" 2> "$TMP/analyze-progress.err"
+grep -q 'entries visited' "$TMP/analyze-progress.err" || fail "analyze --progress wrote no progress"
+grep -q 'elapsed ' "$TMP/analyze-progress.err" || fail "analyze --progress lacks elapsed time"
+grep -q 'Dialysis analyze' "$TMP/analyze-progress.txt" || fail "analyze text report missing"
+"$BIN" analyze "$LARGE" --top 2 --no-color > "$TMP/analyze-noprogress.txt" 2> "$TMP/analyze-noprogress.err"
+[ ! -s "$TMP/analyze-noprogress.err" ] || fail "analyze wrote progress without TTY or --progress"
+"$BIN" analyze "$LARGE" --progress --quiet --top 2 --no-color > "$TMP/analyze-quiet.txt" 2> "$TMP/analyze-quiet.err"
+[ ! -s "$TMP/analyze-quiet.err" ] || fail "analyze --quiet did not suppress progress"
+"$BIN" analyze "$LARGE" --progress --json --top 2 --largest 1 > "$TMP/analyze-progress.json" 2> "$TMP/analyze-progress-json.err"
+"$BIN" analyze "$LARGE" --json --top 2 --largest 1 > "$TMP/analyze-quiet.json" 2>/dev/null
+cmp "$TMP/analyze-progress.json" "$TMP/analyze-quiet.json" || fail "analyze --json output changed with --progress"
+python3 - "$TMP/analyze-progress.json" <<'PY'
+import json, sys
+a = json.load(open(sys.argv[1]))
+assert a["command"] == "analyze" and a["scan_status"] == "complete", a
+PY
+grep -q 'entries visited' "$TMP/analyze-progress-json.err" || fail "analyze --json --progress wrote no stderr progress"
+python3 - "$BIN" "$LARGE" "$TMP" <<'PY'
+import os, signal, subprocess, sys, time
+binp, root, tmp = sys.argv[1], sys.argv[2], sys.argv[3]
+for sig in (signal.SIGINT, signal.SIGTERM):
+    tag = "int" if sig == signal.SIGINT else "term"
+    outp = os.path.join(tmp, "analyze-" + tag + ".out")
+    errp = os.path.join(tmp, "analyze-" + tag + ".err")
+    out = open(outp, "wb")
+    err = open(errp, "wb")
+    p = subprocess.Popen([binp, "analyze", root, "--threads", "1", "--progress", "--top", "3", "--largest", "2", "--no-color"], stdout=out, stderr=err)
+    deadline = time.time() + 10
+    saw = False
+    while time.time() < deadline:
+        if os.path.getsize(errp) > 0:
+            saw = True
+            break
+        if p.poll() is not None:
+            break
+        time.sleep(0.001)
+    if not saw or p.poll() is not None:
+        p.kill()
+        p.wait()
+        out.close(); err.close()
+        print("analyze finished before signal could be delivered", file=sys.stderr)
+        sys.exit(1)
+    p.send_signal(sig)
+    rc = p.wait(timeout=10)
+    out.close(); err.close()
+    if rc == 0:
+        print("analyze exited 0 after signal " + tag, file=sys.stderr)
+        sys.exit(1)
+PY
+grep -q 'Dialysis analyze' "$TMP/analyze-int.out" || fail "interrupted analyze printed no partial report"
+grep -q 'interrupted' "$TMP/analyze-int.out" || fail "interrupted analyze report is not marked interrupted"
+grep -q 'Dialysis analyze' "$TMP/analyze-term.out" || fail "SIGTERM analyze printed no partial report"
+grep -q 'interrupted' "$TMP/analyze-term.out" || fail "SIGTERM analyze report is not marked interrupted"
 # 5b. read-only archive browsing: uncompressed sizes, largest members, corrupt handling
 ARCHIVE_HOME="$TMP/home-archives"
 python3 - "$ARCHIVE_HOME" <<'PY'
