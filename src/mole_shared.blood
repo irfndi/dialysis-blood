@@ -92,7 +92,7 @@ pub fn validate_target(path: str, root: str, home: str, entries: Vec<str>) -> (b
     (true, "")
 }
 
-pub fn delete_candidate(path: str, root: str, home: str, permanent: bool, entries: Vec<str>) -> (bool, str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+pub fn delete_candidate(path: str, root: str, home: str, permanent: bool, entries: Vec<str>) -> (bool, str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let check = validate_target(path.clone(), root.clone(), home.clone(), entries)
     if !check.0 { return (false, check.1.clone()) }
     if permanent {

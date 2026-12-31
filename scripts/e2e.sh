@@ -1307,4 +1307,151 @@ lst = json.load(open(os.path.join(tmp, "sched-race-list.json")))
 assert lst["count"] == 20, lst["count"]
 PY
 
+# 13. undo journal: Trash-routed removals are recorded and restorable
+UNDO_HOME="$TMP/home-undo"
+UNDO_STATE="$TMP/state-undo"
+python3 - "$UNDO_HOME" <<'PYUNDO'
+import os, sys
+home = sys.argv[1]
+def write(rel, data):
+    p = os.path.join(home, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "wb") as f:
+        f.write(data.encode() if isinstance(data, str) else data)
+plist = "<plist><dict><key>CFBundleIdentifier</key><string>com.example.%s</string><key>CFBundleExecutable</key><string>%s</string></dict></plist>"
+write("Applications/Demo.app/Contents/Info.plist", plist % ("demo", "Demo"))
+write("Applications/Demo.app/Contents/MacOS/Demo", "#!/bin/sh\n")
+write("Applications/Other.app/Contents/Info.plist", plist % ("other", "Other"))
+PYUNDO
+export DIALYSIS_TEST_ROOT="$UNDO_HOME"
+export DIALYSIS_STATE_DIR="$UNDO_STATE"
+"$BIN" uninstall Demo --yes --json > "$TMP/undo-uninstall.json" || fail "undo fixture uninstall failed"
+[ ! -e "$UNDO_HOME/Applications/Demo.app" ] || fail "uninstall left the demo app bundle"
+[ -f "$UNDO_STATE/undo.jsonl" ] || fail "uninstall did not write the undo journal"
+"$BIN" undo --json > "$TMP/undo-list.json" || fail "dialysis undo list failed"
+python3 - "$TMP/undo-list.json" "$UNDO_STATE" "$UNDO_HOME" <<'PYLIST'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+assert d["command"] == "undo" and d["restored"] == 0 and d["failed"] == 0, d
+assert len(d["items"]) == 1, d["items"]
+it = d["items"][0]
+assert it["status"] == "available", it
+assert it["id"].startswith("undo-"), it
+assert it["path"] == os.path.join(sys.argv[3], "Applications/Demo.app"), it
+assert it["trash_path"].startswith(os.path.join(sys.argv[3], ".local/share/Trash/files")), it
+rows = [json.loads(l) for l in open(os.path.join(sys.argv[2], "undo.jsonl")) if l.strip()]
+assert len(rows) == 1 and rows[0]["schema_version"] == 1, rows
+assert rows[0]["path"] == it["path"] and rows[0]["trash_path"] == it["trash_path"] and rows[0]["ts"], rows
+PYLIST
+UN_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["items"][0]["id"])' "$TMP/undo-list.json")"
+UN_TRASH="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["items"][0]["trash_path"])' "$TMP/undo-list.json")"
+"$BIN" undo --id "$UN_ID" --dry-run --json > "$TMP/undo-dry.json" || fail "dialysis undo --dry-run"
+python3 - "$TMP/undo-dry.json" "$UNDO_HOME" <<'PYDRY'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+assert d["dry_run"] is True and d["restored"] == 0 and d["failed"] == 0, d
+assert d["items"][0]["status"] == "dry-run", d["items"]
+assert not os.path.exists(os.path.join(sys.argv[2], "Applications/Demo.app")), "dry-run restored the app"
+PYDRY
+[ -e "$UN_TRASH" ] || fail "dry-run removed the trash copy"
+"$BIN" undo --id "$UN_ID" --json > "$TMP/undo-real.json" || fail "dialysis undo --id failed"
+python3 - "$TMP/undo-real.json" "$UNDO_HOME" "$UN_TRASH" <<'PYREAL'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+assert d["restored"] == 1 and d["refused"] == 0 and d["failed"] == 0, d
+assert d["items"][0]["status"] == "restored", d["items"]
+app = os.path.join(sys.argv[2], "Applications/Demo.app")
+assert os.path.isfile(os.path.join(app, "Contents/Info.plist")), "app bundle not restored"
+assert not os.path.exists(sys.argv[3]), "trash copy still present after restore"
+info = os.path.join(sys.argv[2], ".local/share/Trash/info/Demo.app.trashinfo")
+assert not os.path.exists(info), "trashinfo sidecar still present after restore"
+PYREAL
+set +e
+"$BIN" undo --id "$UN_ID" --json > "$TMP/undo-again.json"; code=$?
+set -e
+[ "$code" = "3" ] || fail "already restored undo exit $code (want 3)"
+python3 - "$TMP/undo-again.json" <<'PYAGAIN'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["refused"] == 1 and d["restored"] == 0, d
+assert d["items"][0]["reason"] == "already restored", d["items"]
+PYAGAIN
+set +e
+"$BIN" undo --id undo-does-not-exist --json > "$TMP/undo-unknown.json"; code=$?
+set -e
+[ "$code" = "1" ] || fail "unknown undo id exit $code (want 1)"
+grep -q "unknown undo id" "$TMP/undo-unknown.json" || fail "unknown undo id reason missing"
+
+# refuses when the destination exists and keeps both copies untouched
+"$BIN" uninstall Other --yes --json > "$TMP/undo-uninstall2.json" || fail "undo conflict fixture uninstall failed"
+"$BIN" undo --json > "$TMP/undo-list2.json" || fail "undo list after second removal"
+OTHER_ID="$(python3 - "$TMP/undo-list2.json" <<'PYOTHER'
+import json, sys
+d = json.load(open(sys.argv[1]))
+pick = [i for i in d["items"] if i["status"] == "available" and i["path"].endswith("Other.app")]
+assert pick, d["items"]
+print(pick[0]["id"])
+PYOTHER
+)"
+OTHER_TRASH="$(python3 - "$TMP/undo-list2.json" <<'PYOTHER2'
+import json, sys
+d = json.load(open(sys.argv[1]))
+pick = [i for i in d["items"] if i["status"] == "available" and i["path"].endswith("Other.app")]
+print(pick[0]["trash_path"])
+PYOTHER2
+)"
+mkdir -p "$UNDO_HOME/Applications/Other.app/Contents"
+printf 'replacement' > "$UNDO_HOME/Applications/Other.app/Contents/marker.txt"
+set +e
+"$BIN" undo --id "$OTHER_ID" --json > "$TMP/undo-conflict.json"; code=$?
+set -e
+[ "$code" = "3" ] || fail "destination-exists undo exit $code (want 3)"
+python3 - "$TMP/undo-conflict.json" "$UNDO_HOME" "$OTHER_TRASH" <<'PYCONFLICT'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+assert d["refused"] == 1 and d["restored"] == 0, d
+assert d["items"][0]["reason"] == "destination exists", d["items"]
+marker = os.path.join(sys.argv[2], "Applications/Other.app/Contents/marker.txt")
+assert os.path.isfile(marker), "refused restore overwrote the destination"
+assert os.path.exists(sys.argv[3]), "refused restore lost the trash copy"
+PYCONFLICT
+
+# empty journal lists cleanly; unreadable journal fails closed
+EMPTY_HOME="$TMP/home-undo-empty"
+mkdir -p "$EMPTY_HOME"
+DIALYSIS_TEST_ROOT="$EMPTY_HOME" DIALYSIS_STATE_DIR="$TMP/state-undo-empty" "$BIN" undo --json > "$TMP/undo-empty.json" || fail "empty undo journal list failed"
+python3 - "$TMP/undo-empty.json" <<'PYEMPTY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["items"] == [] and d["failed"] == 0, d
+PYEMPTY
+CORRUPT_HOME="$TMP/home-undo-corrupt"
+CORRUPT_STATE="$TMP/state-undo-corrupt"
+mkdir -p "$CORRUPT_HOME" "$CORRUPT_STATE"
+printf 'not-json\n' > "$CORRUPT_STATE/undo.jsonl"
+set +e
+DIALYSIS_TEST_ROOT="$CORRUPT_HOME" DIALYSIS_STATE_DIR="$CORRUPT_STATE" "$BIN" undo --json > "$TMP/undo-corrupt.json"; code=$?
+set -e
+[ "$code" = "1" ] || fail "corrupt undo journal exit $code (want 1)"
+[ "$(cat "$CORRUPT_STATE/undo.jsonl")" = "not-json" ] || fail "corrupt undo journal was overwritten"
+
+# an unwritable undo journal rolls the Trash move back (fail closed)
+BAD_HOME="$TMP/home-undo-badstate"
+BAD_STATE="$TMP/undo-bad-state-file"
+python3 - "$BAD_HOME" <<'PYBAD'
+import os, sys
+home = sys.argv[1]
+p = os.path.join(home, "Applications/Bad.app/Contents/Info.plist")
+os.makedirs(os.path.dirname(p), exist_ok=True)
+open(p, "w").write("<plist><dict><key>CFBundleIdentifier</key><string>com.example.bad</string><key>CFBundleExecutable</key><string>Bad</string></dict></plist>")
+PYBAD
+printf 'not a directory' > "$BAD_STATE"
+set +e
+DIALYSIS_TEST_ROOT="$BAD_HOME" DIALYSIS_STATE_DIR="$BAD_STATE" "$BIN" uninstall Bad --yes --json > "$TMP/undo-bad.json" 2> "$TMP/undo-bad.err"
+bad_code=$?
+set -e
+[ "$bad_code" = "3" ] || fail "unwritable undo journal uninstall exit $bad_code (want 3)"
+[ -f "$BAD_HOME/Applications/Bad.app/Contents/Info.plist" ] || fail "unwritable undo journal did not roll back the Trash move"
+grep -q "cannot record undo entry" "$TMP/undo-bad.json" || fail "unwritable undo journal refusal reason missing"
+
 echo "e2e: PASS"

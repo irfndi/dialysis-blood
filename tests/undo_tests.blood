@@ -1,0 +1,211 @@
+namespace app.undo_tests
+
+fn j(base: str, rel: str) -> str {
+    app.platform.join(app.platform.host(), base, rel.clone())
+}
+
+fn write_file(path: str, body: str) needs { std.sys.Fs } {
+    app.support.write_text_file(path.clone(), body.clone())
+}
+
+fn present(path: str) -> bool needs { std.sys.Fs } {
+    let st = try { std.sys.Fs.lstat(path.clone())? } catch { _ => return false }
+    true
+}
+
+fn trash_dirs(home: str) -> (str, str) needs { std.sys.Fs } {
+    let files = j(j(home.clone(), ".local".clone()), "share/Trash/files".clone())
+    let info = j(j(home.clone(), ".local".clone()), "share/Trash/info".clone())
+    let _ = try { std.sys.Fs.make_dir_all(files.clone())? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.Fs.make_dir_all(info.clone())? } catch { std.sys.IoError { .. } => () }
+    (files, info)
+}
+
+fn seed_trashed(home: str, name: str, body: str) -> (str, str, str) needs { std.sys.Fs } {
+    let (files, info) = trash_dirs(home.clone())
+    let original = j(j(home.clone(), "Applications".clone()), name.clone())
+    let dest = j(files, name.clone())
+    let info_name = name.clone()
+    info_name.push(".trashinfo")
+    let info_file = j(info, info_name.clone())
+    write_file(dest.clone(), body.clone())
+    let body = "[Trash Info]\nPath=".clone()
+    body.push(original.clone())
+    write_file(info_file.clone(), body)
+    (original, dest, info_file)
+}
+
+test "undo journal records a trash move and restores the round trip" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-undo")?
+        defer t.close()?
+        let home = j(t.path(), "home".clone())
+        let state = j(t.path(), "state".clone())
+        let (files, info) = trash_dirs(home.clone())
+        let original = j(j(home.clone(), "Applications".clone()), "Demo.app".clone())
+        let dest = j(files.clone(), "Demo.app".clone())
+        let info_file = j(info.clone(), "Demo.app.trashinfo".clone())
+        write_file(dest.clone(), "bundle".clone())
+        let body = "[Trash Info]\nPath=".clone()
+    body.push(original.clone())
+    write_file(info_file.clone(), body)
+        let (ok, id) = app.undo.record_trash(state.clone(), original.clone(), dest.clone(), info_file.clone())
+        assert ok
+        assert id.starts_with("undo-")
+        let (jok, entries) = app.undo.read_journal(state.clone())
+        assert jok
+        assert entries.len() == 1u64
+        let e = entries[0].clone()
+        assert e.schema_version == app.undo.SCHEMA_VERSION
+        assert e.status == "trashed"
+        assert e.path == original
+        assert e.trash_path == dest
+        assert !e.ts.is_empty()
+        let listed = app.undo.list_report(state.clone())
+        assert listed.failed == 0u64 && listed.refused == 0u64
+        assert listed.items.len() == 1u64 && listed.items[0].status == "available"
+        let dry = app.undo.restore_entry(state.clone(), home.clone(), id.clone(), true)
+        assert dry.dry_run && dry.restored == 0u64 && dry.failed == 0u64
+        assert dry.items[0].status == "dry-run"
+        assert !present(original.clone()) && present(dest.clone())
+        let real = app.undo.restore_entry(state.clone(), home.clone(), id.clone(), false)
+        assert real.restored == 1u64 && real.refused == 0u64 && real.failed == 0u64
+        assert real.items[0].status == "restored"
+        assert present(original.clone()) && !present(dest.clone())
+        assert !present(info_file.clone())
+        let text = try { std.sys.Fs.read_text(original.clone())? } catch { _ => "".clone() }
+        assert text == "bundle"
+        let (_, after) = app.undo.read_journal(state.clone())
+        assert after.len() == 1u64 && after[0].status == "restored"
+        assert !after[0].restored_ts.is_empty()
+        let listed2 = app.undo.list_report(state.clone())
+        assert listed2.items[0].status == "restored"
+        let again = app.undo.restore_entry(state.clone(), home.clone(), id.clone(), false)
+        assert again.refused == 1u64 && again.restored == 0u64
+        assert again.items[0].reason == "already restored"
+    }
+}
+
+test "undo restore refuses when the destination exists and keeps the trash copy" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-undo-exists")?
+        defer t.close()?
+        let home = j(t.path(), "home".clone())
+        let state = j(t.path(), "state".clone())
+        let (original, dest, info_file) = seed_trashed(home.clone(), "Demo.app".clone(), "trashed".clone())
+        let (ok, id) = app.undo.record_trash(state.clone(), original.clone(), dest.clone(), info_file.clone())
+        assert ok
+        write_file(original.clone(), "new file".clone())
+        let r = app.undo.restore_entry(state.clone(), home.clone(), id.clone(), false)
+        assert r.restored == 0u64 && r.refused == 1u64 && r.failed == 0u64
+        assert r.items[0].reason == "destination exists"
+        let text = try { std.sys.Fs.read_text(original.clone())? } catch { _ => "".clone() }
+        assert text == "new file"
+        assert present(dest.clone()) && present(info_file.clone())
+        let dry = app.undo.restore_entry(state.clone(), home.clone(), id.clone(), true)
+        assert dry.refused == 1u64 && dry.dry_run
+    }
+}
+
+test "undo restore refuses unknown ids, missing trash copies and unsafe paths" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-undo-refuse")?
+        defer t.close()?
+        let home = j(t.path(), "home".clone())
+        let state = j(t.path(), "state".clone())
+        let (original, dest, info_file) = seed_trashed(home.clone(), "Demo.app".clone(), "trashed".clone())
+        let (ok, id) = app.undo.record_trash(state.clone(), original.clone(), dest.clone(), info_file.clone())
+        assert ok
+        let unknown = app.undo.restore_entry(state.clone(), home.clone(), "undo-nope".clone(), false)
+        assert unknown.failed == 1u64 && unknown.restored == 0u64
+        assert unknown.items[0].reason == "unknown undo id"
+        let _ = try { std.sys.Fs.remove(dest.clone())? } catch { _ => () }
+        let missing = app.undo.restore_entry(state.clone(), home.clone(), id.clone(), false)
+        assert missing.failed == 1u64 && missing.items[0].reason == "trash copy missing"
+        let (ok2, id2) = app.undo.record_trash(state.clone(), original.clone(), j(t.path(), "outside/elsewhere".clone()), "".clone())
+        assert ok2
+        let outside = app.undo.restore_entry(state.clone(), home.clone(), id2.clone(), false)
+        assert outside.refused == 1u64 && outside.items[0].reason == "trash path outside trash root"
+    }
+}
+
+test "undo journal fails closed on malformed rows and future schema versions" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-undo-failclosed")?
+        defer t.close()?
+        let home = j(t.path(), "home".clone())
+        let state = j(t.path(), "state".clone())
+        let _ = try { std.sys.Fs.make_dir_all(state.clone())? } catch { std.sys.IoError { .. } => () }
+        app.support.write_text_file(app.undo.journal_path(state.clone()), "not json\n".clone())
+        let (ok, entries) = app.undo.read_journal(state.clone())
+        assert !ok && entries.len() == 0u64
+        let listed = app.undo.list_report(state.clone())
+        assert listed.failed == 1u64 && listed.items[0].status == "failed"
+        let (recorded, _) = app.undo.record_trash(state.clone(), j(home.clone(), "a".clone()), j(home.clone(), ".local/share/Trash/files/a".clone()), "".clone())
+        assert !recorded
+        let text = try { std.sys.Fs.read_text(app.undo.journal_path(state.clone()))? } catch { _ => "".clone() }
+        assert text == "not json\n"
+        let future = "{\"schema_version\":99,\"id\":\"undo-1\",\"ts\":\"t\",\"path\":\"/home/a\",\"trash_path\":\"/home/.local/share/Trash/files/a\",\"status\":\"trashed\"}\n".clone()
+        app.support.write_text_file(app.undo.journal_path(state.clone()), future.clone())
+        let (ok2, _) = app.undo.read_journal(state.clone())
+        assert !ok2
+        let restored = app.undo.restore_entry(state.clone(), home.clone(), "undo-1".clone(), false)
+        assert restored.failed == 1u64 && restored.restored == 0u64
+        let same = try { std.sys.Fs.read_text(app.undo.journal_path(state.clone()))? } catch { _ => "".clone() }
+        assert same == future
+    }
+}
+
+test "undo journal decodes legacy rows with defaults and keeps ids unique" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-undo-legacy")?
+        defer t.close()?
+        let state = j(t.path(), "state".clone())
+        let _ = try { std.sys.Fs.make_dir_all(state.clone())? } catch { std.sys.IoError { .. } => () }
+        let legacy = "{\"id\":\"undo-legacy\",\"ts\":\"2026-01-01T00:00:00Z\",\"path\":\"/home/me/a\",\"trash_path\":\"/home/me/.local/share/Trash/files/a\"}\n".clone()
+        app.support.write_text_file(app.undo.journal_path(state.clone()), legacy.clone())
+        let (ok, entries) = app.undo.read_journal(state.clone())
+        assert ok && entries.len() == 1u64
+        assert entries[0].schema_version == app.undo.SCHEMA_VERSION
+        assert entries[0].status == "trashed"
+        assert entries[0].restored_ts.is_empty()
+        let home = j(t.path(), "home".clone())
+        let (ok1, id1) = app.undo.record_trash(state.clone(), j(home.clone(), "one".clone()), j(home.clone(), ".local/share/Trash/files/one".clone()), "".clone())
+        let (ok2, id2) = app.undo.record_trash(state.clone(), j(home.clone(), "two".clone()), j(home.clone(), ".local/share/Trash/files/two".clone()), "".clone())
+        assert ok1 && ok2
+        assert id1 != id2
+        let (_, all) = app.undo.read_journal(state.clone())
+        assert all.len() == 3u64
+        let lines = try { std.sys.Fs.read_text(app.undo.journal_path(state.clone()))? } catch { _ => "".clone() }
+        assert lines.lines().len() == 3u64
+    }
+}
+
+test "undo journal cannot be written to an unwritable state path and move_to_trash rolls back" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-undo-unwritable")?
+        defer t.close()?
+        if app.platform.host() == .Windows {
+            assert true
+        } else {
+            let home = j(t.path(), "home".clone())
+            let state_file = j(t.path(), "state-as-file".clone())
+            write_file(state_file.clone(), "not a dir".clone())
+            let original = j(j(home.clone(), "Downloads".clone()), "setup.exe".clone())
+            write_file(original.clone(), "MZ".clone())
+            let (ok, reason) = app.catalog.move_to_trash_in_state(original.clone(), home.clone(), state_file.clone())
+            assert !ok && reason == "cannot record undo entry"
+            assert present(original.clone())
+            let (ok2, why) = app.catalog.move_to_trash_in_state(original.clone(), home.clone(), j(t.path(), "state".clone()))
+            assert ok2 && why.is_empty()
+            assert !present(original.clone())
+            let (jok, entries) = app.undo.read_journal(j(t.path(), "state".clone()))
+            assert jok && entries.len() == 1u64
+            assert entries[0].status == "trashed"
+            assert present(entries[0].trash_path.clone())
+            let restored = app.undo.restore_entry(j(t.path(), "state".clone()), home.clone(), entries[0].id.clone(), false)
+            assert restored.restored == 1u64 && restored.failed == 0u64 && restored.refused == 0u64
+            assert present(original.clone())
+        }
+    }
+}

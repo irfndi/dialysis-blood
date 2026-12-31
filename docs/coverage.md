@@ -49,12 +49,12 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | Stacer | 6 | 4 | 2 | 0 | 0 | 100.0% | 83.3% |
 | gdu / dust / dua-cli | 9 | 9 | 0 | 0 | 0 | 100.0% | 100.0% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
-| Pearcleaner / AppCleaner | 6 | 3 | 1 | 0 | 2 | 100.0% | 87.5% |
+| Pearcleaner / AppCleaner | 6 | 4 | 0 | 0 | 2 | 100.0% | 100.0% |
 | Win11Debloat / WinUtil reference lists | 5 | 3 | 0 | 0 | 2 | 100.0% | 100.0% |
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 18 | 1 | 0 | 2 | 100.0% | 97.4% |
-| **Overall** | **352** | **267** | **40** | **0** | **45** | **100.0%** | **93.5%** |
+| **Overall** | **352** | **268** | **39** | **0** | **45** | **100.0%** | **93.6%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -439,7 +439,7 @@ Windows-only; the count is the Windows-host funnel result.
 | Package receipt lookup (/private/var/db/receipts) | Excluded | — | system admin path under /private/var; not required for user-scope removal |
 | Spotlight supplemental search | Excluded | — | bundle identifiers from Info.plist drive the leftover map; no Spotlight query needed |
 | Reverse-path (orphan) lookup | Covered | uninstall --orphans | scans leftover location map, matches owned entries against installed apps, Trash by default with --yes |
-| Undo history / restore | Partial | uninstall (Trash) | removals are routed to ~/.Trash by default; no dedicated in-app undo journal |
+| Undo history / restore | Covered | undo, uninstall (Trash) | schema-versioned `undo.jsonl` journal records every Trash move (source path, Trash copy, timestamp); `dialysis undo` lists and restores, refusing when the destination exists or the Trash copy is gone |
 | Sensitive path skip list | Covered | uninstall, safety | keychains, cookies, messages, mail, Safari, accounts, address book, .ssh and .gnupg are never candidates |
 
 ## Win11Debloat / WinUtil reference lists

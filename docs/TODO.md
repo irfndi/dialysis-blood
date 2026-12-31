@@ -224,6 +224,12 @@ engine. Checkbox items are independent unless marked "depends on".
       (trash by default, `--permanent` opt-in; collision-safe trash names).
       `analyze --interactive` also supports dua-style mark/unmark/delete through
       the validator (`m N`, `u N`, `d`).
+      Trash-routed removals are recorded in a schema-versioned undo journal
+      (`undo.jsonl` under the state dir: source path, Trash copy, timestamp);
+      `dialysis undo [--id ID] [--dry-run] [--json]` lists and restores from
+      the Trash back to the original path, refusing when the destination exists
+      or the entry is already restored, and rolling the move back when the
+      journal cannot be written.
 
 ## P4 — rule engine and infrastructure (M6)
 
