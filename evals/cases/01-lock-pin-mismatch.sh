@@ -17,13 +17,13 @@ python3 - "$work/package.lock" <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-assert 'refs/tags/v0.0.25' in s, "package.lock does not pin v0.0.25 on main"
-open(p, "w").write(s.replace('refs/tags/v0.0.25', 'refs/tags/v0.0.24', 1))
+assert 'refs/tags/v0.0.28' in s, "package.lock does not pin v0.0.28 on main"
+open(p, "w").write(s.replace('refs/tags/v0.0.28', 'refs/tags/v0.0.27', 1))
 PY
 
 run_capture "$EVAL_TMP/fetch.log" bash -c "cd '$work' && blood pkg fetch"
 if [ "$status" -eq 0 ]; then
-  eval_fail "expected blood pkg fetch to reject the stale v0.0.24 pin"
+  eval_fail "expected blood pkg fetch to reject the stale v0.0.27 pin"
 fi
 grep -q "exceeds its package.blood edge" "$EVAL_TMP/fetch.log" || {
   cat "$EVAL_TMP/fetch.log" >&2
@@ -42,7 +42,7 @@ grep -q -- "--fix" "$EVAL_TMP/check.log" || {
 # --fix refreshes the pin to the installed toolchain.
 run_capture "$EVAL_TMP/fix.log" bash -c "cd '$work' && bash scripts/check-lock.sh --fix"
 [ "$status" -eq 0 ] || { cat "$EVAL_TMP/fix.log" >&2; eval_fail "check-lock.sh --fix did not repair the lock"; }
-grep -q 'refs/tags/v0.0.25' "$work/package.lock" || eval_fail "--fix did not restore the v0.0.25 pin"
+grep -q 'refs/tags/v0.0.28' "$work/package.lock" || eval_fail "--fix did not restore the v0.0.28 pin"
 
 # The repo as checked in must pass the checker.
 run_capture "$EVAL_TMP/clean.log" bash "$REPO_ROOT/scripts/check-lock.sh"

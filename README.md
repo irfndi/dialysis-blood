@@ -254,7 +254,7 @@ Publishing to `microsoft/winget-pkgs` is a manual step requiring a fork and PR.
 
 ### Build from source
 
-Requires Blood 0.0.21 or newer (verified with 0.0.25) and Clang 16+.
+Requires Blood 0.0.21 or newer (verified with 0.0.28) and Clang 16+.
 The installer below fetches the current Blood release.
 
 ```sh
@@ -265,7 +265,7 @@ blood build -o dialysis
 ./dialysis --version
 ```
 
-The checked-in `package.lock` is current for Blood 0.0.25. `blood pkg lock`
+The checked-in `package.lock` is current for Blood 0.0.28. `blood pkg lock`
 resolves the `tui`/`terminal` packages against the Blood repo and rewrites the
 pinned commits there when your Blood version points at different package
 revisions (0.0.21 rewrites all 9 pins); that is a local lock refresh, not a
