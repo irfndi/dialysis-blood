@@ -49,6 +49,15 @@ engine. Checkbox items are independent unless marked "depends on".
       (mole linux)
 - [x] **LX-10** Game caches: Wine `.msi` files only; Steam/Lutris shaders are
       covered behind `--gpu-shaders`, Lutris installer cache is covered. (mole linux)
+- [x] **LX-20** Cross-platform GPU shader caches behind `--gpu-shaders`:
+      Linux Mesa (`~/.cache/mesa_shader_cache*`), RADV
+      (`~/.cache/radv_builtin_shaders*`), NVIDIA (`~/.nv/GLCache`,
+      `~/.cache/nvidia/GLCache`), Steam/Lutris and Chromium/Electron GPU leaves
+      (`GPUCache`, `GrShaderCache`, `GraphiteDawnCache`, `DawnGraphiteCache`,
+      `DawnWebGPUCache`, `ShaderCache`); Windows D3DSCache, NVIDIA DXCache,
+      AMD/Intel caches and Chromium/Electron leaves; macOS Metal compiler caches
+      and Chromium/Electron leaves under Application Support and browser
+      profiles. (mole macOS/Linux/Windows, BleachBit)
 - [x] **LX-11** Report `~/.cache/systemd-coredump`, `/var/lib/systemd/coredump`,
       `/var/crash`, `/var/log` (report-only). (Stacer, mole linux)
 

@@ -39,6 +39,104 @@ fn container_cache_root(rel: str) -> RootSpec { spec(15u8, "".clone(), rel) }
 fn group_container_cache_root(rel: str) -> RootSpec { spec(16u8, "".clone(), rel) }
 fn home_glob_root(rel: str) -> RootSpec { spec(17u8, "".clone(), rel) }
 fn env_glob_root(env: str, rel: str) -> RootSpec { spec(18u8, env, rel) }
+fn home_shader_root(rel: str) -> RootSpec { spec(19u8, "".clone(), rel) }
+fn env_shader_root(env: str, rel: str) -> RootSpec { spec(20u8, env, rel) }
+
+/// Chromium/Electron GPU shader cache leaf names shared by all platforms.
+pub fn gpu_shader_leaves() -> Vec<str> {
+    let v = Vec.new<str>()
+    v.push("GPUCache".clone())
+    v.push("GrShaderCache".clone())
+    v.push("GraphiteDawnCache".clone())
+    v.push("DawnGraphiteCache".clone())
+    v.push("DawnWebGPUCache".clone())
+    v.push("ShaderCache".clone())
+    v
+}
+
+fn push_gpu_leaf_roots(mut out: Vec<RootSpec>, base: str) {
+    for leaf in gpu_shader_leaves() {
+        let rel = base.clone()
+        if !rel.is_empty() { rel.push("/") }
+        rel.push(leaf.clone())
+        push_unique_root(mut out, home_root(rel))
+    }
+    let glob_base = base.clone()
+    glob_base.push("/*")
+    for leaf in gpu_shader_leaves() {
+        let rel = glob_base.clone()
+        rel.push("/")
+        rel.push(leaf.clone())
+        push_unique_root(mut out, home_glob_root(rel))
+    }
+}
+
+fn push_env_gpu_leaf_roots(mut out: Vec<RootSpec>, env: str, base: str) {
+    for leaf in gpu_shader_leaves() {
+        let rel = base.clone()
+        if !rel.is_empty() { rel.push("/") }
+        rel.push(leaf.clone())
+        push_unique_root(mut out, env_root(env.clone(), rel))
+    }
+    let glob_base = base.clone()
+    if !glob_base.is_empty() { glob_base.push("/") }
+    glob_base.push("*")
+    for leaf in gpu_shader_leaves() {
+        let rel = glob_base.clone()
+        rel.push("/")
+        rel.push(leaf.clone())
+        push_unique_root(mut out, env_glob_root(env.clone(), rel))
+    }
+}
+
+/// Linux GPU shader caches: Mesa/RADV/NVIDIA driver caches, Steam/Lutris
+/// shader caches and Chromium/Electron GPU leaves under ~/.config.
+pub fn linux_gpu_shader_roots() -> Vec<RootSpec> {
+    let out = Vec.new<RootSpec>()
+    push_unique_root(mut out, home_glob_root(".cache/mesa_shader_cache*".clone()))
+    push_unique_root(mut out, home_glob_root(".cache/radv_builtin_shaders*".clone()))
+    push_unique_root(mut out, home_root(".cache/nvidia/GLCache".clone()))
+    push_unique_root(mut out, home_root(".nv/GLCache".clone()))
+    push_unique_root(mut out, home_root(".cache/lutris/shaders".clone()))
+    push_unique_root(mut out, home_root(".local/share/Steam/steamapps/shadercache".clone()))
+    push_unique_root(mut out, home_shader_root(".config".clone()))
+    for b in [".config/google-chrome", ".config/chromium", ".config/BraveSoftware/Brave-Browser", ".config/microsoft-edge", ".config/vivaldi"] {
+        push_gpu_leaf_roots(mut out, b.clone())
+    }
+    out
+}
+
+/// Windows GPU shader caches: DirectX/NVIDIA/AMD/Intel driver caches,
+/// Chromium browser profile caches and Electron app caches.
+pub fn windows_gpu_shader_roots() -> Vec<RootSpec> {
+    let out = Vec.new<RootSpec>()
+    push_unique_root(mut out, env_root("LOCALAPPDATA".clone(), "D3DSCache".clone()))
+    push_unique_root(mut out, env_root("LOCALAPPDATA".clone(), "NVIDIA/DXCache".clone()))
+    push_unique_root(mut out, env_root("LOCALAPPDATA".clone(), "NVIDIA/GLCache".clone()))
+    push_unique_root(mut out, env_root("LOCALAPPDATA".clone(), "AMD/DxCache".clone()))
+    push_unique_root(mut out, env_root("LOCALAPPDATA".clone(), "Intel/ShaderCache".clone()))
+    push_unique_root(mut out, env_shader_root("APPDATA".clone(), "".clone()))
+    for b in ["Google/Chrome/User Data", "Microsoft/Edge/User Data", "BraveSoftware/Brave-Browser/User Data", "Chromium/User Data", "Vivaldi/User Data", "Opera Software/Opera Stable"] {
+        push_env_gpu_leaf_roots(mut out, "LOCALAPPDATA".clone(), b.clone())
+    }
+    for app_dir in ["Slack", "Code", "Cursor", "discord", "Microsoft/Teams", "Obsidian", "Signal", "Feishu", "Notion", "Trae", "opencode"] {
+        push_env_gpu_leaf_roots(mut out, "APPDATA".clone(), app_dir.clone())
+    }
+    out
+}
+
+/// macOS GPU shader caches: Metal compiler caches, Chromium/Electron GPU
+/// leaves under Application Support and known browser profile caches.
+pub fn macos_gpu_shader_roots() -> Vec<RootSpec> {
+    let out = Vec.new<RootSpec>()
+    push_unique_root(mut out, home_root("Library/Caches/com.apple.metal".clone()))
+    push_unique_root(mut out, home_root("Library/Caches/com.apple.MTLCompilerService".clone()))
+    push_unique_root(mut out, home_shader_root("Library/Application Support".clone()))
+    for b in ["Library/Application Support/Google/Chrome", "Library/Application Support/Google/Chrome Canary", "Library/Application Support/Google/Chrome Beta", "Library/Application Support/Microsoft Edge", "Library/Application Support/BraveSoftware/Brave-Browser", "Library/Application Support/Chromium", "Library/Application Support/Vivaldi"] {
+        push_gpu_leaf_roots(mut out, b.clone())
+    }
+    out
+}
 
 /// Selects the OS catalog using Blood's compile-time target detection.
 pub fn categories() -> Vec<Category> {
@@ -713,14 +811,8 @@ fn linux_categories() -> Vec<Category> {
         tier: 2u8
         default_on: false
         privilege: "user"
-        description: "Mesa, NVIDIA, Steam and Lutris shader caches (opt-in with --gpu-shaders)"
-        roots: [
-            home_root(".cache/mesa_shader_cache"),
-            home_root(".cache/mesa_shader_cache_db"),
-            home_root(".cache/nvidia"),
-            home_root(".cache/lutris/shaders"),
-            home_root(".local/share/Steam/steamapps/shadercache"),
-        ]
+        description: "Mesa, NVIDIA, Steam, Lutris and Chromium/Electron GPU shader caches (opt-in with --gpu-shaders)"
+        roots: linux_gpu_shader_roots()
         procs: []
         is_command: false
         command: ""
@@ -1408,16 +1500,25 @@ fn windows_categories() -> Vec<Category> {
         tier: 1u8
         default_on: true
         privilege: "user"
-        description: "WER reports, Squirrel staging, DirectX shader caches and Windows user temp caches"
+        description: "WER reports, Squirrel staging and Windows user temp caches"
         roots: [
             env_root("LOCALAPPDATA", "Microsoft/Windows/WER/ReportArchive"),
             env_root("LOCALAPPDATA", "Microsoft/Windows/WER/ReportQueue"),
             env_root("LOCALAPPDATA", "SquirrelTemp"),
-            env_root("LOCALAPPDATA", "D3DSCache"),
-            env_root("LOCALAPPDATA", "NVIDIA/DXCache"),
-            env_root("LOCALAPPDATA", "AMD/DxCache"),
-            env_root("LOCALAPPDATA", "Intel/ShaderCache"),
         ]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "gpu_shaders"
+        title: "GPU shader caches"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "DirectX/NVIDIA/AMD/Intel driver shader caches and Chromium/Electron GPU caches (opt-in with --gpu-shaders)"
+        roots: windows_gpu_shader_roots()
         procs: []
         is_command: false
         command: ""
@@ -1742,6 +1843,19 @@ fn macos_categories() -> Vec<Category> {
         privilege: "user"
         description: "VS Code and Cursor extension .obsolete markers only (installed extensions are untouched)"
         roots: [home_root(".vscode/extensions"), home_root(".cursor/extensions"), home_root(".vscode-oss/extensions")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "gpu_shaders"
+        title: "GPU shader caches"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Metal compiler caches and Chromium/Electron GPU shader caches (opt-in with --gpu-shaders)"
+        roots: macos_gpu_shader_roots()
         procs: []
         is_command: false
         command: ""
@@ -2201,6 +2315,18 @@ fn is_protected_app_dir(name: str) -> bool {
     false
 }
 
+fn expand_gpu_shader_app_dirs(mut out: Vec<str>, p: app.platform.Platform, base: str) needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(base.clone())? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.kind != .Dir { continue }
+        if is_protected_app_dir(e.name.clone()) { continue }
+        let child = app.platform.join(p.clone(), base.clone(), e.name.clone())
+        for leaf in gpu_shader_leaves() {
+            app.compat.push_unique(mut out, app.platform.join(p.clone(), child.clone(), leaf))
+        }
+    }
+}
+
 fn expand_app_support_caches(mut out: Vec<str>, base: str) needs { std.sys.Fs } {
     let entries = try { std.sys.Fs.list(base.clone())? } catch { std.sys.IoError { .. } => return }
     for e in entries {
@@ -2339,6 +2465,16 @@ pub fn expand_roots_in(cat: Category, home: str, p: app.platform.Platform) -> Ve
                 let d = env_dir(s.env.clone())
                 if d.is_empty() { continue }
                 expand_glob_in(mut out, p, d.clone(), s.rel.clone())
+            },
+            19u8 => {
+                let base = app.platform.join(p, home.clone(), s.rel.clone())
+                expand_gpu_shader_app_dirs(mut out, p, base)
+            },
+            20u8 => {
+                let d = env_dir(s.env.clone())
+                if d.is_empty() { continue }
+                let base = if s.rel.is_empty() { d.clone() } else { app.platform.join(p, d.clone(), s.rel.clone()) }
+                expand_gpu_shader_app_dirs(mut out, p, base)
             },
             _ => {}
         }

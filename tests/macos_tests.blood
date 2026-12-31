@@ -174,3 +174,40 @@ test "Pearcleaner reverse-path orphan lookup matches installed apps" {
         assert !joined.contains("login.keychain-db".clone())
     }
 }
+
+test "macOS GPU shader category expands Application Support, browser profile and Metal caches" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-mac-gpu")?
+        defer t.close()?
+        let home = t.path()
+        let dirs = [
+            "Library/Application Support/Slack/GPUCache",
+            "Library/Application Support/Cursor/GrShaderCache",
+            "Library/Application Support/Google/Chrome/Default/DawnGraphiteCache",
+            "Library/Application Support/Google/Chrome/Default/GPUCache",
+            "Library/Application Support/Google/Chrome/ShaderCache",
+            "Library/Application Support/Microsoft Edge/Default/GraphiteDawnCache",
+            "Library/Application Support/com.1password.1password/GPUCache",
+            "Library/Caches/com.apple.metal",
+        ]
+        for d in dirs {
+            std.sys.Fs.make_dir_all(app.catalog.join2(home.clone(), d.clone()))?
+        }
+        let cats = app.catalog.categories_for(.MacOs)
+        let gpu = app.catalog.find_category(cats, "gpu_shaders".clone())
+        assert gpu.is_some()
+        if gpu is .Some(c) {
+            assert c.tier == 2u8 && !c.default_on
+            let roots = app.catalog.expand_roots_in(c, home.clone(), .MacOs)
+            let joined = std.text.join(std.slice.to_vec(roots.clone()), "\n".clone())
+            assert joined.contains("Slack/GPUCache".clone())
+            assert joined.contains("Cursor/GrShaderCache".clone())
+            assert joined.contains("Google/Chrome/Default/DawnGraphiteCache".clone())
+            assert joined.contains("Google/Chrome/Default/GPUCache".clone())
+            assert joined.contains("Google/Chrome/ShaderCache".clone())
+            assert joined.contains("Microsoft Edge/Default/GraphiteDawnCache".clone())
+            assert joined.contains("com.apple.metal".clone())
+            assert !joined.contains("1password".clone())
+        }
+    }
+}

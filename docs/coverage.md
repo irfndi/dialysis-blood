@@ -38,7 +38,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 
 | Upstream corpus | Rows | Covered | Partial | Missing | Excluded | Actionable % | Weighted % |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| mole-macOS (main) | 23 | 21 | 1 | 0 | 1 | 100.0% | 97.7% |
+| mole-macOS (main) | 23 | 22 | 0 | 0 | 1 | 100.0% | 100.0% |
 | mole-Linux | 39 | 38 | 1 | 0 | 0 | 100.0% | 98.7% |
 | mole-Windows | 23 | 18 | 5 | 0 | 0 | 100.0% | 89.1% |
 | BleachBit (109 cleaners) | 109 | 92 | 3 | 0 | 14 | 100.0% | 98.4% |
@@ -54,7 +54,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 18 | 1 | 0 | 2 | 100.0% | 97.4% |
-| **Overall** | **352** | **278** | **29** | **0** | **45** | **100.0%** | **95.3%** |
+| **Overall** | **352** | **279** | **28** | **0** | **45** | **100.0%** | **95.4%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -112,7 +112,7 @@ Windows-only; the count is the Windows-host funnel result.
 | Project artifacts purge | Covered | purge | MAC-04: age, nested-repo, empty and deploy-key guards; reads `~/.config/mole/purge_paths` |
 | App uninstall + leftovers | Covered | uninstall | MAC-06: user .app bundles plus Pearcleaner-style leftover map (App Support, Caches, Containers, Group Containers, Preferences, Logs, Saved State, WebKit, HTTPStorages, LaunchAgents); system apps refused |
 | APFS/TM local snapshots advisory | Covered | report.snapshots | report-only tmutil list |
-| GPU shader caches | Partial | cache.app_support, cache.electron | Chromium GPUCache leaves under Application Support and Electron dirs are covered generically; no dedicated macOS GPU/Metal shader cache category |
+| GPU shader caches | Covered | gpu_shaders | opt-in `--gpu-shaders`: Metal compiler caches plus Chromium/Electron GPU leaves (`GPUCache`, `GrShaderCache`, `GraphiteDawnCache`, `DawnGraphiteCache`, `DawnWebGPUCache`, `ShaderCache`) across Application Support and browser profiles |
 | System caches /Library/Caches | Covered | system.caches | MAC-07: opt-in tier-2 category enabled with --system or --only system.caches |
 | optimize: QuickLook, DNS, SQLite vacuum | Covered | optimize | MAC-07: qlmanage cache refresh; DNS flush report-only (needs admin); SQLite VACUUM only with explicit validated --vacuum PATH |
 | slim: Intel-slice stripping | Excluded | — | requires codesign/Gatekeeper flow; out of scope |
@@ -132,7 +132,7 @@ Windows-only; the count is the Windows-host funnel result.
 | Thunderbird cache | Covered | cache.desktop | added |
 | Telegram cache | Covered | cache.telegram | LX-06 |
 | GNOME Software cache | Covered | cache.desktop | added |
-| GPU shaders: Mesa/NVIDIA/Steam/Lutris | Covered | gpu_shaders | opt-in --gpu-shaders |
+| GPU shaders: Mesa/NVIDIA/Steam/Lutris | Covered | gpu_shaders | opt-in --gpu-shaders; Mesa/RADV/NVIDIA GLCache, Steam/Lutris, Chromium/Electron GPU leaves |
 | Lutris installer cache | Covered | cache.devtools | added |
 | Wine downloads (.msi selector) | Covered | cache.wine | LX-10 opt-in .msi only |
 | yay / paru build caches | Covered | cache.package | opt-in |
@@ -173,7 +173,7 @@ Windows-only; the count is the Windows-host funnel result.
 | User logs | Covered | logs.user | opt-in allow-listed |
 | Browser caches | Covered | cache.browsers | M3 |
 | Application caches | Covered | cache.apps | opt-in |
-| GPU shader caches | Covered | cache.windows | DirectX/NVIDIA/AMD/Intel |
+| GPU shader caches | Covered | gpu_shaders | opt-in --gpu-shaders: DirectX/NVIDIA/AMD/Intel plus Chromium/Electron GPU leaves |
 | Office / OneDrive / Google Drive / Adobe / Autodesk | Covered | cache.apps | WIN-04; opt-in, expanded Office/Adobe/Drive leaves |
 | Gaming platform caches | Covered | cache.games | opt-in |
 | Game media (opt-in, age guard) | Covered | cache.game_media | WIN-04; --game-media, 90-day age guard, media extensions only |
@@ -349,7 +349,7 @@ Windows-only; the count is the Windows-host funnel result.
 | Downloads folder (opt-in) | Covered | downloads | opt-in category |
 | Windows Update Cleanup / SoftwareDistribution | Partial | report.windows | report-only |
 | Delivery Optimization cache | Partial | report.windows | report-only |
-| Thumbnail + DirectX shader cache | Covered | cache.explorer, cache.windows | M3 |
+| Thumbnail + DirectX shader cache | Covered | cache.explorer, gpu_shaders | M3; DirectX shader cache is under opt-in `--gpu-shaders` |
 | Windows Error Reporting archives | Covered | cache.windows, report.windows | M3 |
 | Windows.old / previous installation | Partial | report.windows | report-only |
 | Prefetch | Partial | report.windows | report-only |
