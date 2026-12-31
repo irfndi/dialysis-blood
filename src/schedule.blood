@@ -506,7 +506,7 @@ pub fn store_config(path: str, c: Config) -> bool needs { std.sys.Fs } {
 /// advisory lock on `<config>.lock`. Returns an invalid descriptor (`raw < 0`)
 /// when the lock cannot be taken (virtual filesystems or permission problems),
 /// letting the caller fall back to the atomic store instead of failing.
-pub fn acquire_config_lock(path: str) -> std.os.Fd needs { std.sys.Fs } {
+pub fn acquire_config_lock(path: str) -> std.os.Fd needs { std.sys.Fs, std.os.Libc } {
     let lock_path = path.clone()
     lock_path.push(".lock")
     let parent = std.path.parent(lock_path.clone()) catch { _ => "".clone() }
@@ -3210,7 +3210,7 @@ pub fn automation_rows(home: str) -> Vec<AutoRow> needs { std.sys.Fs, std.sys.Cl
     out
 }
 
-pub fn toggle_enabled_quiet(home: str, name: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+pub fn toggle_enabled_quiet(home: str, name: str) -> bool needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Env } {
     let lock = acquire_config_lock(config_path(home.clone()))
     defer release_config_lock(move lock)
     let loaded = load_config(home.clone())
