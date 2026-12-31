@@ -135,24 +135,55 @@ fn settings_active_toolchain(text: str) -> str {
     active
 }
 
-/// Shared `versions:<symlink>` guard. Mirrors the historical
-/// cache.ai_versions/rustup behaviour exactly: the newest directory and the
-/// active target are kept; a missing link keeps only the newest; a link that
-/// is not a symlink or escapes the root fails closed and keeps everything.
-pub fn versions_candidate_ok(root: str, home: str, name: str, link_arg: str) -> bool needs { std.sys.Fs } {
+struct VersionEntry {
+    name: str,
+    ns: i64,
+}
+
+/// How many newest version directories to keep in addition to the active one.
+/// Defaults to 1 and can be raised with DIALYSIS_KEEP_VERSIONS (clamped 1..64).
+fn keep_versions_count() -> u64 needs { std.sys.Env } {
+    let n: i64 = 1i64
+    if std.sys.Env.var("DIALYSIS_KEEP_VERSIONS".clone()) is .Some(v) {
+        let t = v.trim()
+        if !t.is_empty() {
+            let parsed = try { std.num.parse_i64(t.clone())? } catch { _ => 1i64 }
+            if parsed >= 1i64 { n = parsed }
+        }
+    }
+    if n > 64i64 { n = 64i64 }
+    n.to_u64()
+}
+
+/// Shared `versions:<symlink>` guard. Deterministically ranks version
+/// directories by mtime (name-descending tie-break), keeps the newest N
+/// (DIALYSIS_KEEP_VERSIONS, default 1) plus the active target; a missing link
+/// keeps only the newest N; a link that is not a symlink or escapes the root
+/// fails closed and keeps everything.
+pub fn versions_candidate_ok(root: str, home: str, name: str, link_arg: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    versions_candidate_ok_n(root, home, name, link_arg, keep_versions_count())
+}
+
+pub fn versions_candidate_ok_n(root: str, home: str, name: str, link_arg: str, keep_n: u64) -> bool needs { std.sys.Fs } {
     let entries = try { std.sys.Fs.list(root.clone())? } catch { std.sys.IoError { .. } => return false }
-    let newest = "".clone()
-    let newest_ns: i64 = -9223372036854775807i64
+    let dirs = Vec.new<VersionEntry>()
     for e in entries {
         if e.kind != .Dir { continue }
         let p = app.platform.join(app.platform.host(), root.clone(), e.name.clone())
         let st = try { std.sys.Fs.lstat(p)? } catch { std.sys.IoError { .. } => continue }
-        if st.modified.ns > newest_ns {
-            newest_ns = st.modified.ns
-            newest = e.name.clone()
-        }
+        dirs.push(VersionEntry { name: e.name.clone(), ns: st.modified.ns })
     }
-    if name == newest { return false }
+    dirs.sort_by { (a, b) -> std.Ordering => {
+        let c = b.ns.cmp(a.ns)
+        if c != .Equal { return c }
+        std.text.cmp(b.name.clone(), a.name.clone())
+    } }
+    let keep = if keep_n < 1u64 { 1u64 } else { keep_n }
+    let rank: u64 = 0
+    for d in dirs.clone() {
+        if rank < keep && d.name == name { return false }
+        rank += 1u64
+    }
     let link = expand_link_arg(link_arg.clone(), home.clone())
     if link.is_empty() { return false }
     if std.text.lower(link.clone()).ends_with(".toml") {
@@ -189,7 +220,7 @@ fn name_excluded(name: str, pattern: str) -> bool {
     app.safety.glob_match(p, n)
 }
 
-fn positive_matches(sel: Selector, name: str, root: str, home: str) -> bool needs { std.sys.Fs } {
+fn positive_matches(sel: Selector, name: str, root: str, home: str) -> bool needs { std.sys.Fs, std.sys.Env } {
     if sel.kind == "suffix" {
         let n = lower(name.clone())
         let s = lower(sel.arg.clone())
@@ -207,7 +238,7 @@ fn positive_matches(sel: Selector, name: str, root: str, home: str) -> bool need
 
 /// True when an entry name survives the selector list. Tool selectors are a
 /// rule-level precondition handled before scanning.
-pub fn candidate_allowed(sels: Vec<Selector>, name: str, root: str, home: str) -> bool needs { std.sys.Fs } {
+pub fn candidate_allowed(sels: Vec<Selector>, name: str, root: str, home: str) -> bool needs { std.sys.Fs, std.sys.Env } {
     if sels.len() == 0u64 { return true }
     let has_positive = false
     let matched_positive = false

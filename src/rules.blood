@@ -1484,7 +1484,7 @@ fn file_name_of(path: str) -> str {
     path[cut..path.len()].clone()
 }
 
-fn add_candidate(c: Collector, path: str, root: str, mut candidates: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) -> bool needs { std.sys.Fs } {
+fn add_candidate(c: Collector, path: str, root: str, mut candidates: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) -> bool needs { std.sys.Fs, std.sys.Env } {
     if c.selectors.len() > 0u64 {
         if !app.selectors.candidate_allowed(c.selectors.clone(), file_name_of(path.clone()), root.clone(), c.home.clone()) { return false }
     }
@@ -1527,7 +1527,7 @@ fn add_candidate(c: Collector, path: str, root: str, mut candidates: Vec<app.cat
     true
 }
 
-fn add_children(c: Collector, dir: str, root: str, pattern: str, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs } {
+fn add_children(c: Collector, dir: str, root: str, pattern: str, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs, std.sys.Env } {
     let p = app.platform.host()
     for e in list_dir(dir.clone()) {
         if !matches_pattern(e.name.clone(), pattern.clone()) { continue }
@@ -1536,7 +1536,7 @@ fn add_children(c: Collector, dir: str, root: str, pattern: str, mut cands: Vec<
     }
 }
 
-fn add_recursive(c: Collector, dir: str, root: str, pattern: str, depth: u64, max_depth: u64, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs } {
+fn add_recursive(c: Collector, dir: str, root: str, pattern: str, depth: u64, max_depth: u64, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs, std.sys.Env } {
     if depth > max_depth { return }
     let p = app.platform.host()
     for e in list_dir(dir.clone()) {
@@ -1551,7 +1551,7 @@ fn add_recursive(c: Collector, dir: str, root: str, pattern: str, depth: u64, ma
     }
 }
 
-fn add_glob_recursive(c: Collector, dir: str, root: str, pattern: str, depth: u64, max_depth: u64, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs } {
+fn add_glob_recursive(c: Collector, dir: str, root: str, pattern: str, depth: u64, max_depth: u64, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs, std.sys.Env } {
     if depth > max_depth { return }
     let p = app.platform.host()
     for e in list_dir(dir.clone()) {
@@ -1569,7 +1569,7 @@ fn add_glob_recursive(c: Collector, dir: str, root: str, pattern: str, depth: u6
     }
 }
 
-fn add_files_recursive(c: Collector, dir: str, root: str, depth: u64, max_depth: u64, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs } {
+fn add_files_recursive(c: Collector, dir: str, root: str, depth: u64, max_depth: u64, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs, std.sys.Env } {
     if depth > max_depth { return }
     let p = app.platform.host()
     for e in list_dir(dir.clone()) {
@@ -1582,7 +1582,7 @@ fn add_files_recursive(c: Collector, dir: str, root: str, depth: u64, max_depth:
     }
 }
 
-fn scan_pattern(c: Collector, base: str, root: str, pattern: str, matcher: str, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs } {
+fn scan_pattern(c: Collector, base: str, root: str, pattern: str, matcher: str, mut cands: Vec<app.catalog.Candidate>, mut refused: Vec<app.catalog.ItemResult>, mut whitelisted: Vec<app.catalog.ItemResult>) needs { std.sys.Fs, std.sys.Env } {
     if matcher == "walk_files" {
         add_files_recursive(c.clone(), base.clone(), root, 0u64, 6u64, mut cands, mut refused, mut whitelisted)
         return

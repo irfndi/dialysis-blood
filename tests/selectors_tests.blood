@@ -228,3 +228,40 @@ test "scan_rule skips process snapshots for rules without locking processes" {
         assert scan2.candidates.len() == 0u64
     }
 }
+
+test "versions selector keeps newest N deterministically" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-versions-keepn")?
+        defer t.close()?
+        let home = t.path()
+        let root = app.catalog.join2(home.clone(), ".local/share/claude/versions".clone())
+        for name in ["1.0".clone(), "2.0".clone(), "3.0".clone(), "4.0".clone()] {
+            let dir = app.catalog.join2(root.clone(), name.clone())
+            std.sys.Fs.make_dir_all(dir.clone())?
+            app.support.write_text_file(app.catalog.join2(dir, "payload.bin".clone()), "x".clone())
+        }
+        set_mtime(app.catalog.join2(root.clone(), "1.0".clone()), 1000000000i64)
+        set_mtime(app.catalog.join2(root.clone(), "2.0".clone()), 2000000000i64)
+        set_mtime(app.catalog.join2(root.clone(), "3.0".clone()), 3000000000i64)
+        set_mtime(app.catalog.join2(root.clone(), "4.0".clone()), 4000000000i64)
+        let bin = app.catalog.join2(home.clone(), ".local/bin/claude".clone())
+        let _ = try { std.sys.Fs.make_dir_all(app.catalog.join2(home.clone(), ".local/bin".clone()))? } catch { std.sys.IoError { .. } => () }
+        std.sys.Fs.symlink(app.catalog.join2(root.clone(), "1.0".clone()), bin.clone())?
+        assert app.selectors.versions_candidate_ok_n(root.clone(), home.clone(), "1.0".clone(), bin.clone(), 1u64) == false
+        assert app.selectors.versions_candidate_ok_n(root.clone(), home.clone(), "4.0".clone(), bin.clone(), 1u64) == false
+        assert app.selectors.versions_candidate_ok_n(root.clone(), home.clone(), "2.0".clone(), bin.clone(), 1u64)
+        assert app.selectors.versions_candidate_ok_n(root.clone(), home.clone(), "3.0".clone(), bin.clone(), 1u64)
+        assert app.selectors.versions_candidate_ok_n(root.clone(), home.clone(), "3.0".clone(), bin.clone(), 2u64) == false
+        assert app.selectors.versions_candidate_ok_n(root.clone(), home.clone(), "4.0".clone(), bin.clone(), 2u64) == false
+        assert app.selectors.versions_candidate_ok_n(root.clone(), home.clone(), "1.0".clone(), bin.clone(), 2u64) == false
+        assert app.selectors.versions_candidate_ok_n(root.clone(), home.clone(), "2.0".clone(), bin.clone(), 2u64)
+        let tie = app.catalog.join2(home.clone(), ".rustup/toolchains".clone())
+        std.sys.Fs.make_dir_all(app.catalog.join2(tie.clone(), "2.0".clone()))?
+        std.sys.Fs.make_dir_all(app.catalog.join2(tie.clone(), "2.1".clone()))?
+        set_mtime(app.catalog.join2(tie.clone(), "2.0".clone()), 5000000000i64)
+        set_mtime(app.catalog.join2(tie.clone(), "2.1".clone()), 5000000000i64)
+        let missing = app.catalog.join2(home.clone(), ".local/bin/missing".clone())
+        assert app.selectors.versions_candidate_ok_n(tie.clone(), home.clone(), "2.1".clone(), missing.clone(), 1u64) == false
+        assert app.selectors.versions_candidate_ok_n(tie.clone(), home.clone(), "2.0".clone(), missing.clone(), 1u64)
+    }
+}

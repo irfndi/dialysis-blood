@@ -730,6 +730,45 @@ fn linux_categories() -> Vec<Category> {
     })
 
     cats.push(Category {
+        id: "cache.pycache"
+        title: "Cache · Python bytecode"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Python __pycache__/*.pyc under top-level home directories, depth 8, skipping VCS/virtualenv trees (opt-in; source .py files never touched)"
+        roots: [home_glob_root("*")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.go.build"
+        title: "Cache · Go build cache"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "go clean -cache (opt-in via --only; exact command shown; never passes -y)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "go clean -cache"
+    })
+
+    cats.push(Category {
+        id: "cache.go.mod"
+        title: "Cache · Go module cache"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "go clean -modcache (opt-in via --only; exact command shown; never passes -y)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "go clean -modcache"
+    })
+
+    cats.push(Category {
         id: "logs.user"
         title: "Logs · known apps"
         tier: 2u8
@@ -1108,6 +1147,45 @@ fn windows_categories() -> Vec<Category> {
         procs: []
         is_command: false
         command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.pycache"
+        title: "Cache · Python bytecode"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Python __pycache__/*.pyc under top-level home directories, depth 8, skipping VCS/virtualenv trees (opt-in; source .py files never touched)"
+        roots: [home_glob_root("*")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.go.build"
+        title: "Cache · Go build cache"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "go clean -cache (opt-in via --only; exact command shown; never passes -y)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "go clean -cache"
+    })
+
+    cats.push(Category {
+        id: "cache.go.mod"
+        title: "Cache · Go module cache"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "go clean -modcache (opt-in via --only; exact command shown; never passes -y)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "go clean -modcache"
     })
 
     cats.push(Category {
@@ -1682,6 +1760,45 @@ fn macos_categories() -> Vec<Category> {
     })
 
     cats.push(Category {
+        id: "cache.pycache"
+        title: "Cache · Python bytecode"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Python __pycache__/*.pyc under top-level home directories, depth 8, skipping VCS/virtualenv trees (opt-in; source .py files never touched)"
+        roots: [home_glob_root("*")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.go.build"
+        title: "Cache · Go build cache"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "go clean -cache (opt-in via --only; exact command shown; never passes -y)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "go clean -cache"
+    })
+
+    cats.push(Category {
+        id: "cache.go.mod"
+        title: "Cache · Go module cache"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "go clean -modcache (opt-in via --only; exact command shown; never passes -y)"
+        roots: []
+        procs: []
+        is_command: true
+        command: "go clean -modcache"
+    })
+
+    cats.push(Category {
         id: "rustup_toolchains"
         title: "Toolchains · old Rust"
         tier: 2u8
@@ -2222,7 +2339,7 @@ pub fn owner_roots_for(p: app.platform.Platform, home: str) -> Vec<OwnerRoot> ne
     let cats = categories_for(p.clone())
     let idx: u64 = 0
     for c in cats {
-        if !c.is_command {
+        if !c.is_command && c.id != "cache.pycache" {
             for r in expand_roots_in(c.clone(), home.clone(), p.clone()) {
                 out.push(OwnerRoot { cat_idx: idx, root: r.clone() })
             }
@@ -2438,6 +2555,56 @@ fn is_game_media_name(name: str) -> bool {
     false
 }
 
+fn pycache_skip_dir(name: str) -> bool {
+    if name.starts_with(".") { return true }
+    let low = std.text.lower(name)
+    if low == "node_modules" || low == "target" || low == "venv" || low == "library" || low == "appdata" || low == "windows" || low == "$$recycle.bin" { return true }
+    false
+}
+
+fn collect_pycache(cur: str, depth: u64, home: str, whitelist: Vec<str>, cat_id: str, local_blocked: Vec<BlockedRoot>, mut candidates: Vec<Candidate>, mut refused: Vec<ItemResult>, mut whitelisted: Vec<ItemResult>) needs { std.sys.Fs } {
+    if depth > 8u64 { return }
+    let entries = try { std.sys.Fs.list(cur.clone())? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        let path = app.platform.join(app.platform.host(), cur.clone(), e.name.clone())
+        let st = try { std.sys.Fs.lstat(path.clone())? } catch { std.sys.IoError { .. } => continue }
+        if st.kind != .Dir { continue }
+        if e.name == "__pycache__" {
+            let files = try { std.sys.Fs.list(path.clone())? } catch { std.sys.IoError { .. } => continue }
+            for f in files {
+                let low = std.text.lower(f.name.clone())
+                if !low.ends_with(".pyc".clone()) { continue }
+                let cpath = app.platform.join(app.platform.host(), path.clone(), f.name.clone())
+                let fst = try { std.sys.Fs.lstat(cpath.clone())? } catch { std.sys.IoError { .. } => continue }
+                if fst.kind != .File { continue }
+                let blocked = blocked_reason(local_blocked.clone(), cpath.clone())
+                if !blocked.is_empty() {
+                    whitelisted.push(ItemResult { category: cat_id.clone(), path: cpath.clone(), bytes: 0u64, status: "skipped", reason: blocked })
+                    continue
+                }
+                if app.safety.is_whitelisted(cpath.clone(), whitelist.clone()) {
+                    whitelisted.push(ItemResult { category: cat_id.clone(), path: cpath.clone(), bytes: 0u64, status: "skipped", reason: "whitelisted".clone() })
+                    continue
+                }
+                let verdict = app.safety.validate_candidate(cpath.clone(), path.clone(), home.clone())
+                if !verdict.allowed {
+                    if verdict.reason == "candidate is a symlink" {
+                        whitelisted.push(ItemResult { category: cat_id.clone(), path: cpath.clone(), bytes: 0u64, status: "skipped", reason: "symlink (not followed)".clone() })
+                    } else {
+                        refused.push(ItemResult { category: cat_id.clone(), path: cpath.clone(), bytes: 0u64, status: "refused", reason: verdict.reason.clone() })
+                    }
+                    continue
+                }
+                let bytes = measure_path(cpath.clone())
+                candidates.push(Candidate { category: cat_id.clone(), path: cpath, root: path.clone(), bytes, kind: "file".clone() })
+            }
+            continue
+        }
+        if pycache_skip_dir(e.name.clone()) { continue }
+        collect_pycache(path, depth + 1u64, home.clone(), whitelist.clone(), cat_id.clone(), local_blocked.clone(), mut candidates, mut refused, mut whitelisted)
+    }
+}
+
 fn collect_game_media(root: str, cur: str, depth: u64, home: str, now_ns: i64, whitelist: Vec<str>, cat_id: str, mut candidates: Vec<Candidate>, mut refused: Vec<ItemResult>, mut whitelisted: Vec<ItemResult>) needs { std.sys.Fs } {
     if depth > 32u64 { return }
     let entries = try { std.sys.Fs.list(cur.clone())? } catch { std.sys.IoError { .. } => return }
@@ -2526,6 +2693,13 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, sco
             continue
         }
         if root_st.kind != .Dir { continue }
+        if cat.id == "cache.pycache" {
+            let root_name = app.compat.base_name(root.clone())
+            if root_name.starts_with(".") || pycache_skip_dir(root_name) { continue }
+            let pc_blocked = blocked_roots_under(blocked_roots.clone(), root.clone())
+            collect_pycache(root.clone(), 0u64, home.clone(), whitelist.clone(), cat.id.clone(), pc_blocked, mut candidates, mut refused, mut whitelisted)
+            continue
+        }
         if cat.id == "cache.game_media" {
             collect_game_media(root.clone(), root.clone(), 0u64, home.clone(), now_ns, whitelist.clone(), cat.id.clone(), mut candidates, mut refused, mut whitelisted)
             continue
