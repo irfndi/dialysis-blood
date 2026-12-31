@@ -418,6 +418,14 @@ pub fn run_rules_cmd(c: RulesCmd) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
                 l.push(": ")
                 l.push(r.reason.clone())
             }
+            if !r.unsupported.is_empty() {
+                l.push(" (unsupported:")
+                for u in r.unsupported.clone() {
+                    l.push(" ")
+                    l.push(u.clone())
+                }
+                l.push(")")
+            }
             l.push("\n")
             out_text(l)
             for t in r.targets {
