@@ -72,13 +72,18 @@ Every issue ends with a "How to reproduce from this issue" block. The generic
 shape is:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh | sh -s -- --version <pin from package.lock>
 export PATH="$HOME/.blood/bin:$PATH"
 git clone https://github.com/irfndi/dialysis-blood.git
 cd dialysis-blood
 git checkout <commit-from-issue>
+./scripts/with-pinned-blood.sh pkg fetch
 <exact command from the issue>
 ```
+
+The toolchain version is the first `refs/tags/vX.Y.Z` in `package.lock`; see
+“Build from source” in the README. `scripts/with-pinned-blood.sh` prints the
+exact install command when the pinned binary is missing.
 
 For fuzz failures, use the seed printed in the issue:
 
