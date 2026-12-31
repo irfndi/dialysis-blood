@@ -142,7 +142,9 @@ test "expanded linux categories remove only declared caches and preserve app dat
         }
         let state = app.catalog.join2(home.clone(), ".state".clone())
         let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: true, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.browsers".clone(), "cache.electron".clone(), "cache.devtools".clone(), "cache.desktop".clone(), "cache.flatpak".clone(), "cache.package".clone(), "gpu_shaders".clone()], mole_whitelist: false, rules: [], scopes: [] }
-        let outcome = app.cleaner.perform_clean(opts, home.clone(), state)
+        let snap = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
+        let ctx = app.catalog.scan_ctx_with_snapshot(home.clone(), snap)
+        let outcome = app.cleaner.perform_clean_with_ctx(opts, home.clone(), state, ctx)
         assert outcome.exit_code == 0u8
         let removed = [
             ".cache/vivaldi/v.bin",
@@ -1125,5 +1127,108 @@ test "claude, vscode fork and android studio caches clean only declared paths" {
         assert outcome.exit_code == 0u8
         for rel in removed { assert !app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone())) }
         for rel in kept { assert app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone())) }
+    }
+}
+
+test "gpu shader cache leaves and platform builders cover Chromium and driver caches" {
+    let leaves = app.catalog.gpu_shader_leaves()
+    let joined = std.text.join(std.slice.to_vec(leaves.clone()), ",".clone())
+    for want in ["GPUCache", "GrShaderCache", "GraphiteDawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "ShaderCache"] {
+        assert joined.contains(want.clone())
+    }
+    let linux_roots = app.catalog.linux_gpu_shader_roots()
+    let lrels = Vec.new<str>()
+    for r in linux_roots {
+        lrels.push(r.rel.clone())
+    }
+    let ljoined = std.text.join(std.slice.to_vec(lrels.clone()), "\n".clone())
+    for want in [".cache/mesa_shader_cache*", ".cache/radv_builtin_shaders*", ".cache/nvidia/GLCache", ".nv/GLCache", ".cache/lutris/shaders", ".local/share/Steam/steamapps/shadercache", ".config/google-chrome/ShaderCache", ".config/google-chrome/*/GPUCache"] {
+        assert ljoined.contains(want.clone())
+    }
+
+    let win_cats = app.catalog.categories_for(.Windows)
+    let win_gpu = app.catalog.find_category(win_cats.clone(), "gpu_shaders".clone())
+    assert win_gpu.is_some()
+    if win_gpu is .Some(c) {
+        assert c.tier == 2u8 && !c.default_on
+        let rels = Vec.new<str>()
+        for r in c.roots.clone() { rels.push(r.rel.clone()) }
+        let wjoined = std.text.join(std.slice.to_vec(rels.clone()), "\n".clone())
+        for want in ["D3DSCache", "NVIDIA/DXCache", "NVIDIA/GLCache", "AMD/DxCache", "Intel/ShaderCache", "GPUCache", "GrShaderCache"] {
+            assert wjoined.contains(want.clone())
+        }
+    }
+    let win_default = app.catalog.find_category(win_cats, "cache.windows".clone())
+    if win_default is .Some(c) {
+        let rels = Vec.new<str>()
+        for r in c.roots.clone() { rels.push(r.rel.clone()) }
+        let wjoined = std.text.join(std.slice.to_vec(rels.clone()), "\n".clone())
+        assert !wjoined.contains("D3DSCache".clone())
+        assert !wjoined.contains("DXCache".clone())
+    }
+
+    let mac_cats = app.catalog.categories_for(.MacOs)
+    let mac_gpu = app.catalog.find_category(mac_cats, "gpu_shaders".clone())
+    assert mac_gpu.is_some()
+    if mac_gpu is .Some(c) {
+        assert c.tier == 2u8 && !c.default_on
+        let rels = Vec.new<str>()
+        for r in c.roots.clone() { rels.push(r.rel.clone()) }
+        let mjoined = std.text.join(std.slice.to_vec(rels.clone()), "\n".clone())
+        for want in ["Library/Application Support", "GPUCache", "GrShaderCache", "GraphiteDawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "ShaderCache", "Library/Caches/com.apple.metal"] {
+            assert mjoined.contains(want.clone())
+        }
+    }
+}
+
+test "gpu_shaders category is only selected with the opt-in flag on every platform" {
+    for p in [app.platform.Platform.Linux, app.platform.Platform.Windows, app.platform.Platform.MacOs] {
+        let cats = app.catalog.categories_for(p.clone())
+        let off = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let sel_off = app.cleaner.select_categories(off, cats.clone())
+        assert sel_off.error.is_empty()
+        let seen_off = false
+        for c in sel_off.cats.clone() { if c.id == "gpu_shaders" { seen_off = true } }
+        assert !seen_off
+        let on = app.cleaner.CleanOpts { dry_run: true, log: false, yes: false, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: true, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let sel_on = app.cleaner.select_categories(on, cats)
+        let seen_on = false
+        for c in sel_on.cats.clone() { if c.id == "gpu_shaders" { seen_on = true } }
+        assert seen_on
+    }
+}
+
+test "linux gpu shader caches are removed only with gpu-shaders and driver caches stay otherwise" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-gpushader-noflag")?
+        defer t.close()?
+        let home = t.path()
+        write_fixture_file(home.clone(), ".cache/mesa_shader_cache/index".clone())
+        write_fixture_file(home.clone(), ".cache/mesa_shader_cache_db/index".clone())
+        write_fixture_file(home.clone(), ".cache/radv_builtin_shaders/blob".clone())
+        write_fixture_file(home.clone(), ".nv/GLCache/v1.bin".clone())
+        write_fixture_file(home.clone(), ".cache/nvidia/GLCache/v2.bin".clone())
+        write_fixture_file(home.clone(), ".local/share/Steam/steamapps/shadercache/440/a.bin".clone())
+        write_fixture_file(home.clone(), ".cache/lutris/shaders/steam.idx".clone())
+        write_fixture_file(home.clone(), ".cache/keep-user-data/file.bin".clone())
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        let snap = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
+        let ctx = app.catalog.scan_ctx_with_snapshot(home.clone(), snap)
+        let off = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let outcome = app.cleaner.perform_clean_with_ctx(off, home.clone(), state, ctx)
+        assert outcome.exit_code == 0u8
+        for rel in [".cache/mesa_shader_cache/index", ".cache/mesa_shader_cache_db/index", ".cache/radv_builtin_shaders/blob", ".nv/GLCache/v1.bin", ".cache/nvidia/GLCache/v2.bin", ".local/share/Steam/steamapps/shadercache/440/a.bin", ".cache/lutris/shaders/steam.idx"] {
+            assert app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone()))
+        }
+        let snap2 = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
+        let ctx2 = app.catalog.scan_ctx_with_snapshot(home.clone(), snap2)
+        let on = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: true, game_media: false, system: false, docker: false, only: [], skip: [], categories: [], mole_whitelist: false, rules: [], scopes: [] }
+        let outcome2 = app.cleaner.perform_clean_with_ctx(on, home.clone(), state, ctx2)
+        assert outcome2.exit_code == 0u8
+        for rel in [".cache/mesa_shader_cache/index", ".cache/mesa_shader_cache_db/index", ".cache/radv_builtin_shaders/blob", ".nv/GLCache/v1.bin", ".cache/nvidia/GLCache/v2.bin", ".local/share/Steam/steamapps/shadercache/440/a.bin", ".cache/lutris/shaders/steam.idx"] {
+            assert !app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone()))
+        }
+        assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".cache/keep-user-data/file.bin".clone()))
     }
 }
