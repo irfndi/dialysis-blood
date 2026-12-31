@@ -254,3 +254,223 @@ test "windows undo reconciles orphan backups and malformed manifest lines" {
         assert report.failed == 2u64
     }
 }
+
+fn lnk_push_u16(mut v: Vec<u8>, x: u64) {
+    v.push((x & 255u64).to_u8())
+    v.push(((x >> 8u64) & 255u64).to_u8())
+}
+
+fn lnk_push_u32(mut v: Vec<u8>, x: u64) {
+    v.push((x & 255u64).to_u8())
+    v.push(((x >> 8u64) & 255u64).to_u8())
+    v.push(((x >> 16u64) & 255u64).to_u8())
+    v.push(((x >> 24u64) & 255u64).to_u8())
+}
+
+fn lnk_push_ascii(mut v: Vec<u8>, s: str) {
+    let i: u64 = 0
+    while i < s.len() {
+        v.push(s.byte(i))
+        i += 1u64
+    }
+}
+
+fn write_lnk_file(path: str, data: Vec<u8>) needs { std.sys.Fs } {
+    let parent = try { std.path.parent(path.clone())? } catch { std.NotFound { .. } => "".clone() }
+    if !parent.is_empty() { let _ = try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => () } }
+    app.support.write_bytes(path, data)
+}
+
+fn lnk_header(flags: u64) -> Vec<u8> {
+    let v = Vec.new<u8>()
+    lnk_push_u32(mut v, 76u64)
+    lnk_push_u32(mut v, 0x00021401u64)
+    lnk_push_u32(mut v, 0u64)
+    for b in [0xC0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0x46u8] { v.push(b) }
+    lnk_push_u32(mut v, flags)
+    let z: u64 = 0
+    while z < 13u64 {
+        lnk_push_u32(mut v, 0u64)
+        z += 1u64
+    }
+    v
+}
+
+fn make_lnk_info(base: str, suffix: str, unicode_info: bool) -> Vec<u8> {
+    let v = lnk_header(2u64)
+    let hdr_size = if unicode_info { 36u64 } else { 28u64 }
+    let base_off = hdr_size
+    let suffix_off = base_off + base.len() + 1u64
+    let base_u_off = hdr_size
+    let suffix_u_off = base_u_off + (base.len() + 1u64) * 2u64
+    let info_size = if unicode_info { suffix_u_off + (suffix.len() + 1u64) * 2u64 } else { suffix_off + suffix.len() + 1u64 }
+    lnk_push_u32(mut v, info_size)
+    lnk_push_u32(mut v, hdr_size)
+    lnk_push_u32(mut v, 1u64)
+    lnk_push_u32(mut v, 0u64)
+    if unicode_info {
+        lnk_push_u32(mut v, 0u64)
+        lnk_push_u32(mut v, 0u64)
+        lnk_push_u32(mut v, 0u64)
+        lnk_push_u32(mut v, base_u_off)
+        lnk_push_u32(mut v, suffix_u_off)
+        let i: u64 = 0
+        while i < base.len() {
+            v.push(base.byte(i))
+            v.push(0u8)
+            i += 1u64
+        }
+        lnk_push_u16(mut v, 0u64)
+        let j: u64 = 0
+        while j < suffix.len() {
+            v.push(suffix.byte(j))
+            v.push(0u8)
+            j += 1u64
+        }
+        lnk_push_u16(mut v, 0u64)
+    } else {
+        lnk_push_u32(mut v, base_off)
+        lnk_push_u32(mut v, 0u64)
+        lnk_push_u32(mut v, suffix_off)
+        lnk_push_ascii(mut v, base.clone())
+        v.push(0u8)
+        lnk_push_ascii(mut v, suffix.clone())
+        v.push(0u8)
+    }
+    v
+}
+
+fn make_lnk_env(target: str) -> Vec<u8> {
+    let v = lnk_header(0x400u64)
+    lnk_push_u32(mut v, 788u64)
+    lnk_push_u32(mut v, 0xA0000001u64)
+    let z: u64 = 0
+    while z < 260u64 {
+        v.push(0u8)
+        z += 1u64
+    }
+    let i: u64 = 0
+    while i < target.len() {
+        v.push(target.byte(i))
+        v.push(0u8)
+        i += 1u64
+    }
+    let w: u64 = 2u64 * target.len()
+    while w < 520u64 {
+        v.push(0u8)
+        w += 1u64
+    }
+    v
+}
+
+test "windows lnk parser resolves ANSI, Unicode and environment-block targets" {
+    let ansi = app.windows_ops.parse_lnk_target(make_lnk_info("C:\\Program Files\\Gone\\gone.exe".clone(), "".clone(), false))
+    assert ansi == "C:\\Program Files\\Gone\\gone.exe"
+    let joined = app.windows_ops.parse_lnk_target(make_lnk_info("C:\\Program Files\\Gone".clone(), "gone.exe".clone(), false))
+    assert joined == "C:\\Program Files\\Gone\\gone.exe"
+    let uni = app.windows_ops.parse_lnk_target(make_lnk_info("D:\\Tools\\OldApp".clone(), "old.exe".clone(), true))
+    assert uni == "D:\\Tools\\OldApp\\old.exe"
+    let env = app.windows_ops.parse_lnk_target(make_lnk_env("C:\\Program Files\\Gone\\env.exe".clone()))
+    assert env == "C:\\Program Files\\Gone\\env.exe"
+    assert app.windows_ops.parse_lnk_target(Vec.new<u8>()) == ""
+    let junk = Vec.new<u8>()
+    lnk_push_ascii(mut junk, "not a shortcut".clone())
+    assert app.windows_ops.parse_lnk_target(junk) == ""
+    let real = make_lnk_info("C:\\Tools\\with space\\tool.exe".clone(), "".clone(), false)
+    let slice = real.slice(0u64, 40u64)
+    assert app.windows_ops.parse_lnk_target(slice) == ""
+}
+
+test "windows path_under is case-insensitive and respects boundaries" {
+    assert app.windows_ops.path_under("C:\\Program Files\\Foo\\bar.exe".clone(), "c:\\program files\\foo".clone())
+    assert app.windows_ops.path_under("C:/Program Files/Foo/bar.exe".clone(), "C:\\Program Files\\Foo\\".clone())
+    assert !app.windows_ops.path_under("C:\\Program Files\\Foobar\\bar.exe".clone(), "C:\\Program Files\\Foo".clone())
+    assert !app.windows_ops.path_under("C:\\Program Files\\Foo".clone(), "".clone())
+}
+
+test "windows dead shortcut scan finds Desktop, Start Menu and Startup targets" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-win-shortcuts")?
+        defer t.close()?
+        let home = t.path()
+        let live_target = app.platform.join(app.platform.host(), home.clone(), "Tools/live.exe".clone())
+        app.support.write_text_file(live_target.clone(), "live".clone())
+        let desktop = app.platform.join(app.platform.host(), home.clone(), "Desktop".clone())
+        write_lnk_file(app.platform.join(app.platform.host(), desktop.clone(), "live.lnk".clone()), make_lnk_info(live_target.clone(), "".clone(), false))
+        let dead_lnk = app.platform.join(app.platform.host(), desktop.clone(), "dead.lnk".clone())
+        write_lnk_file(dead_lnk.clone(), make_lnk_info("/dialysis-no-such-app/gone.exe".clone(), "".clone(), false))
+        let programs = app.platform.join(app.platform.host(), home.clone(), "AppData/Roaming/Microsoft/Windows/Start Menu/Programs".clone())
+        let vendor_lnk = app.platform.join(app.platform.host(), programs.clone(), "Vendor/App.lnk".clone())
+        write_lnk_file(vendor_lnk.clone(), make_lnk_info("/dialysis-no-such-vendor/app.exe".clone(), "".clone(), false))
+        let startup_lnk = app.platform.join(app.platform.host(), programs.clone(), "Startup/old agent.lnk".clone())
+        write_lnk_file(startup_lnk.clone(), make_lnk_info("/dialysis-no-such-agent/agent.exe".clone(), "".clone(), false))
+        app.support.write_bytes(app.platform.join(app.platform.host(), desktop.clone(), "note.txt".clone()), Vec.new<u8>())
+        let report = app.windows_ops.scan_dead_shortcuts(home.clone(), [])
+        assert report.command == "shortcuts"
+        let seen_dead = false
+        let seen_vendor = false
+        let seen_startup = false
+        let seen_live = false
+        for it in report.items.clone() {
+            if it.path == dead_lnk && it.status == "planned" { seen_dead = true }
+            if it.path == vendor_lnk && it.reason.starts_with("dead shortcut -> ".clone()) { seen_vendor = true }
+            if it.path == startup_lnk && it.reason.starts_with("dead startup shortcut -> ".clone()) { seen_startup = true }
+            if it.path == live_target { seen_live = true }
+        }
+        assert seen_dead && seen_vendor && seen_startup && !seen_live
+        let wl = Vec.new<str>()
+        wl.push(dead_lnk.clone())
+        let filtered = app.windows_ops.scan_dead_shortcuts(home.clone(), wl)
+        let skipped = false
+        for it in filtered.items {
+            if it.path == dead_lnk { skipped = it.status == "skipped" && it.reason == "whitelisted" }
+        }
+        assert skipped
+    }
+}
+
+test "windows leftovers match shortcut targets beyond slug names" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-win-lnk-leftover")?
+        defer t.close()?
+        let home = t.path()
+        let install = app.platform.join(app.platform.host(), home.clone(), "AppData/Local/Programs/Widgetcore".clone())
+        app.support.write_text_file(app.platform.join(app.platform.host(), install.clone(), "widget.exe".clone()), "exe".clone())
+        let lnk = app.platform.join(app.platform.host(), home.clone(), "Desktop/Quick Start.lnk".clone())
+        write_lnk_file(lnk.clone(), make_lnk_info(app.platform.join(app.platform.host(), install.clone(), "widget.exe".clone()), "".clone(), false))
+        let entry = app.windows_ops.InstalledApp { id: "Widget".clone(), name: "Widgetcore".clone(), publisher: "Vendor".clone(), version: "1".clone(), install_location: install.clone(), uninstall_string: "".clone(), source: "registry".clone(), orphan: false, uninstaller_kind: "none".clone(), uninstaller_path: "".clone() }
+        let report = app.windows_ops.scan_leftovers(entry, home.clone(), [])
+        let matched = false
+        for it in report.items.clone() {
+            if it.path == lnk { matched = it.reason == "shortcut target match" }
+        }
+        assert matched
+    }
+}
+
+test "windows shortcuts scan entries back up through the shared leftovers journal" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-win-shortcuts-run")?
+        defer t.close()?
+        let home = t.path()
+        let state = app.platform.join(app.platform.host(), home.clone(), ".state".clone())
+        let lnk = app.platform.join(app.platform.host(), home.clone(), "Desktop/old.lnk".clone())
+        write_lnk_file(lnk.clone(), make_lnk_info("/dialysis-no-such/gone.exe".clone(), "".clone(), false))
+        let report = app.windows_ops.scan_dead_shortcuts(home.clone(), [])
+        app.windows_ops.execute_leftovers(mut report, home.clone(), state.clone())
+        assert !app.catalog.path_exists(lnk.clone())
+        let manifest = app.windows_ops.find_latest_manifest(state)
+        assert !manifest.is_empty()
+    }
+}
+
+test "windows shortcuts subcommand reports dead shortcuts on an empty home" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("DIALYSIS_TEST_ROOT", "/home/tester".clone())
+        std.sys.Env.Test.set("DIALYSIS_STATE_DIR", "/home/tester/state".clone())
+        let code = app.windows_ops.run(["shortcuts".clone(), "--json".clone()])
+        assert code == 0u8
+        let missing = app.windows_ops.run(["shortcuts".clone(), "--bogus".clone()])
+        assert missing == 1u8
+    }
+}
