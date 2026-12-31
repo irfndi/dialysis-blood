@@ -979,3 +979,151 @@ test "python pycache category removes only pyc under validated home roots" {
         assert app.catalog.path_exists(app.catalog.join2(home.clone(), ".hidden/__pycache__/hidden.pyc".clone()))
     }
 }
+
+test "windows and user cache partial rows have complete roots and cleaner aliases" {
+    assert app.bleachbit.resolve("internet_explorer".clone()) == "cache.inet"
+    assert app.bleachbit.resolve("microsoft_office".clone()) == "cache.apps"
+    assert app.bleachbit.resolve("android_studio".clone()) == "cache.devtools"
+    assert app.bleachbit.resolve("vscode".clone()) == "cache.electron"
+    assert app.bleachbit.resolve("claude".clone()) == "cache.claude"
+
+    let win = app.catalog.categories_for(.Windows)
+    let inet = app.catalog.find_category(win.clone(), "cache.inet".clone())
+    assert inet.is_some()
+    if inet is .Some(c) {
+        let has_webcache = false
+        let has_appcache = false
+        for r in c.roots.clone() {
+            if r.rel == "Microsoft/Windows/WebCache" { has_webcache = true }
+            if r.rel == "Packages/windows_ie_ac_*/AC/AppCache" { has_appcache = true }
+        }
+        assert has_webcache && has_appcache
+    }
+    let win_electron = app.catalog.find_category(win.clone(), "cache.electron".clone())
+    assert win_electron.is_some()
+    if win_electron is .Some(c) {
+        let has_cached = false
+        let has_claude = false
+        for r in c.roots.clone() {
+            if r.rel == "Code/CachedData" { has_cached = true }
+            if r.rel == "Claude/GPUCache" { has_claude = true }
+        }
+        assert has_cached && has_claude
+    }
+    let win_dev = app.catalog.find_category(win.clone(), "cache.devtools".clone())
+    assert win_dev.is_some()
+    if win_dev is .Some(c) {
+        let has_as = false
+        let has_gradle = false
+        for r in c.roots.clone() {
+            if r.rel == "Google/AndroidStudio*/caches" { has_as = true }
+            if r.rel == ".gradle/daemon" { has_gradle = true }
+        }
+        assert has_as && has_gradle
+    }
+    assert app.catalog.find_category(win.clone(), "cache.editor_obsolete".clone()).is_some()
+    assert app.catalog.find_category(win.clone(), "cache.claude".clone()).is_some()
+    let win_logs = app.catalog.find_category(win, "logs.user".clone())
+    assert win_logs.is_some()
+    if win_logs is .Some(c) {
+        let has_offdiag = false
+        let has_code = false
+        for r in c.roots.clone() {
+            if r.rel == "Microsoft/Office/OffDiag" { has_offdiag = true }
+            if r.rel == "Code/logs" { has_code = true }
+        }
+        assert has_offdiag && has_code
+    }
+
+    let mac = app.catalog.categories_for(.MacOs)
+    let mac_apps = app.catalog.find_category(mac.clone(), "cache.apps".clone())
+    assert mac_apps.is_some()
+    if mac_apps is .Some(c) {
+        let has_word = false
+        for r in c.roots.clone() { if r.rel == "Library/Containers/com.microsoft.Word/Data/Library/Caches" { has_word = true } }
+        assert has_word
+    }
+    let mac_logs = app.catalog.find_category(mac.clone(), "logs.user".clone())
+    assert mac_logs.is_some()
+    if mac_logs is .Some(c) {
+        let has_diag = false
+        for r in c.roots.clone() { if r.rel == "Library/Containers/com.microsoft.Outlook/Data/Library/Logs/Diagnostics" { has_diag = true } }
+        assert has_diag
+    }
+    let mac_electron = app.catalog.find_category(mac.clone(), "cache.electron".clone())
+    assert mac_electron.is_some()
+    if mac_electron is .Some(c) {
+        let has_windsurf = false
+        let has_claude = false
+        for r in c.roots.clone() {
+            if r.rel == "Library/Application Support/Windsurf/Crashpad" { has_windsurf = true }
+            if r.rel == "Library/Application Support/Claude/Cache" { has_claude = true }
+        }
+        assert has_windsurf && has_claude
+    }
+    assert app.catalog.find_category(mac.clone(), "cache.editor_obsolete".clone()).is_some()
+    assert app.catalog.find_category(mac.clone(), "cache.claude".clone()).is_some()
+    let mac_dev = app.catalog.find_category(mac, "cache.devtools".clone())
+    assert mac_dev.is_some()
+    if mac_dev is .Some(c) {
+        let has_as = false
+        for r in c.roots.clone() { if r.rel == "Library/Caches/Google/AndroidStudio*" { has_as = true } }
+        assert has_as
+    }
+
+    let linux = app.catalog.categories_for(.Linux)
+    let linux_dev = app.catalog.find_category(linux.clone(), "cache.devtools".clone())
+    assert linux_dev.is_some()
+    if linux_dev is .Some(c) {
+        let has_as = false
+        let has_daemon = false
+        for r in c.roots.clone() {
+            if r.rel == ".cache/Google/AndroidStudio*/caches" { has_as = true }
+            if r.rel == ".gradle/daemon" { has_daemon = true }
+        }
+        assert has_as && has_daemon
+    }
+    let linux_claude = app.catalog.find_category(linux, "cache.claude".clone())
+    assert linux_claude.is_some()
+    if linux_claude is .Some(c) {
+        assert c.tier == 2u8 && !c.default_on
+        let has_history = false
+        for r in c.roots.clone() { if r.rel == ".claude/file-history" { has_history = true } }
+        assert has_history
+    }
+}
+
+test "claude, vscode fork and android studio caches clean only declared paths" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-user-layer")?
+        defer t.close()?
+        let home = t.path()
+        let removed = [
+            ".claude/file-history/snap.txt",
+            ".claude/shell-snapshots/env.sh",
+            ".config/Claude/GPUCache/data.bin",
+            ".config/Windsurf/Crashpad/report.dmp",
+            ".config/Code/CachedData/code.bin",
+            ".cache/Google/AndroidStudio2024.1/caches/idx.bin",
+            ".cache/Google/AndroidStudio2024.1/log/idea.log",
+            ".gradle/daemon/out.log",
+        ]
+        let kept = [
+            ".claude/projects/conversation.jsonl",
+            ".claude/history.jsonl",
+            ".config/Claude/settings.json",
+            ".config/Code/User/settings.json",
+            ".vscode/extensions/ext/keep.bin",
+        ]
+        for rel in removed { write_fixture_file(home.clone(), rel.clone()) }
+        for rel in kept { write_fixture_file(home.clone(), rel.clone()) }
+        let state = app.catalog.join2(home.clone(), ".state".clone())
+        let opts = app.cleaner.CleanOpts { dry_run: false, log: true, yes: true, json: false, verbose: false, debug: false, no_color: true, gpu_shaders: false, game_media: false, system: false, docker: false, only: [], skip: [], categories: ["cache.claude".clone(), "cache.electron".clone(), "cache.devtools".clone()], mole_whitelist: false, rules: [], scopes: [] }
+        let snap = app.process_registry.ProcessSnapshot { known: true, source: "test".clone(), names: [] }
+        let outcome = app.cleaner.perform_clean_with_ctx(opts, home.clone(), state, app.catalog.scan_ctx_with_snapshot(home.clone(), snap))
+        assert outcome.exit_code == 0u8
+        for rel in removed { assert !app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone())) }
+        for rel in kept { assert app.catalog.path_exists(app.catalog.join2(home.clone(), rel.clone())) }
+    }
+}

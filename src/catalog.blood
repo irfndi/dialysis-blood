@@ -118,6 +118,27 @@ fn with_cleaner_specs(cats: Vec<Category>, p: app.platform.Platform) -> Vec<Cate
     out
 }
 
+fn join_rel(base: str, leaf: str) -> str {
+    let out = base.clone()
+    out.push("/".clone())
+    out.push(leaf.clone())
+    out
+}
+
+fn push_vscode_roots(mut out_cache: Vec<RootSpec>, mut out_logs: Vec<RootSpec>, base: str, home_based: bool, env_name: str) {
+    let leaves = ["Cache", "Code Cache", "GPUCache", "CachedData", "CachedExtensionVSIXs", "CachedConfigurations", "CachedProfilesData", "blob_storage", "DawnGraphiteCache", "DawnWebGPUCache", "Crashpad"]
+    for leaf in leaves {
+        let rel = join_rel(base.clone(), leaf.clone())
+        if home_based { out_cache.push(home_root(rel.clone())) } else { out_cache.push(env_root(env_name.clone(), rel.clone())) }
+    }
+    for leaf in ["GPUCache", "DawnGraphiteCache", "DawnWebGPUCache"] {
+        let rel = join_rel(join_rel(base.clone(), "Partitions/*".clone()), leaf.clone())
+        if home_based { out_cache.push(home_glob_root(rel.clone())) } else { out_cache.push(env_glob_root(env_name.clone(), rel.clone())) }
+    }
+    let log_rel = join_rel(base.clone(), "logs".clone())
+    if home_based { out_logs.push(home_root(log_rel.clone())) } else { out_logs.push(env_root(env_name.clone(), log_rel.clone())) }
+}
+
 /// BleachBit cleaners that were previously missing from the catalog, mapped
 /// onto our opt-in cache/log/report categories. Privacy-only cleaners stay
 /// excluded in the coverage matrix and have no entry here.
@@ -258,6 +279,77 @@ pub fn cleaner_specs() -> Vec<CleanerSpec> {
     out.push(cs("windows_media_player".clone(), "cache.apps".clone(), "Windows Media Player caches (opt-in); registry MRU excluded".clone(), ["media player".clone(), "wmsetup.log".clone()], 2u8, wmp))
 
     out.push(cs("xine".clone(), "cache.apps".clone(), "Xine catalog cache (opt-in)".clone(), [".xine".clone()], 1u8, [home_glob_root(".xine/catalog.cache")]))
+
+    out.push(cs("internet_explorer".clone(), "cache.inet".clone(), "Internet Explorer caches (cookies, history, downloads and MRU excluded)".clone(), ["inetcache".clone(), "internet explorer".clone(), "ietldcache".clone(), "iecompat".clone(), "webcache".clone(), "appcache".clone(), "windows_ie_ac_".clone(), "feeds cache".clone()], 2u8, []))
+
+    let office_cache_mac = Vec.new<RootSpec>()
+    let office_logs_mac = Vec.new<RootSpec>()
+    let office_apps = ["com.microsoft.Word", "com.microsoft.Excel", "com.microsoft.Powerpoint", "com.microsoft.Outlook", "com.microsoft.onenote.mac"]
+    for app_id in office_apps {
+        let cache_base = "Library/Containers/".clone()
+        cache_base.push(app_id.clone())
+        cache_base.push("/Data/Library/Caches".clone())
+        office_cache_mac.push(home_root(cache_base))
+        let log_base = "Library/Containers/".clone()
+        log_base.push(app_id.clone())
+        log_base.push("/Data/Library/Logs/Diagnostics".clone())
+        office_logs_mac.push(home_root(log_base))
+    }
+    let office_markers = Vec.new<str>()
+    for m in ["microsoft/office", "microsoft\\office", "com.microsoft.word", "com.microsoft.excel", "com.microsoft.powerpoint", "com.microsoft.outlook", "com.microsoft.onenote.mac"] { office_markers.push(m.clone()) }
+    out.push(cs("microsoft_office".clone(), "cache.apps".clone(), "Office/Outlook caches (opt-in); recent-file MRU excluded".clone(), office_markers.clone(), 4u8, office_cache_mac))
+    out.push(cs("microsoft_office".clone(), "cache.apps".clone(), "Office/Outlook caches (opt-in); recent-file MRU excluded".clone(), office_markers.clone(), 2u8, []))
+    out.push(cs("microsoft_office".clone(), "logs.user".clone(), "Office diagnostics logs (opt-in); recent-file MRU excluded".clone(), office_markers.clone(), 4u8, office_logs_mac))
+    out.push(cs("microsoft_office".clone(), "logs.user".clone(), "Office diagnostics logs (opt-in); recent-file MRU excluded".clone(), office_markers, 2u8, [env_root("LOCALAPPDATA".clone(), "Microsoft/Office/OffDiag".clone())]))
+
+    let as_linux = Vec.new<RootSpec>()
+    as_linux.push(home_glob_root(".cache/Google/AndroidStudio*/caches"))
+    as_linux.push(home_glob_root(".cache/Google/AndroidStudio*/log"))
+    as_linux.push(home_root(".gradle/caches"))
+    as_linux.push(home_root(".gradle/daemon"))
+    let as_win = Vec.new<RootSpec>()
+    as_win.push(env_glob_root("LOCALAPPDATA".clone(), "Google/AndroidStudio*/caches".clone()))
+    as_win.push(env_glob_root("LOCALAPPDATA".clone(), "Google/AndroidStudio*/log".clone()))
+    as_win.push(home_root(".gradle/caches"))
+    as_win.push(home_root(".gradle/daemon"))
+    let as_mac = Vec.new<RootSpec>()
+    as_mac.push(home_glob_root("Library/Caches/Google/AndroidStudio*"))
+    as_mac.push(home_glob_root("Library/Logs/Google/AndroidStudio*"))
+    as_mac.push(home_root(".gradle/caches"))
+    as_mac.push(home_root(".gradle/daemon"))
+    let as_markers = Vec.new<str>()
+    for m in ["androidstudio", ".android", ".gradle"] { as_markers.push(m.clone()) }
+    out.push(cs("android_studio".clone(), "cache.devtools".clone(), "Android Studio IDE caches, logs and Gradle caches; skipped while studio runs".clone(), as_markers.clone(), 1u8, as_linux))
+    out.push(cs("android_studio".clone(), "cache.devtools".clone(), "Android Studio IDE caches, logs and Gradle caches; skipped while studio runs".clone(), as_markers.clone(), 2u8, as_win))
+    out.push(cs("android_studio".clone(), "cache.devtools".clone(), "Android Studio IDE caches, logs and Gradle caches; skipped while studio runs".clone(), as_markers, 4u8, as_mac))
+
+    let vc_markers = Vec.new<str>()
+    for m in ["antigravity", "/code/", "\\code\\", "code - insiders", "cursor", "vscodium", "windsurf", "devin"] { vc_markers.push(m.clone()) }
+    let vc_cache_linux = Vec.new<RootSpec>()
+    let vc_logs_linux = Vec.new<RootSpec>()
+    for base in [".config/Antigravity", ".config/Code - Insiders", ".config/Code", ".config/Cursor", ".config/Devin - Next", ".config/Devin", ".config/VSCodium", ".config/Windsurf - Next", ".config/Windsurf"] {
+        push_vscode_roots(mut vc_cache_linux, mut vc_logs_linux, base.clone(), true, "".clone())
+    }
+    out.push(cs("vscode".clone(), "cache.electron".clone(), "VS Code and fork caches and crash reports; local history excluded".clone(), vc_markers.clone(), 1u8, vc_cache_linux))
+    out.push(cs("vscode".clone(), "logs.user".clone(), "VS Code and fork logs (opt-in)".clone(), vc_markers.clone(), 1u8, vc_logs_linux))
+    let vc_cache_win = Vec.new<RootSpec>()
+    let vc_logs_win = Vec.new<RootSpec>()
+    for base in ["Antigravity", "Code", "Cursor", "Devin - Next", "Devin", "VSCodium", "Windsurf - Next", "Windsurf"] {
+        push_vscode_roots(mut vc_cache_win, mut vc_logs_win, base.clone(), false, "APPDATA".clone())
+    }
+    out.push(cs("vscode".clone(), "cache.electron".clone(), "VS Code and fork caches and crash reports; local history excluded".clone(), vc_markers.clone(), 2u8, vc_cache_win))
+    out.push(cs("vscode".clone(), "logs.user".clone(), "VS Code and fork logs (opt-in)".clone(), vc_markers.clone(), 2u8, vc_logs_win))
+    let vc_cache_mac = Vec.new<RootSpec>()
+    let vc_logs_mac = Vec.new<RootSpec>()
+    for base in ["Library/Application Support/Antigravity", "Library/Application Support/Code - Insiders", "Library/Application Support/Code", "Library/Application Support/Cursor", "Library/Application Support/Devin - Next", "Library/Application Support/Devin", "Library/Application Support/VSCodium", "Library/Application Support/Windsurf - Next", "Library/Application Support/Windsurf"] {
+        push_vscode_roots(mut vc_cache_mac, mut vc_logs_mac, base.clone(), true, "".clone())
+    }
+    out.push(cs("vscode".clone(), "cache.electron".clone(), "VS Code and fork caches and crash reports; local history excluded".clone(), vc_markers.clone(), 4u8, vc_cache_mac))
+    out.push(cs("vscode".clone(), "logs.user".clone(), "VS Code and fork logs (opt-in)".clone(), vc_markers, 4u8, vc_logs_mac))
+
+    let claude_markers = Vec.new<str>()
+    claude_markers.push(".claude".clone())
+    out.push(cs("claude".clone(), "cache.claude".clone(), "Claude Code cache, downloads, backups, file history, shell snapshots and debug logs; conversation history and memory excluded".clone(), claude_markers, 7u8, []))
 
     out
 }
@@ -484,8 +576,11 @@ fn linux_categories() -> Vec<Category> {
             home_root(".config/heroic/Cache"),
             home_root(".config/heroic/Code Cache"),
             home_root(".config/heroic/GPUCache"),
+            home_root(".config/Claude/Cache"),
+            home_root(".config/Claude/Code Cache"),
+            home_root(".config/Claude/GPUCache"),
         ]
-        procs: ["slack", "code", "cursor", "codium", "vscodium", "discord", "Discord", "obsidian", "signal-desktop", "Typora", "typora", "heroic"]
+        procs: ["slack", "code", "cursor", "codium", "vscodium", "discord", "Discord", "obsidian", "signal-desktop", "Typora", "typora", "heroic", "claude", "Claude"]
         is_command: false
         command: ""
     })
@@ -738,6 +833,29 @@ fn linux_categories() -> Vec<Category> {
         description: "Python __pycache__/*.pyc under top-level home directories, depth 8, skipping VCS/virtualenv trees (opt-in; source .py files never touched)"
         roots: [home_glob_root("*")]
         procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.claude"
+        title: "Cache · Claude Code state"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Claude Code cache, downloads, backups, file history, shell snapshots, plugins and debug logs (opt-in; conversation history and auto-memory excluded)"
+        roots: [
+            home_root(".claude/cache"),
+            home_root(".claude/downloads"),
+            home_root(".claude/backups"),
+            home_root(".claude/plugins/cache"),
+            home_root(".claude/plugins/marketplaces"),
+            home_root(".claude/file-history"),
+            home_root(".claude/debug"),
+            home_root(".claude/logs"),
+            home_root(".claude/shell-snapshots"),
+        ]
+        procs: ["claude", "Claude"]
         is_command: false
         command: ""
     })
@@ -1028,8 +1146,26 @@ fn windows_categories() -> Vec<Category> {
         tier: 1u8
         default_on: true
         privilege: "user"
-        description: "%LOCALAPPDATA%\\Microsoft\\Windows\\INetCache"
-        roots: [env_root("LOCALAPPDATA", "Microsoft/Windows/INetCache")]
+        description: "Internet Explorer caches: INetCache, WebCache, IE compat/AppContainer caches and Feeds cache (cookies, history, downloads and MRU excluded)"
+        roots: [
+            env_root("LOCALAPPDATA", "Microsoft/Windows/INetCache"),
+            env_root("APPDATA", "Microsoft/Internet Explorer/UserData"),
+            env_root("APPDATA", "Microsoft/Windows/IETldCache"),
+            env_root("APPDATA", "Microsoft/Windows/IECompatCache"),
+            env_root("APPDATA", "Microsoft/Windows/IECompatUACache"),
+            env_glob_root("APPDATA", "Microsoft/Windows/IECompat*Cache".clone()),
+            env_root("LOCALAPPDATA", "Microsoft/Windows/WebCache"),
+            env_root("LOCALAPPDATA", "Microsoft/Internet Explorer/iconcache"),
+            env_root("LOCALAPPDATA", "Microsoft/Windows/AppCache"),
+            env_root("LOCALAPPDATA", "Microsoft/Feeds Cache"),
+            env_glob_root("LOCALAPPDATA", "Packages/windows_ie_ac_*/AC/AppCache".clone()),
+            env_glob_root("LOCALAPPDATA", "Packages/windows_ie_ac_*/AC/IECompat*Cache".clone()),
+            env_glob_root("LOCALAPPDATA", "Packages/windows_ie_ac_*/AC/INet*".clone()),
+            env_glob_root("LOCALAPPDATA", "Packages/windows_ie_ac_*/AC/PRICache".clone()),
+            env_glob_root("LOCALAPPDATA", "Packages/windows_ie_ac_*/AC/Temp".clone()),
+            env_glob_root("LOCALAPPDATA", "Packages/windows_ie_ac_*/LocalState/Cache".clone()),
+            env_glob_root("LOCALAPPDATA", "Packages/windows_ie_ac_*/TempState".clone()),
+        ]
         procs: []
         is_command: false
         command: ""
@@ -1096,8 +1232,47 @@ fn windows_categories() -> Vec<Category> {
             env_root("LOCALAPPDATA", "slack-updater"),
             env_root("LOCALAPPDATA", "ms-teams-updater"),
             env_root("LOCALAPPDATA", "Code/updater"),
+            env_root("APPDATA", "Claude/Cache"),
+            env_root("APPDATA", "Claude/Code Cache"),
+            env_root("APPDATA", "Claude/GPUCache"),
         ]
-        procs: ["slack", "code", "cursor", "discord", "teams", "ms-teams"]
+        procs: ["slack", "code", "cursor", "discord", "teams", "ms-teams", "claude", "Claude"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.editor_obsolete"
+        title: "Cache · editor extension markers"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "VS Code and Cursor extension .obsolete markers only (installed extensions are untouched)"
+        roots: [home_root(".vscode/extensions"), home_root(".cursor/extensions"), home_root(".vscode-oss/extensions")]
+        procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.claude"
+        title: "Cache · Claude Code state"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Claude Code cache, downloads, backups, file history, shell snapshots, plugins and debug logs (opt-in; conversation history and auto-memory excluded)"
+        roots: [
+            home_root(".claude/cache"),
+            home_root(".claude/downloads"),
+            home_root(".claude/backups"),
+            home_root(".claude/plugins/cache"),
+            home_root(".claude/plugins/marketplaces"),
+            home_root(".claude/file-history"),
+            home_root(".claude/debug"),
+            home_root(".claude/logs"),
+            home_root(".claude/shell-snapshots"),
+        ]
+        procs: ["claude", "Claude"]
         is_command: false
         command: ""
     })
@@ -1550,8 +1725,24 @@ fn macos_categories() -> Vec<Category> {
             home_root("Library/Application Support/opencode/Cache"),
             home_root("Library/Application Support/opencode/Code Cache"),
             home_root("Library/Application Support/opencode/GPUCache"),
+            home_root("Library/Application Support/Claude/Cache"),
+            home_root("Library/Application Support/Claude/Code Cache"),
+            home_root("Library/Application Support/Claude/GPUCache"),
         ]
-        procs: ["Slack", "Code", "Cursor", "Discord", "Obsidian", "T3 Code", "t3code-v2", "LM Studio", "Trae", "opencode"]
+        procs: ["Slack", "Code", "Cursor", "Discord", "Obsidian", "T3 Code", "t3code-v2", "LM Studio", "Trae", "opencode", "claude", "Claude"]
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.editor_obsolete"
+        title: "Cache · editor extension markers"
+        tier: 1u8
+        default_on: true
+        privilege: "user"
+        description: "VS Code and Cursor extension .obsolete markers only (installed extensions are untouched)"
+        roots: [home_root(".vscode/extensions"), home_root(".cursor/extensions"), home_root(".vscode-oss/extensions")]
+        procs: []
         is_command: false
         command: ""
     })
@@ -1768,6 +1959,29 @@ fn macos_categories() -> Vec<Category> {
         description: "Python __pycache__/*.pyc under top-level home directories, depth 8, skipping VCS/virtualenv trees (opt-in; source .py files never touched)"
         roots: [home_glob_root("*")]
         procs: []
+        is_command: false
+        command: ""
+    })
+
+    cats.push(Category {
+        id: "cache.claude"
+        title: "Cache · Claude Code state"
+        tier: 2u8
+        default_on: false
+        privilege: "user"
+        description: "Claude Code cache, downloads, backups, file history, shell snapshots, plugins and debug logs (opt-in; conversation history and auto-memory excluded)"
+        roots: [
+            home_root(".claude/cache"),
+            home_root(".claude/downloads"),
+            home_root(".claude/backups"),
+            home_root(".claude/plugins/cache"),
+            home_root(".claude/plugins/marketplaces"),
+            home_root(".claude/file-history"),
+            home_root(".claude/debug"),
+            home_root(".claude/logs"),
+            home_root(".claude/shell-snapshots"),
+        ]
+        procs: ["claude", "Claude"]
         is_command: false
         command: ""
     })

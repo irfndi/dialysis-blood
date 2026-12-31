@@ -131,10 +131,12 @@ engine. Checkbox items are independent unless marked "depends on".
 - [x] **WIN-09** Leftover scan with backup/undo: install location, Program
       Files orphans, uninstaller keys, shortcuts, startup, firewall, event log,
       tracing, COM, AppCompat flags. Implemented `windows leftovers` with
-      match-by-slug backup to the state dir and `windows undo`; registry/system
-      diagnostics are report-only and protected paths are refused by the
-      funnel. Firewall/audio/debug/heap/tracing scanners remain report-only
-      gaps tracked in coverage. (BCUninstaller, Revo)
+      match-by-slug and `.lnk`-target matching backup to the state dir,
+      `windows shortcuts` for dead Desktop/Start Menu/Startup shortcuts, and
+      `windows undo`; registry/system diagnostics are report-only and protected
+      paths are refused by the funnel. Firewall/audio/debug/heap/tracing
+      scanners remain report-only gaps tracked in coverage. (BCUninstaller,
+      Revo)
 - [x] **WIN-10** Optional winapp2.ini ingestion (CC-BY-SA-4.0, opt-in,
       user-supplied; parser for detect/file/reg/exclude keys; deny private data
       and registry deletion; safe cache/temp `FileKey` only). Implemented with
