@@ -254,21 +254,33 @@ Publishing to `microsoft/winget-pkgs` is a manual step requiring a fork and PR.
 
 ### Build from source
 
-Requires Blood 0.0.21 or newer (verified with 0.0.29) and Clang 16+.
-The installer below fetches the current Blood release.
+Requires the pinned Blood toolchain, **v0.0.29** (the first `refs/tags/vX.Y.Z`
+in `package.lock`; CI installs the same version through
+`.github/actions/blood-setup`), and Clang 16+. Install that exact version:
 
 ```sh
-curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh --version 0.0.29
 export PATH="$HOME/.blood/bin:$PATH"
-blood pkg lock
+blood pkg fetch
 blood build -o dialysis
 ./dialysis --version
 ```
 
-The checked-in `package.lock` is current for Blood 0.0.29. `blood pkg lock`
-resolves the `tui`/`terminal` packages against the Blood repo and rewrites the
-pinned commits there when your Blood version points at different package
-revisions (0.0.21 rewrites all 9 pins); that is a local lock refresh, not a
+`scripts/with-pinned-blood.sh` runs the pinned binary from
+`~/.blood/toolchains/vX.Y.Z/blood` directly (and prints the install command
+when it is missing), so local builds and tests do not depend on whichever
+Blood release `blood` on `PATH` points at:
+
+```sh
+./scripts/with-pinned-blood.sh pkg fetch
+./scripts/with-pinned-blood.sh build -o dialysis
+```
+
+The checked-in `package.lock` is current for Blood 0.0.29, and
+`node scripts/sync-version.mjs` keeps the version documented here in sync with
+that pin. `blood pkg lock` resolves the `tui`/`terminal` packages against the
+Blood repo and rewrites the pinned commits there when your Blood version
+points at different package revisions; that is a local lock refresh, not a
 repository change — revert `package.lock` unless you intend to update the pin.
 
 ---
@@ -765,9 +777,24 @@ be written, so no removal goes unrecorded.
 
 The weight is on deep and adversarial checks rather than shallow unit coverage.
 
+The toolchain is pinned to Blood **v0.0.29**, read from the first
+`refs/tags/vX.Y.Z` in `package.lock`; CI installs the same version through
+`.github/actions/blood-setup`. Install it once and run the suite through the
+pinned binary:
+
+```sh
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh --version 0.0.29
+./scripts/test-unit.sh
+```
+
+`scripts/test-unit.sh` (unit tests), `scripts/fuzz.sh` and
+`scripts/check-lock.sh` all resolve the pinned binary through
+`scripts/with-pinned-blood.sh`; `scripts/preflight.sh` fails when the pinned
+toolchain is missing and warns when `blood` on `PATH` is a different version.
+
 | Layer | Command | What it checks |
 |---|---|---|
-| Blood tests | `blood test` | CLI parsing, path validator adversarial cases, symlink attacks, size accounting, dry-run/real clean invariants, whitelist refusal, JSONL history, headless TUI |
+| Blood tests | `./scripts/test-unit.sh` (runs `blood test` with the pinned toolchain) | CLI parsing, path validator adversarial cases, symlink attacks, size accounting, dry-run/real clean invariants, whitelist refusal, JSONL history, headless TUI |
 | Seeded fuzz | `./scripts/fuzz.sh` | Path-validator property fuzz (1000 cases/seed), category-resolver fuzz (200 cases/seed), rule-path property fuzz (400 cases/seed) and alias-name dispatch fuzz (500 cases/seed); override `DIALYSIS_FUZZ_SEEDS=0:64` |
 | End-to-end (Linux) | `./scripts/e2e.sh` | Builds the real binary and drives it against a temp fixture HOME: dry-run deletes nothing, real clean removes only allow-listed paths, history/analyze/status/config JSON, exit codes, unreadable whitelist, a TUI smoke under a real PTY, symlinked `mo`/`mole`/`bleachbit` alias dispatch with mole whitelist protection and honest refusals, BleachBit cleaner scoping and per-browser guarding, Arch-style fontconfig symlink skips, history/last-cleanup totals, malicious-rule rejection, and the 124/143 exit codes |
 | End-to-end (macOS) | `./scripts/e2e-macos.sh` | Runs on the macOS CI runner against a fixture HOME: `~/Library/Caches` allow-list with protected bundle skipping, `~/Library/Logs`, Xcode DerivedData, Homebrew cache, `~/.Trash`, saved state, history/status/config |

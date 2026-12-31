@@ -49,6 +49,9 @@ if (!lockRef) {
   missing.push("package.lock: no refs/tags/vX pin found");
 } else {
   sync("README.md", /(The checked-in `package\.lock` is current for Blood )[0-9]+(?:\.[0-9]+)*/, `$1${lockRef[1]}`);
+  sync("README.md", /(Requires the pinned Blood toolchain, \*\*v)[0-9]+\.[0-9]+\.[0-9]+(\*\*)/, `$1${lockRef[1]}$2`);
+  sync("README.md", /(The toolchain is pinned to Blood \*\*v)[0-9]+\.[0-9]+\.[0-9]+(\*\*)/, `$1${lockRef[1]}$2`);
+  sync("README.md", /(sh install\.sh --version )[0-9]+\.[0-9]+\.[0-9]+/g, `$1${lockRef[1]}`);
 }
 
 const doc = readFileSync("docs/agent-usage.md", "utf8");
