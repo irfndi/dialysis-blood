@@ -47,14 +47,14 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | CCleaner / winapp2.ini (4,068 sections) | 6 | 1 | 2 | 0 | 3 | 100.0% | 66.7% |
 | Czkawka / Krokiet | 19 | 19 | 0 | 0 | 0 | 100.0% | 100.0% |
 | Stacer | 6 | 4 | 2 | 0 | 0 | 100.0% | 83.3% |
-| gdu / dust / dua-cli | 9 | 6 | 3 | 0 | 0 | 100.0% | 83.3% |
+| gdu / dust / dua-cli | 9 | 9 | 0 | 0 | 0 | 100.0% | 100.0% |
 | Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker) | 11 | 10 | 1 | 0 | 0 | 100.0% | 95.5% |
 | Pearcleaner / AppCleaner | 6 | 3 | 1 | 0 | 2 | 100.0% | 87.5% |
 | Win11Debloat / WinUtil reference lists | 5 | 3 | 0 | 0 | 2 | 100.0% | 100.0% |
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 18 | 1 | 0 | 2 | 100.0% | 97.4% |
-| **Overall** | **352** | **264** | **43** | **0** | **45** | **100.0%** | **93.0%** |
+| **Overall** | **352** | **267** | **40** | **0** | **45** | **100.0%** | **93.5%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -407,12 +407,12 @@ Windows-only; the count is the Windows-host funnel result.
 |---|---|---|---|
 | Interactive tree + tree navigation | Covered | analyze --interactive | line-driven tree browser with apparent/disk sizes |
 | Treemap | Covered | analyze --treemap | proportional text treemap bars |
-| Parallel scan / apparent vs disk size | Partial | analyze | apparent, allocated disk blocks and hardlink-deduped totals; single-pass single-threaded walk |
+| Parallel scan / apparent vs disk size | Covered | analyze | apparent, allocated disk blocks and hardlink-deduped totals; bounded parallel breadth-first walk (`--threads N`, pool default) with deterministic ordering and a serial fallback |
 | Mark-for-delete then execute (dua) | Covered | analyze --interactive | `m N` marks, `u N` unmarks, `d` moves marked entries through the validator to Trash |
 | Cross-filesystem guard | Covered | safety model | same-device check |
 | JSON output | Covered | analyze --json | M1 |
-| Largest files list | Partial | analyze --largest | basic |
-| bar-chart/size formatting (dust) | Partial | analyze | basic text output |
+| Largest files list | Covered | analyze --largest | top-N files sorted by bytes desc then path asc (deterministic tie-break), `--largest 0` for all, text and `--json` |
+| bar-chart/size formatting (dust) | Covered | analyze | binary human sizes (B/KiB/MiB/GiB/TiB/PiB) and proportional `[###...] NN.N%` bars in the text output and largest-file list; JSON unchanged |
 | Archive browsing | Covered | analyze --archives | read-only zip/tar/tar.gz/tgz uncompressed sizes and largest members; corrupt/truncated reports and scan caps |
 
 ## Package managers (Scoop/Winget/Choco/Homebrew/apt/dnf/pacman/snap/flatpak/nix/docker)

@@ -1,7 +1,7 @@
 namespace app.analyze_tests
 
 test "analyze reports apparent, disk and hardlink-deduplicated sizes" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-analyze")?
         defer t.close()?
         let root = t.join("root")?
@@ -32,7 +32,7 @@ test "analyze reports apparent, disk and hardlink-deduplicated sizes" {
 }
 
 test "status snapshot reports read-only startup, services and processes" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-status")?
         defer t.close()?
         let home = t.path()
@@ -53,7 +53,7 @@ test "status snapshot reports read-only startup, services and processes" {
 }
 
 test "analyze total covers the whole tree and reports top N of M" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-analyze-top")?
         defer t.close()?
         let root = t.path()
@@ -72,5 +72,82 @@ test "analyze total covers the whole tree and reports top N of M" {
         for e in r.entries { top_sum += e.bytes }
         assert top_sum == 90u64
         assert top_sum < r.total_bytes
+    }
+}
+
+test "format_bytes uses binary units and rounds without overflow" {
+    assert app.commands.format_bytes(0u64) == "0 B"
+    assert app.commands.format_bytes(1023u64) == "1023 B"
+    assert app.commands.format_bytes(1024u64) == "1.0 KiB"
+    assert app.commands.format_bytes(1536u64) == "1.5 KiB"
+    assert app.commands.format_bytes(1024u64 * 1024u64) == "1.0 MiB"
+    assert app.commands.format_bytes(5u64 * 1024u64 * 1024u64 * 1024u64) == "5.0 GiB"
+}
+
+test "largest files list breaks ties by path and honours --largest N" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-analyze-largest")?
+        defer t.close()?
+        let root = t.path()
+        std.sys.write_text(app.catalog.join2(root.clone(), "c.bin".clone()), "x".repeat(16u64))?
+        std.sys.write_text(app.catalog.join2(root.clone(), "a.bin".clone()), "x".repeat(16u64))?
+        std.sys.write_text(app.catalog.join2(root.clone(), "b.bin".clone()), "x".repeat(16u64))?
+        std.sys.write_text(app.catalog.join2(root.clone(), "big.bin".clone()), "x".repeat(64u64))?
+        let r = app.commands.analyze_dir_threaded(root.clone(), 4u64, 10u64, 2u64, false, false, 0u64)
+        assert r.largest.len() == 2u64
+        assert r.largest[0].bytes == 64u64
+        assert r.largest[0].path.ends_with("big.bin".clone())
+        assert r.largest[1].bytes == 16u64
+        assert r.largest[1].path.ends_with("a.bin".clone())
+        let all = app.commands.analyze_dir_threaded(root.clone(), 4u64, 10u64, 0u64, false, false, 2u64)
+        assert all.largest.len() == 4u64
+        assert all.largest[1].path.ends_with("a.bin".clone())
+        assert all.largest[2].path.ends_with("b.bin".clone())
+        assert all.largest[3].path.ends_with("c.bin".clone())
+    }
+}
+
+test "parallel analyze walk matches serial output deterministically" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-analyze-par")?
+        defer t.close()?
+        let root = t.path()
+        let i: u64 = 0
+        while i < 6u64 {
+            let dir_name = "dir".clone()
+            std.text.push_u64(mut dir_name, i + 1u64)
+            let d = app.catalog.join2(root.clone(), dir_name)
+            std.sys.Fs.make_dir_all(d.clone())?
+            let j: u64 = 0
+            while j < 4u64 {
+                let name = "f".clone()
+                std.text.push_u64(mut name, j)
+                name.push(".bin")
+                std.sys.write_text(app.catalog.join2(d.clone(), name), "x".repeat(8u64 + j))?
+                j += 1u64
+            }
+            let nested = app.catalog.join2(d.clone(), "nested".clone())
+            std.sys.Fs.make_dir_all(nested.clone())?
+            std.sys.write_text(app.catalog.join2(nested.clone(), "deep.bin".clone()), "x".repeat(64u64))?
+            i += 1u64
+        }
+        let shared = app.catalog.join2(root.clone(), "shared.bin".clone())
+        std.sys.write_text(shared.clone(), "x".repeat(32u64))?
+        std.sys.Fs.link_os(std.path.OsPath.from_str(shared.clone()), std.path.OsPath.from_str(app.catalog.join2(root.clone(), "shared-link.bin".clone())))?
+        let serial = app.commands.analyze_dir_threaded(root.clone(), 4u64, 20u64, 10u64, true, false, 1u64)
+        let auto = app.commands.analyze_dir_threaded(root.clone(), 4u64, 20u64, 10u64, true, false, 0u64)
+        let bounded = app.commands.analyze_dir_threaded(root.clone(), 4u64, 20u64, 10u64, true, false, 2u64)
+        let a = std.json.encode(serial)
+        let b = std.json.encode(auto)
+        let c = std.json.encode(bounded)
+        assert a == b
+        assert a == c
+        assert serial.total_bytes == auto.total_bytes
+        assert serial.unique_bytes == auto.unique_bytes
+        assert serial.hardlinks == 1u64
+        assert auto.hardlinks == 1u64
+        assert serial.total_bytes > serial.unique_bytes
+        assert serial.tree.len() == auto.tree.len()
+        assert serial.largest.len() == auto.largest.len()
     }
 }

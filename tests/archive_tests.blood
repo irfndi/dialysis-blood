@@ -245,7 +245,7 @@ test "archive scan reports truncated tar and gzip dynamic huffman" {
 }
 
 test "analyze includes archives only when requested" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-archive-analyze")?
         defer t.close()?
         let root = t.path()
@@ -260,7 +260,7 @@ test "analyze includes archives only when requested" {
 }
 
 test "analyze archive discovery keeps sorted order and root-level archives" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-archive-order")?
         defer t.close()?
         let root = t.path()
@@ -287,7 +287,7 @@ test "analyze archive discovery keeps sorted order and root-level archives" {
 }
 
 test "analyze archive discovery reaches depth-65 children" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-archive-depth")?
         defer t.close()?
         let dir = t.path()

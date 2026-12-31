@@ -160,6 +160,20 @@ assert sum(e["bytes"] for e in a["entries"]) < a["total_bytes"]
 PY
 "$BIN" analyze "$HOME_DIR" --top 2 --no-color > "$TMP/analyze-top2.txt"
 grep -q "top 2 of " "$TMP/analyze-top2.txt" || fail "analyze output does not label top N of M"
+grep -q '\[#' "$TMP/analyze-top2.txt" || fail "analyze text output has no bar chart"
+grep -q '%' "$TMP/analyze-top2.txt" || fail "analyze text output has no percentages"
+"$BIN" analyze "$HOME_DIR" --largest 2 --json > "$TMP/analyze-largest.json"
+python3 - "$TMP/analyze-largest.json" <<'PY'
+import json, sys
+a = json.load(open(sys.argv[1]))
+assert len(a["largest"]) == 2, a["largest"]
+assert all(e["kind"] == "file" for e in a["largest"])
+pairs = [(e["bytes"], e["path"]) for e in a["largest"]]
+assert pairs == sorted(pairs, key=lambda x: (-x[0], x[1])), pairs
+PY
+"$BIN" analyze "$HOME_DIR" --largest 5 --threads 1 --json > "$TMP/analyze-serial.json"
+"$BIN" analyze "$HOME_DIR" --largest 5 --threads 4 --json > "$TMP/analyze-parallel.json"
+cmp "$TMP/analyze-serial.json" "$TMP/analyze-parallel.json" || fail "parallel analyze output differs from serial"
 "$BIN" analyze "$HOME_DIR" --top 1 --no-color > /dev/null
 "$BIN" analyze "$HOME_DIR" --tree --depth 2 --top 10 --no-color > "$TMP/analyze-tree.txt"
 "$BIN" analyze "$HOME_DIR" --treemap --top 5 --no-color > "$TMP/analyze-treemap.txt"

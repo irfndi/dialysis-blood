@@ -119,7 +119,7 @@ fn refuse(name: str, milestone: str) -> u8 needs { std.sys.Stdio } {
     1u8
 }
 
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, std.tasks.Tasks } {
     let debug_env = app.compat.env_true("MO_DEBUG".clone())
     if args.len() == 0u64 {
         if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) {
@@ -227,7 +227,7 @@ fn clean_cmd(args: Vec<str>, debug_env: bool) -> u8 needs { std.sys.Fs, std.os.L
     app.compat.compat_exit(app.run_clean_cmd(cc))
 }
 
-fn analyze_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Clock, std.sys.Process } {
+fn analyze_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
     let json = false
     let path = "".clone()
     let i: u64 = 1
@@ -251,7 +251,7 @@ fn analyze_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.
     }
     let paths = Vec.new<str>()
     if !path.is_empty() { paths.push(path) }
-    let ac = app.AnalyzeCmd { json, no_color: true, depth: 4u64, top: 15u64, largest: 10u64, tree: false, treemap: false, interactive: false, csv: false, archives: false, paths }
+    let ac = app.AnalyzeCmd { json, no_color: true, depth: 4u64, top: 15u64, largest: 10u64, tree: false, treemap: false, interactive: false, csv: false, archives: false, threads: 0u64, paths }
     app.compat.compat_exit(app.run_analyze_cmd(ac))
 }
 

@@ -1,11 +1,11 @@
 namespace app.commands
 
 pub fn format_bytes(n: u64) -> str {
-    let units = ["B", "KB", "MB", "GB", "TB", "PB"]
+    let units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"]
     let idx: u64 = 0
     let div: u64 = 1
-    while idx < 5u64 && n / div >= 1000u64 {
-        div *= 1000u64
+    while idx < 5u64 && n / div >= 1024u64 {
+        div *= 1024u64
         idx += 1u64
     }
     let s = "".clone()
@@ -14,15 +14,38 @@ pub fn format_bytes(n: u64) -> str {
         s.push(" B")
         return s
     }
-    let tenths = (n * 10u64 + div / 2u64) / div
-    let whole = tenths / 10u64
-    let frac = tenths % 10u64
+    let whole = n / div
+    let rem = n % div
+    let frac = (rem * 10u64 + div / 2u64) / div
+    if frac >= 10u64 {
+        whole += 1u64
+        frac = 0u64
+    }
     std.text.push_u64(mut s, whole)
     s.push(".")
     std.text.push_u64(mut s, frac)
     s.push(" ")
     s.push(units[idx])
     s
+}
+
+fn push_bar(mut line: str, bytes: u64, total: u64, width: u64) {
+    line.push("[")
+    let filled = if total > 0u64 { (bytes * width) / total } else { 0u64 }
+    let cells = if bytes > 0u64 && filled == 0u64 { 1u64 } else if filled > width { width } else { filled }
+    let i: u64 = 0
+    while i < cells { line.push("#"); i += 1u64 }
+    while i < width { line.push(" "); i += 1u64 }
+    line.push("]")
+}
+
+fn push_size_cell(mut line: str, bytes: u64, width: u64) {
+    let size = format_bytes(bytes)
+    line.push(size.clone())
+    let len = size.len()
+    let pad = if len < width { width - len } else { 0u64 }
+    let i: u64 = 0
+    while i < pad { line.push(" "); i += 1u64 }
 }
 
 @derive(std.Json)
@@ -59,11 +82,58 @@ pub struct AnalyzeReport {
     pub scan_status: str,
 }
 
-pub struct WalkTotals {
-    pub apparent: u64,
-    pub disk: u64,
-    pub unique: u64,
-    pub hardlinks: u64,
+struct DirJob {
+    path: str,
+    name: str,
+    depth: u64,
+    parent: u64,
+    max_depth: u64,
+    want_archives: bool,
+}
+
+struct ScanFile {
+    path: str,
+    name: str,
+    depth: u64,
+    bytes: u64,
+    allocated: u64,
+    hard_key: str,
+}
+
+struct ScanHard {
+    path: str,
+    depth: u64,
+    bytes: u64,
+    allocated: u64,
+    key: str,
+}
+
+struct ScanOther {
+    path: str,
+    kind: str,
+}
+
+struct ScanSubdir {
+    path: str,
+    name: str,
+}
+
+struct DirScan {
+    path: str,
+    name: str,
+    depth: u64,
+    parent: u64,
+    ok: bool,
+    partial: bool,
+    dir_disk: u64,
+    apparent: u64,
+    disk: u64,
+    unique: u64,
+    files: Vec<ScanFile>,
+    hardlinks: Vec<ScanHard>,
+    others: Vec<ScanOther>,
+    subdirs: Vec<ScanSubdir>,
+    archives: Vec<str>,
 }
 
 fn round_block(apparent: u64) -> u64 {
@@ -99,14 +169,6 @@ fn inode_key(st: std.sys.Stat) -> str {
     k
 }
 
-fn count_hardlink(mut seen: std.Map<str, bool>, st: std.sys.Stat) -> bool {
-    if st.inode == 0u64 { return false }
-    let k = inode_key(st.clone())
-    if seen.contains(k.clone()) { return true }
-    seen.insert(k, true)
-    false
-}
-
 fn sort_desc(mut items: Vec<AnalyzeEntry>) -> Vec<AnalyzeEntry> {
     items.sort_by { (a, b) -> std.Ordering => {
         let c = b.bytes.cmp(a.bytes)
@@ -120,107 +182,222 @@ fn push_tree(mut tree: Vec<TreeEntry>, path: str, name: str, depth: u64, kind: s
     tree.push(TreeEntry { path: path.clone(), name: name.clone(), depth, kind: kind.clone(), bytes: apparent, disk_bytes: disk })
 }
 
-/// Recursive single-pass measurement of apparent, allocated and hardlink-unique
-/// sizes, collecting large files and an optional depth-limited tree.
-fn walk_stats(path: str, depth: u64, max_depth: u64, tree_depth: u64, want_tree: bool, want_archives: bool, mut seen: std.Map<str, bool>, mut largest: Vec<AnalyzeEntry>, mut tree: Vec<TreeEntry>, mut archive_paths: Vec<str>) -> WalkTotals needs { std.sys.Fs, std.os.Libc } {
-    let zero = WalkTotals { apparent: 0u64, disk: 0u64, unique: 0u64, hardlinks: 0u64 }
-    if depth > 64u64 { return zero }
-    let (st, blocks) = match lstat_blocks(path.clone()) { .Some(x) => x, .None => return zero }
-    let name = app.compat.path_base(path.clone())
-    if st.kind == .Symlink { return zero }
-    if st.kind == .File {
-        if want_archives && !app.archive.format_of(name.clone()).is_empty() { archive_paths.push(path.clone()) }
-        let allocated = allocated_from_blocks(blocks, st.len)
-        let link = st.nlink > 1u64 && count_hardlink(mut seen, st.clone())
-        if depth <= max_depth {
-            largest.push(AnalyzeEntry { path: path.clone(), bytes: st.len, disk_bytes: allocated, kind: "file".clone() })
-        }
-        if want_tree && depth <= tree_depth {
-            push_tree(mut tree, path.clone(), name, depth, "file".clone(), st.len, if link { 0u64 } else { allocated })
-        }
-        return WalkTotals {
-            apparent: st.len
-            disk: if link { 0u64 } else { allocated }
-            unique: if link { 0u64 } else { st.len }
-            hardlinks: if link { 1u64 } else { 0u64 }
-        }
+fn failed_scan(job: DirJob) -> DirScan {
+    DirScan {
+        path: job.path.clone(),
+        name: job.name.clone(),
+        depth: job.depth,
+        parent: job.parent,
+        ok: false,
+        partial: false,
+        dir_disk: 0u64,
+        apparent: 0u64,
+        disk: 0u64,
+        unique: 0u64,
+        files: Vec.new<ScanFile>(),
+        hardlinks: Vec.new<ScanHard>(),
+        others: Vec.new<ScanOther>(),
+        subdirs: Vec.new<ScanSubdir>(),
+        archives: Vec.new<str>(),
     }
-    if st.kind != .Dir { return zero }
-    let entries = try { std.sys.Fs.list(path.clone())? } catch { std.sys.IoError { .. } => return zero }
-    let totals = WalkTotals { apparent: 0u64, disk: 0u64, unique: 0u64, hardlinks: 0u64 }
-    for e in entries {
-        let child = app.catalog.join2(path.clone(), e.name.clone())
-        if want_archives && depth == 64u64 {
-            let cst = try { std.sys.Fs.lstat(child.clone())? } catch { std.sys.IoError { .. } => { continue } }
-            if cst.kind == .File && !app.archive.format_of(e.name.clone()).is_empty() { archive_paths.push(child) }
-            continue
+}
+
+// One directory per task: list, lstat and aggregate its direct children in
+// sorted name order so the parallel walk produces the same order as a serial
+// one. Nested directories are returned as jobs for the next breadth-first wave.
+fn scan_directory(job: DirJob) -> DirScan needs { std.sys.Fs, std.os.Libc } {
+    let (st, blocks) = match lstat_blocks(job.path.clone()) { .Some(x) => x, .None => return failed_scan(job) }
+    if st.kind != .Dir { return failed_scan(job) }
+    let entries = try { std.sys.Fs.list(job.path.clone())? } catch { std.sys.IoError { .. } => return failed_scan(job) }
+    let names = Vec.new<str>()
+    for e in entries { names.push(e.name.clone()) }
+    names.sort()
+    let files = Vec.new<ScanFile>()
+    let hardlinks = Vec.new<ScanHard>()
+    let others = Vec.new<ScanOther>()
+    let subdirs = Vec.new<ScanSubdir>()
+    let archives = Vec.new<str>()
+    let apparent = 0u64
+    let disk = 0u64
+    let unique = 0u64
+    let partial = false
+    for n in names {
+        let child = app.catalog.join2(job.path.clone(), n.clone())
+        let (cst, cblocks) = match lstat_blocks(child.clone()) {
+            .Some(x) => x,
+            .None => { partial = true; continue }
         }
-        let sub = walk_stats(child, depth + 1u64, max_depth, tree_depth, want_tree, want_archives, mut seen, mut largest, mut tree, mut archive_paths)
-        totals.apparent += sub.apparent
-        totals.disk += sub.disk
-        totals.unique += sub.unique
-        totals.hardlinks += sub.hardlinks
+        let child_depth = job.depth + 1u64
+        if cst.kind == .Dir {
+            if child_depth <= 64u64 {
+                subdirs.push(ScanSubdir { path: child.clone(), name: n.clone() })
+            }
+        } else if cst.kind == .File {
+            if job.want_archives && !app.archive.format_of(n.clone()).is_empty() {
+                archives.push(child.clone())
+            }
+            if child_depth <= 64u64 {
+                let allocated = allocated_from_blocks(cblocks, cst.len)
+                apparent += cst.len
+                disk += allocated
+                unique += cst.len
+                let key = if cst.nlink > 1u64 && cst.inode != 0u64 { inode_key(cst.clone()) } else { "".clone() }
+                if !key.is_empty() {
+                    hardlinks.push(ScanHard { path: child.clone(), depth: child_depth, bytes: cst.len, allocated, key: key.clone() })
+                }
+                if child_depth <= job.max_depth || job.depth == 0u64 {
+                    files.push(ScanFile { path: child.clone(), name: n.clone(), depth: child_depth, bytes: cst.len, allocated, hard_key: key })
+                }
+            }
+        } else if job.depth == 0u64 {
+            let kind = if cst.kind == .Symlink { "symlink".clone() } else { "other".clone() }
+            others.push(ScanOther { path: child.clone(), kind })
+        }
     }
     let dir_disk = allocated_from_blocks(blocks, 4096u64)
-    if want_tree && depth <= tree_depth {
-        push_tree(mut tree, path.clone(), name, depth, "dir".clone(), totals.apparent, totals.disk)
+    DirScan { path: job.path.clone(), name: job.name.clone(), depth: job.depth, parent: job.parent, ok: true, partial, dir_disk, apparent, disk, unique, files, hardlinks, others, subdirs, archives }
+}
+
+fn scan_wave(jobs: Vec<DirJob>, threads: u64) -> Vec<DirScan> needs { std.sys.Fs, std.os.Libc, std.tasks.Tasks } {
+    if jobs.len() == 0u64 { return Vec.new<DirScan>() }
+    if threads == 1u64 {
+        let out = Vec.new<DirScan>()
+        for job in jobs { out.push(scan_directory(job)) }
+        return out
     }
-    WalkTotals { apparent: totals.apparent, disk: totals.disk + dir_disk, unique: totals.unique, hardlinks: totals.hardlinks }
+    if threads > 1u64 {
+        return std.tasks.for_n_bounded(jobs.len(), threads, { i => scan_directory(jobs[i]) })
+    }
+    std.tasks.par_map(jobs, scan_directory)
 }
 
-pub fn analyze_dir_ext(path: str, max_depth: u64, top: u64, largest_n: u64, want_tree: bool) -> AnalyzeReport needs { std.sys.Fs, std.os.Libc } {
-    analyze_dir_full(path, max_depth, top, largest_n, want_tree, false)
+pub fn analyze_dir_ext(path: str, max_depth: u64, top: u64, largest_n: u64, want_tree: bool) -> AnalyzeReport needs { std.sys.Fs, std.os.Libc, std.tasks.Tasks } {
+    analyze_dir_threaded(path, max_depth, top, largest_n, want_tree, false, 0u64)
 }
 
-pub fn analyze_dir_full(path: str, max_depth: u64, top: u64, largest_n: u64, want_tree: bool, want_archives: bool) -> AnalyzeReport needs { std.sys.Fs, std.os.Libc } {
-    let entries = Vec.new<AnalyzeEntry>()
-    let largest = Vec.new<AnalyzeEntry>()
-    let tree = Vec.new<TreeEntry>()
-    let status = "complete".clone()
+pub fn analyze_dir_full(path: str, max_depth: u64, top: u64, largest_n: u64, want_tree: bool, want_archives: bool) -> AnalyzeReport needs { std.sys.Fs, std.os.Libc, std.tasks.Tasks } {
+    analyze_dir_threaded(path, max_depth, top, largest_n, want_tree, want_archives, 0u64)
+}
+
+fn unavailable_analyze(path: str) -> AnalyzeReport {
+    AnalyzeReport { command: "analyze".clone(), path: path.clone(), total_bytes: 0u64, disk_bytes: 0u64, unique_bytes: 0u64, hardlinks: 0u64, total_entries: 0u64, entries: Vec.new<AnalyzeEntry>(), largest: Vec.new<AnalyzeEntry>(), tree: Vec.new<TreeEntry>(), archives: Vec.new<app.archive.ArchiveInfo>(), scan_status: "unavailable".clone() }
+}
+
+pub fn analyze_dir_threaded(path: str, max_depth: u64, top: u64, largest_n: u64, want_tree: bool, want_archives: bool, threads: u64) -> AnalyzeReport needs { std.sys.Fs, std.os.Libc, std.tasks.Tasks } {
     let exists = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
-    if !exists {
-        return AnalyzeReport { command: "analyze".clone(), path: path.clone(), total_bytes: 0u64, disk_bytes: 0u64, unique_bytes: 0u64, hardlinks: 0u64, total_entries: 0u64, entries, largest, tree, archives: Vec.new<app.archive.ArchiveInfo>(), scan_status: "unavailable".clone() }
-    }
-    let listing = try { std.sys.Fs.list(path.clone())? } catch { std.sys.IoError { .. } => {
-        return AnalyzeReport { command: "analyze".clone(), path: path.clone(), total_bytes: 0u64, disk_bytes: 0u64, unique_bytes: 0u64, hardlinks: 0u64, total_entries: 0u64, entries, largest, tree, archives: Vec.new<app.archive.ArchiveInfo>(), scan_status: "unavailable".clone() }
-    } }
-    let seen = std.Map.new<str, bool>()
+    if !exists { return unavailable_analyze(path) }
     let archive_root = if want_archives {
         match lstat_blocks(path.clone()) { .Some((st, _)) => st.kind == .Dir, .None => false }
     } else { false }
-    let archive_paths = Vec.new<str>()
-    let total: u64 = 0
-    let disk_total: u64 = 0
-    let unique_total: u64 = 0
-    let hardlinks: u64 = 0
-    for e in listing {
-        let child = app.catalog.join2(path.clone(), e.name.clone())
-        let (st, blocks) = match lstat_blocks(child.clone()) { .Some(x) => x, .None => { status = "partial".clone(); continue } }
-        let kind = match st.kind { .Dir => "dir", .File => "file", .Symlink => "symlink", .Other => "other" }
-        if st.kind == .Dir {
-            let sub = walk_stats(child.clone(), 1u64, max_depth, max_depth, want_tree, archive_root, mut seen, mut largest, mut tree, mut archive_paths)
-            total += sub.apparent
-            disk_total += sub.disk
-            unique_total += sub.unique
-            hardlinks += sub.hardlinks
-            entries.push(AnalyzeEntry { path: child.clone(), bytes: sub.apparent, disk_bytes: sub.disk, kind: kind.clone() })
-            if want_tree { push_tree(mut tree, child.clone(), e.name.clone(), 1u64, kind.clone(), sub.apparent, sub.disk) }
-        } else if st.kind == .File {
-            if archive_root && !app.archive.format_of(e.name.clone()).is_empty() { archive_paths.push(child.clone()) }
-            let allocated = allocated_from_blocks(blocks, st.len)
-            let link = st.nlink > 1u64 && count_hardlink(mut seen, st.clone())
-            let counted_disk = if link { 0u64 } else { allocated }
-            if max_depth >= 1u64 {
-                largest.push(AnalyzeEntry { path: child.clone(), bytes: st.len, disk_bytes: allocated, kind: "file".clone() })
+    let scans = Vec.new<DirScan>()
+    let frontier = Vec.new<DirJob>()
+    frontier.push(DirJob { path: path.clone(), name: app.compat.path_base(path.clone()), depth: 0u64, parent: std.u64.MAX, max_depth, want_archives: archive_root })
+    let status = "complete".clone()
+    while frontier.len() > 0u64 {
+        let batch = scan_wave(frontier, threads)
+        let base = scans.len()
+        let next = Vec.new<DirJob>()
+        let bi: u64 = 0
+        while bi < batch.len() {
+            let sc = batch[bi].clone()
+            let node_idx = base + bi
+            if node_idx == 0u64 && !sc.ok { return unavailable_analyze(path) }
+            if node_idx == 0u64 && sc.partial { status = "partial".clone() }
+            for sub in sc.subdirs.clone() {
+                next.push(DirJob { path: sub.path.clone(), name: sub.name.clone(), depth: sc.depth + 1u64, parent: node_idx, max_depth, want_archives: archive_root })
             }
-            total += st.len
-            disk_total += counted_disk
-            if !link { unique_total += st.len } else { hardlinks += 1u64 }
-            entries.push(AnalyzeEntry { path: child.clone(), bytes: st.len, disk_bytes: counted_disk, kind: kind.clone() })
-            if want_tree { push_tree(mut tree, child.clone(), e.name.clone(), 1u64, kind.clone(), st.len, counted_disk) }
-        } else {
-            entries.push(AnalyzeEntry { path: child.clone(), bytes: 0u64, disk_bytes: 0u64, kind: kind.clone() })
+            scans.push(sc)
+            bi += 1u64
         }
+        frontier = next
+    }
+    let count = scans.len()
+    let node_bytes = Vec.new<u64>()
+    let node_disk = Vec.new<u64>()
+    let node_unique = Vec.new<u64>()
+    let node_hard = Vec.new<u64>()
+    let ni: u64 = 0
+    while ni < count {
+        node_bytes.push(scans[ni].apparent)
+        node_disk.push(scans[ni].disk + if ni == 0u64 { 0u64 } else { scans[ni].dir_disk })
+        node_unique.push(scans[ni].unique)
+        node_hard.push(0u64)
+        ni += 1u64
+    }
+    let seen = std.Map.new<str, bool>()
+    let dup_paths = std.Map.new<str, bool>()
+    let di: u64 = 0
+    while di < count {
+        for h in scans[di].hardlinks.clone() {
+            if seen.contains(h.key.clone()) {
+                node_disk[di] = node_disk[di] - h.allocated
+                node_unique[di] = node_unique[di] - h.bytes
+                node_hard[di] = node_hard[di] + 1u64
+                dup_paths.insert(h.path.clone(), true)
+            } else {
+                seen.insert(h.key.clone(), true)
+            }
+        }
+        di += 1u64
+    }
+    let k = count
+    while k > 0u64 {
+        k -= 1u64
+        let p = scans[k].parent
+        if p != std.u64.MAX {
+            node_bytes[p] = node_bytes[p] + node_bytes[k]
+            node_disk[p] = node_disk[p] + node_disk[k]
+            node_unique[p] = node_unique[p] + node_unique[k]
+            node_hard[p] = node_hard[p] + node_hard[k]
+        }
+    }
+    let entries = Vec.new<AnalyzeEntry>()
+    for f in scans[0].files.clone() {
+        let counted = if dup_paths.contains(f.path.clone()) { 0u64 } else { f.allocated }
+        entries.push(AnalyzeEntry { path: f.path.clone(), bytes: f.bytes, disk_bytes: counted, kind: "file".clone() })
+    }
+    for o in scans[0].others.clone() {
+        entries.push(AnalyzeEntry { path: o.path.clone(), bytes: 0u64, disk_bytes: 0u64, kind: o.kind.clone() })
+    }
+    let ri: u64 = 1
+    while ri < count {
+        if scans[ri].parent == 0u64 {
+            entries.push(AnalyzeEntry { path: scans[ri].path.clone(), bytes: node_bytes[ri], disk_bytes: node_disk[ri], kind: "dir".clone() })
+        }
+        ri += 1u64
+    }
+    let largest_all = Vec.new<AnalyzeEntry>()
+    let li: u64 = 0
+    while li < count {
+        for f in scans[li].files.clone() {
+            if f.depth <= max_depth {
+                largest_all.push(AnalyzeEntry { path: f.path.clone(), bytes: f.bytes, disk_bytes: f.allocated, kind: "file".clone() })
+            }
+        }
+        li += 1u64
+    }
+    let tree = Vec.new<TreeEntry>()
+    if want_tree {
+        let ti: u64 = 0
+        while ti < count {
+            let sc = scans[ti]
+            if ti > 0u64 && sc.depth <= max_depth {
+                push_tree(mut tree, sc.path.clone(), sc.name.clone(), sc.depth, "dir".clone(), node_bytes[ti], node_disk[ti])
+            }
+            for f in sc.files.clone() {
+                if f.depth <= max_depth {
+                    let counted = if dup_paths.contains(f.path.clone()) { 0u64 } else { f.allocated }
+                    push_tree(mut tree, f.path.clone(), f.name.clone(), f.depth, "file".clone(), f.bytes, counted)
+                }
+            }
+            ti += 1u64
+        }
+    }
+    let archive_paths = Vec.new<str>()
+    let ai: u64 = 0
+    while ai < count {
+        for a in scans[ai].archives.clone() { archive_paths.push(a.clone()) }
+        ai += 1u64
     }
     let total_entries = entries.len()
     let sorted = sort_desc(mut entries)
@@ -231,7 +408,7 @@ pub fn analyze_dir_full(path: str, max_depth: u64, top: u64, largest_n: u64, wan
         limited.push(e.clone())
         i += 1u64
     }
-    let sorted_large = sort_desc(mut largest)
+    let sorted_large = sort_desc(mut largest_all)
     let top_large = Vec.new<AnalyzeEntry>()
     let j: u64 = 0
     for e in sorted_large {
@@ -240,7 +417,7 @@ pub fn analyze_dir_full(path: str, max_depth: u64, top: u64, largest_n: u64, wan
         j += 1u64
     }
     let archives = if archive_root { app.archive.scan_paths(mut archive_paths, largest_n) } else { Vec.new<app.archive.ArchiveInfo>() }
-    AnalyzeReport { command: "analyze".clone(), path: path.clone(), total_bytes: total, disk_bytes: disk_total, unique_bytes: unique_total, hardlinks, total_entries, entries: limited, largest: top_large, tree, archives, scan_status: status }
+    AnalyzeReport { command: "analyze".clone(), path: path.clone(), total_bytes: node_bytes[0], disk_bytes: node_disk[0], unique_bytes: node_unique[0], hardlinks: node_hard[0], total_entries, entries: limited, largest: top_large, tree, archives, scan_status: status }
 }
 
 @derive(std.Json)
@@ -615,11 +792,18 @@ pub fn print_analyze(r: AnalyzeReport) needs { std.sys.Stdio } {
     }
     head.push("\n")
     out(head)
+    let total = if r.total_bytes > 0u64 { r.total_bytes } else { 1u64 }
     for e in r.entries {
         let line = "  ".clone()
-        line.push(format_bytes(e.bytes))
-        let pad = 12 - if format_bytes(e.bytes).len() < 12 { format_bytes(e.bytes).len() } else { 12 }
-        while pad > 0u64 { line.push(" "); pad -= 1u64 }
+        push_size_cell(mut line, e.bytes, 10u64)
+        line.push(" ")
+        push_bar(mut line, e.bytes, total, 24u64)
+        line.push(" ")
+        let pct_tenths = (e.bytes * 1000u64) / total
+        std.text.push_u64(mut line, pct_tenths / 10u64)
+        line.push(".")
+        std.text.push_u64(mut line, pct_tenths % 10u64)
+        line.push("%  ")
         line.push(e.kind.clone())
         line.push("  ")
         line.push(e.path.clone())
@@ -630,11 +814,18 @@ pub fn print_analyze(r: AnalyzeReport) needs { std.sys.Stdio } {
     }
     if r.largest.len() > 0u64 {
         out("Largest files:\n")
+        let max_large = if r.largest[0].bytes > 0u64 { r.largest[0].bytes } else { 1u64 }
         for e in r.largest {
             let line = "  ".clone()
-            line.push(format_bytes(e.bytes))
-            let pad = 12 - if format_bytes(e.bytes).len() < 12 { format_bytes(e.bytes).len() } else { 12 }
-            while pad > 0u64 { line.push(" "); pad -= 1u64 }
+            push_size_cell(mut line, e.bytes, 10u64)
+            line.push(" ")
+            push_bar(mut line, e.bytes, max_large, 24u64)
+            line.push(" ")
+            let pct_tenths = (e.bytes * 1000u64) / max_large
+            std.text.push_u64(mut line, pct_tenths / 10u64)
+            line.push(".")
+            std.text.push_u64(mut line, pct_tenths % 10u64)
+            line.push("%  ")
             line.push(e.path.clone())
             line.push("\n")
             out(line)
@@ -826,7 +1017,7 @@ fn read_line() -> str needs { std.sys.Stdio } {
     try { buf.to_str()? } catch { std.Malformed { .. } => "".clone() }
 }
 
-pub fn run_interactive_tree(start: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc, std.sys.Env, std.sys.Clock, std.sys.Process } {
+pub fn run_interactive_tree(start: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc, std.sys.Env, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
     let current = start.clone()
     let stack = Vec.new<str>()
     let pending = Vec.new<str>()
