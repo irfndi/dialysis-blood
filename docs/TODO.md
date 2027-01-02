@@ -153,9 +153,12 @@ engine. Checkbox items are independent unless marked "depends on".
       match-by-slug and `.lnk`-target matching backup to the state dir,
       `windows shortcuts` for dead Desktop/Start Menu/Startup shortcuts, and
       `windows undo`; registry/system diagnostics are report-only and protected
-      paths are refused by the funnel. Firewall/audio/debug/heap/tracing
-      scanners remain report-only gaps tracked in coverage. (BCUninstaller,
-      Revo)
+      paths are refused by the funnel. `windows leftovers <app> --drive-junk`
+      adds the CommonDriveJunkScanner pass: user-writable AppData/LocalLow and
+      VirtualStore roots scanned two levels deep for app-named folders,
+      skipping system/blacklisted names and validating every candidate.
+      Firewall/audio/debug/heap/tracing scanners remain report-only gaps
+      tracked in coverage. (BCUninstaller, Revo)
 - [x] **WIN-10** Optional winapp2.ini ingestion (CC-BY-SA-4.0, opt-in,
       user-supplied; parser for detect/file/reg/exclude keys; deny private data
       and registry deletion; safe cache/temp `FileKey` only). Implemented with
@@ -202,8 +205,11 @@ engine. Checkbox items are independent unless marked "depends on".
       running-app guard and system-app refusal; reverse-path `--orphans`
       finds leftover-map entries no installed app owns (Trash by default).
 - [x] **MAC-07** `optimize`: `/Library/Caches` opt-in `system.caches`
-      category, QuickLook cache refresh, DNS flush report-only, SQLite VACUUM
-      only for an explicit validated `--vacuum PATH`.
+      category, QuickLook thumbnail + icon-services cache refresh and
+      `.DS_Store` network/USB prevention, DNS flush report-only, SQLite VACUUM
+      only for an explicit validated `--vacuum PATH`; privileged mole tasks
+      (network stack refresh, Spotlight rebuild, permissions repair, periodic
+      maintenance, disk verify) and privacy databases stay report-only.
 - [x] **MAC-08** `brew cleanup --prune=all` (`system.brew.cleanup`) and
       `brew autoremove` (`system.brew`), opt-in with `--system`, exact command
       preview, never `-y`; never `slim` without separate design.
@@ -262,8 +268,10 @@ engine. Checkbox items are independent unless marked "depends on".
       `--paths`, `--min-age-days`); `installer` header validation for
       `.dmg/.pkg/.exe/.msi/.deb/.rpm`. (mole)
 - [x] **AN-06** `optimize` bounded maintenance is done (`mo optimize`: allow-listed
-      cache refresh + report-only checks, no privileged changes); `status` now
-      includes read-only startup apps, services and `/proc` process sections.
+      cache refresh — fontconfig, desktop database, MIME database and hicolor
+      icon cache on Linux, Explorer icon cache on Windows — plus report-only
+      privileged checks, no privileged changes); `status` now includes
+      read-only startup apps, services and `/proc` process sections.
 - [x] **AN-07** Recycle Bin/Trash routing for `purge`/`installer`/`uninstall`
       (trash by default, `--permanent` opt-in; collision-safe trash names).
       `analyze --interactive` also supports dua-style mark/unmark/delete through

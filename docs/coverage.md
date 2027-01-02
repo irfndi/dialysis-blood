@@ -40,9 +40,9 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 |---|---:|---:|---:|---:|---:|---:|---:|
 | mole-macOS (main) | 23 | 22 | 0 | 0 | 1 | 100.0% | 100.0% |
 | mole-Linux | 39 | 38 | 1 | 0 | 0 | 100.0% | 98.7% |
-| mole-Windows | 23 | 18 | 5 | 0 | 0 | 100.0% | 89.1% |
+| mole-Windows | 23 | 19 | 4 | 0 | 0 | 100.0% | 91.3% |
 | BleachBit (109 cleaners) | 109 | 93 | 2 | 0 | 14 | 100.0% | 98.9% |
-| BCUninstaller / Revo leftover rules | 31 | 14 | 7 | 0 | 10 | 100.0% | 83.3% |
+| BCUninstaller / Revo leftover rules | 31 | 15 | 6 | 0 | 10 | 100.0% | 85.7% |
 | cleanmgr / Storage Sense | 10 | 5 | 5 | 0 | 0 | 100.0% | 75.0% |
 | CCleaner / winapp2.ini (4,068 sections) | 6 | 2 | 1 | 0 | 3 | 100.0% | 83.3% |
 | Czkawka / Krokiet | 19 | 19 | 0 | 0 | 0 | 100.0% | 100.0% |
@@ -54,7 +54,7 @@ python3 scripts/measure-coverage.py --check    # CI runs this; fails on stale/ma
 | CLI compatibility — mole (mo / mole) | 17 | 10 | 1 | 0 | 6 | 100.0% | 95.5% |
 | CLI compatibility — BleachBit (bleachbit) | 17 | 12 | 0 | 0 | 5 | 100.0% | 100.0% |
 | CLI compatibility — Czkawka (czkawka_cli) | 21 | 19 | 0 | 0 | 2 | 100.0% | 100.0% |
-| **Overall** | **352** | **284** | **23** | **0** | **45** | **100.0%** | **96.3%** |
+| **Overall** | **352** | **286** | **21** | **0** | **45** | **100.0%** | **96.6%** |
 
 ## Rule corpus loader coverage (M6, opt-in)
 
@@ -114,7 +114,7 @@ Windows-only; the count is the Windows-host funnel result.
 | APFS/TM local snapshots advisory | Covered | report.snapshots | report-only tmutil list |
 | GPU shader caches | Covered | gpu_shaders | opt-in `--gpu-shaders`: Metal compiler caches plus Chromium/Electron GPU leaves (`GPUCache`, `GrShaderCache`, `GraphiteDawnCache`, `DawnGraphiteCache`, `DawnWebGPUCache`, `ShaderCache`) across Application Support and browser profiles |
 | System caches /Library/Caches | Covered | system.caches | MAC-07: opt-in tier-2 category enabled with --system or --only system.caches |
-| optimize: QuickLook, DNS, SQLite vacuum | Covered | optimize | MAC-07: qlmanage cache refresh; DNS flush report-only (needs admin); SQLite VACUUM only with explicit validated --vacuum PATH |
+| optimize: QuickLook, DNS, SQLite vacuum | Covered | optimize | MAC-07: qlmanage thumbnail + icon-services cache refresh and .DS_Store network/USB prevention; DNS flush, SQLite vacuum and other privileged maintenance report-only; SQLite VACUUM only with explicit validated --vacuum PATH |
 | slim: Intel-slice stripping | Excluded | — | requires codesign/Gatekeeper flow; out of scope |
 | status dashboard | Covered | status | read-only snapshot |
 
@@ -188,7 +188,7 @@ Windows-only; the count is the Windows-host funnel result.
 | status / history / config (read-only) | Covered | status, history, config | read-only commands |
 | schedule (UX + AX) | Covered | schedule, agent-doc | portable rules, systemd/launchd/schtasks + cron emit, plan/apply JSON |
 | analyze | Covered | analyze | directory breakdown + largest; whole-tree total with top N of M note; --no-color |
-| optimize | Partial | optimize | bounded refresh + report-only checks |
+| optimize | Covered | optimize | bounded user-level refresh (Explorer icon cache on Windows, fontconfig/desktop/MIME/icon caches on Linux, QuickLook/icons/.DS_Store on macOS) + privileged checks report-only |
 
 ## BleachBit (109 cleaners)
 
@@ -320,7 +320,7 @@ Windows-only; the count is the Windows-host funnel result.
 | UninstallerKeySearcher | Covered | windows inventory | WIN-09; registry uninstall key ids surfaced |
 | ProgramFilesOrphans | Partial | windows leftovers | WIN-09; reported through funnel but protected paths are refused (no admin) |
 | InstallerFoldersScanner | Partial | report.windows | installer cache is report-only, admin-gated |
-| CommonDriveJunkScanner | Partial | tmp.user, cache.windows | known temp/cache roots only; no whole-drive scan |
+| CommonDriveJunkScanner | Covered | windows leftovers --drive-junk | `windows leftovers <app> --drive-junk` scans user-writable AppData/LocalLow/VirtualStore roots two levels deep for app-named folders through the fail-closed validator; Program Files/ProgramData stay machine-writable and out of scope |
 | SpecificUninstallerKindScanner | Covered | windows inventory | WIN-08; msi/inno/nsis/steam classification drives unattended command building |
 | PrefetchScanner | Partial | report.windows | report-only |
 | WerScanner | Covered | cache.windows, report.windows | user WER caches |
@@ -468,7 +468,7 @@ codes.
 |---|---|---|---|
 | clean | Covered | clean | dry-run/-n, whitelist applied, MO_DEBUG; `--external PATH` is an honest refusal (DD-06) |
 | uninstall | Covered | uninstall | --list, dry-run, trash/--permanent, --with-data leftovers; system app removal refused; --references previews installed matches from the bundled MIT Win11Debloat/WinUtil lists (DD-15) |
-| optimize | Covered | optimize | bounded cache refresh + report-only checks; --whitelist |
+| optimize | Covered | optimize | bounded user-level cache refreshes (Linux/Windows/macOS) + report-only privileged checks; --whitelist |
 | analyze / analyse | Covered | analyze | read-only breakdown |
 | status | Covered | status | read-only snapshot |
 | purge | Covered | purge | --paths, age/nested-repo/deploy-key guards, --include-empty; ~/.config/mole/purge_paths read on Linux, macOS and Windows (DD-02) |

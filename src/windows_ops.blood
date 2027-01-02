@@ -867,9 +867,13 @@ fn validate_leftovers(report0: LeftoverReport, home: str, whitelist: Vec<str>) -
     report
 }
 
-pub fn scan_leftovers(entry: InstalledApp, home: str, whitelist: Vec<str>) -> LeftoverReport needs { std.sys.Fs, std.sys.Env } {
+fn empty_leftover_report(app_name: str) -> LeftoverReport {
+    LeftoverReport { command: "leftovers".clone(), app: app_name.clone(), dry_run: true, backup_id: "".clone(), items: [], total_bytes: 0u64 }
+}
+
+fn collect_leftovers(entry: InstalledApp, home: str, report0: LeftoverReport) -> LeftoverReport needs { std.sys.Fs, std.sys.Env } {
+    let report = report0.clone()
     let slugs = app_slugs(entry.clone())
-    let report = LeftoverReport { command: "leftovers".clone(), app: entry.name.clone(), dry_run: true, backup_id: "".clone(), items: [], total_bytes: 0u64 }
     for base in leftover_bases(home.clone()) {
         report = list_leftover_children(base.clone(), slugs.clone(), entry.install_location.clone(), report)
     }
@@ -882,6 +886,97 @@ pub fn scan_leftovers(entry: InstalledApp, home: str, whitelist: Vec<str>) -> Le
             report.items.push(LeftoverItem { path: entry.install_location.clone(), root, bytes, status: "planned".clone(), reason: "install location".clone() })
         }
     }
+    report
+}
+
+pub fn scan_leftovers(entry: InstalledApp, home: str, whitelist: Vec<str>) -> LeftoverReport needs { std.sys.Fs, std.sys.Env } {
+    let report = collect_leftovers(entry.clone(), home.clone(), empty_leftover_report(entry.name.clone()))
+    validate_leftovers(report, home, whitelist)
+}
+
+const DRIVE_JUNK_BLACKLIST: [str; 26] = ["microsoft", "microsoft games", "temp", "programs", "common", "common files", "clients", "downloads", "desktop", "internet explorer", "windows", "windows nt", "windows photo viewer", "windows mail", "windows defender", "windows media player", "uninstall information", "reference assemblies", "installshield installation information", "installer", "winsxs", "windowsapps", "directx", "directxredist", "packages", "system32"]
+
+fn drive_junk_name_allowed(name: str) -> bool {
+    let low = std.text.lower(name.clone())
+    if low.is_empty() || low == "." || low == ".." { return false }
+    for b in DRIVE_JUNK_BLACKLIST {
+        if low == b { return false }
+    }
+    let questionable = ["install", "settings", "config", "configuration", "users", "data"]
+    for q in questionable {
+        if low == q { return false }
+    }
+    true
+}
+
+pub fn drive_junk_roots(home: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
+    let out = Vec.new<str>()
+    let local = env_nonempty("LOCALAPPDATA".clone())
+    let roaming = env_nonempty("APPDATA".clone())
+    let base_local = if local.is_empty() { host_join(home.clone(), "AppData/Local".clone()) } else { local }
+    let base_roaming = if roaming.is_empty() { host_join(home.clone(), "AppData/Roaming".clone()) } else { roaming }
+    out.push(base_local.clone())
+    out.push(base_roaming.clone())
+    let local_low = host_join(home.clone(), "AppData/LocalLow".clone())
+    if path_exists_safe(local_low.clone()) { out.push(local_low.clone()) }
+    let virtual_store = host_join(base_local.clone(), "VirtualStore".clone())
+    if path_exists_safe(virtual_store.clone()) {
+        for d in list_subdirs(virtual_store.clone()) { out.push(d.clone()) }
+    }
+    out
+}
+
+fn list_subdirs(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out = Vec.new<str>()
+    let entries = try { std.sys.Fs.list(dir.clone())? } catch { std.sys.IoError { .. } => return out }
+    for e in entries {
+        if e.kind == .Dir { out.push(host_join(dir.clone(), e.name.clone())) }
+    }
+    out
+}
+
+fn walk_drive_junk(dir: str, root: str, depth: u64, max_depth: u64, slugs: Vec<str>, report0: LeftoverReport) -> LeftoverReport needs { std.sys.Fs } {
+    let report = report0.clone()
+    let entries = try { std.sys.Fs.list(dir.clone())? } catch { std.sys.IoError { .. } => return report }
+    for e in entries {
+        if e.kind != .Dir { continue }
+        if !drive_junk_name_allowed(e.name.clone()) { continue }
+        let candidate = host_join(dir.clone(), e.name.clone())
+        if leftover_matches(e.name.clone(), slugs.clone()) {
+            let seen = false
+            for it in report.items.clone() { if it.path == candidate { seen = true } }
+            if !seen {
+                let bytes = app.catalog.measure_path(candidate.clone())
+                report.items.push(LeftoverItem { path: candidate.clone(), root: root.clone(), bytes, status: "planned".clone(), reason: "drive junk match".clone() })
+            }
+        }
+        if depth < max_depth {
+            report = walk_drive_junk(candidate.clone(), root.clone(), depth + 1u64, max_depth, slugs.clone(), report)
+        }
+    }
+    report
+}
+
+fn collect_drive_junk(entry: InstalledApp, home: str, report0: LeftoverReport) -> LeftoverReport needs { std.sys.Fs, std.sys.Env } {
+    let report = report0.clone()
+    let slugs = app_slugs(entry.clone())
+    for root in drive_junk_roots(home.clone()) {
+        if !path_exists_safe(root.clone()) { continue }
+        let vr = app.safety.validate_root(root.clone(), home.clone())
+        if !vr.allowed { continue }
+        report = walk_drive_junk(root.clone(), root.clone(), 0u64, 2u64, slugs.clone(), report)
+    }
+    report
+}
+
+pub fn scan_drive_junk(entry: InstalledApp, home: str, whitelist: Vec<str>) -> LeftoverReport needs { std.sys.Fs, std.sys.Env } {
+    let report = collect_drive_junk(entry.clone(), home.clone(), empty_leftover_report(entry.name.clone()))
+    validate_leftovers(report, home, whitelist)
+}
+
+pub fn scan_leftovers_drive(entry: InstalledApp, home: str, whitelist: Vec<str>) -> LeftoverReport needs { std.sys.Fs, std.sys.Env } {
+    let base = collect_leftovers(entry.clone(), home.clone(), empty_leftover_report(entry.name.clone()))
+    let report = collect_drive_junk(entry.clone(), home.clone(), base)
     validate_leftovers(report, home, whitelist)
 }
 
@@ -1275,7 +1370,7 @@ fn print_privacy(report: PrivacyReport) needs { std.sys.Stdio } {
     }
 }
 
-const WINDOWS_HELP: str = "Usage: dialysis windows <command> [options]\n\nCommands:\n  inventory [--json]                 List registry, Store and Steam apps (read-only)\n  uninstall <app> [--yes] [--json]   Preview or invoke the vendor uninstaller\n  leftovers <app> [--install-location PATH] [--dry-run|--yes] [--json]\n                                     Scan matched leftovers; --yes backs up before removal\n  shortcuts [--dry-run|--yes] [--json]\n                                     Scan Desktop/Start Menu/Startup .lnk files whose targets are gone\n  undo [--id ID] [--json]            Restore a leftovers backup\n  privacy [--json]                   Report-only MRU / recent docs / run dialog / shellbags\n\nLeftovers stay inside the Windows safety funnel: AppData and profile paths only;\nProgram Files / ProgramData / registry paths are reported, never deleted.\n"
+const WINDOWS_HELP: str = "Usage: dialysis windows <command> [options]\n\nCommands:\n  inventory [--json]                 List registry, Store and Steam apps (read-only)\n  uninstall <app> [--yes] [--json]   Preview or invoke the vendor uninstaller\n  leftovers <app> [--install-location PATH] [--dry-run|--yes] [--drive-junk] [--json]\n                                     Scan matched leftovers; --yes backs up before removal;\n                                     --drive-junk also scans user-writable AppData/VirtualStore\n                                     roots two levels deep for app-named folders\n  shortcuts [--dry-run|--yes] [--json]\n                                     Scan Desktop/Start Menu/Startup .lnk files whose targets are gone\n  undo [--id ID] [--json]            Restore a leftovers backup\n  privacy [--json]                   Report-only MRU / recent docs / run dialog / shellbags\n\nLeftovers stay inside the Windows safety funnel: AppData and profile paths only;\nProgram Files / ProgramData / registry paths are reported, never deleted.\n"
 
 pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Clock } {
     if args.len() == 0u64 || args[0] == "--help" || args[0] == "-h" {
@@ -1289,12 +1384,15 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Proc
     let backup_id = "".clone()
     let install_location = "".clone()
     let publisher = "".clone()
+    let drive_junk = false
     let positionals = Vec.new<str>()
     let i: u64 = 1u64
     while i < args.len() {
         let a = args[i].clone()
         if a == "--json" {
             json = true
+        } else if a == "--drive-junk" {
+            drive_junk = true
         } else if a == "--yes" || a == "-y" {
             yes = true
         } else if a == "--dry-run" || a == "-n" {
@@ -1422,7 +1520,11 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Proc
         }
         let entries = Vec.new<str>()
         for e in wl.entries { entries.push(e.clone()) }
-        let report = scan_leftovers(a.clone(), home.clone(), entries)
+        let report = if drive_junk {
+            scan_leftovers_drive(a.clone(), home.clone(), entries)
+        } else {
+            scan_leftovers(a.clone(), home.clone(), entries)
+        }
         if dry || !yes {
             print_or_json_leftovers(report, json)
             return 0u8

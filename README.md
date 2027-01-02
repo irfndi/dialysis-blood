@@ -377,14 +377,14 @@ dialysis audit gargantua --rules-dir DIR       # Gargantua macOS cross-check
 | `history` | Operations log from `history.jsonl` (real removals only) | `--json`, `--limit N` | No |
 | `undo` | List Trash-routed removals from `undo.jsonl` and restore one from the Trash back to its original path | `--id ID`, `--list`, `--dry-run/-n`, `--json` | Moves the Trash copy back to where it came from |
 | `config` | Declared roots, allow-list categories, whitelist status | `--json` | No |
-| `windows <subcommand>` | Windows app inventory, vendor uninstall, backed-up leftovers with undo, report-only privacy view | `inventory`, `uninstall`, `leftovers`, `undo`, `privacy`; `--json`, `--dry-run`, `--yes` | `leftovers --yes` only, inside the funnel; `inventory`/`privacy` never delete |
+| `windows <subcommand>` | Windows app inventory, vendor uninstall, backed-up leftovers with undo (`--drive-junk` adds a bounded user-writable AppData/VirtualStore scan), report-only privacy view | `inventory`, `uninstall`, `leftovers`, `undo`, `privacy`; `--json`, `--dry-run`, `--yes`, `--drive-junk` | `leftovers --yes` only, inside the funnel; `inventory`/`privacy` never delete |
 | `rules --rules-path FILE` | Parse and validate a rule corpus (mcdu TOML, FreeMyDisk TOML, winapp2 INI, CleanerML XML) | `--rules-path` (repeatable), `--json` | No |
 | `schedule <subcommand>` | Scheduled cleanup rules in `~/.config/dialysis/schedule.toml` wired to systemd user timers, launchd or Task Scheduler | `list`, `add`, `edit`, `remove`, `enable`, `disable`, `run-now`, `install`, `uninstall`, `logs`, `status`, `emit --cron`, `plan`, `apply`; `--when`, `--categories`, `--dry-run`/`--live`, `--max-bytes`, `--min-age-days`, `--notify`, `--json` | Yes when a live rule runs; rules start dry-run |
 | `agent-doc` | Print the agent-facing plan/apply flow and safety caps | — | No |
 | `installers` | macOS installer files (`.dmg/.pkg/.mpkg/.iso/.xip`) with header validation | `--dry-run/-n`, `--yes/-y`, `--permanent`, `--path DIR`, `--json` | Yes, to Trash by default |
 | `purge [DIR ...]` | Project build artifacts with age, nested-repo, empty and deploy-key guards | `--paths`, `--dry-run/-n`, `--yes/-y`, `--include-empty`, `--permanent`, `--min-age-days N`, `--json` | Yes, to Trash by default |
 | `uninstall <APP>` | User `.app` bundle plus Pearcleaner-style leftovers (sensitive paths skipped); `--orphans` reverse-path scan; `--references` read-only preview against bundled MIT reference lists | `--list`, `--references`, `--orphans`, `--dry-run/-n`, `--with-data`, `--keep-data`, `--permanent`, `--yes/-y`, `--json` | Yes, to Trash by default (`--references` never removes) |
-| `optimize` | QuickLook refresh, DNS/SQLite/package reports, opt-in `/Library/Caches` | `--dry-run/-n`, `--system`, `--vacuum PATH`, `--whitelist`, `--json` | Only QuickLook refresh and explicit `--vacuum` |
+| `optimize` | QuickLook thumbnail/icon-services refresh and `.DS_Store` prevention, DNS/SQLite/package/admin reports, opt-in `/Library/Caches` (Linux/Windows `mo optimize` refresh their own user caches) | `--dry-run/-n`, `--system`, `--vacuum PATH`, `--whitelist`, `--json` | Only user-level cache refresh/preferences and explicit `--vacuum` |
 | `audit gargantua` | Read-only macOS catalog cross-check against user-supplied Gargantua YAML | `--rules-dir DIR`, `--json` | No |
 
 ### Archive browsing (`analyze --archives`)
@@ -507,7 +507,7 @@ the bundled MIT Win11Debloat and WinUtil reference lists (Store/WinGet ids,
 registry names and, where applicable on macOS/Linux, installed app names) and
 never deletes anything. On macOS these four commands route to the macOS implementations
 (installer header validation for `.dmg/.pkg/.mpkg/.iso/.xip`, bundle-id
-leftover map with sensitive skips, QuickLook/DNS/SQLite optimize, and the
+leftover map with sensitive skips, QuickLook/icons/.DS_Store optimize, and the
 opt-in `system.caches` category). Unsupported commands (`touchid`, `update`,
 `remove`, `clean --external`) exit 1 with a one-line "not implemented" message
 and change nothing.
