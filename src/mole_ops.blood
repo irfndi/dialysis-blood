@@ -1233,7 +1233,7 @@ fn argv_text(argv: Vec<str>) -> str {
     s
 }
 
-fn optimize_actions(home: str) -> Vec<OptAction> needs { std.sys.Fs } {
+pub fn optimize_actions(home: str) -> Vec<OptAction> needs { std.sys.Fs } {
     let actions = Vec.new<OptAction>()
     let p = app.platform.host()
     if p == .Linux {
@@ -1251,6 +1251,28 @@ fn optimize_actions(home: str) -> Vec<OptAction> needs { std.sys.Fs } {
             argv.push(apps_dir.clone())
             actions.push(OptAction { id: "desktop-database".clone(), kind: "refresh".clone(), argv: argv.clone(), detail: "refresh the user desktop application index".clone() })
         }
+        let mime_dir = app.mole_shared.home_path(home.clone(), ".local/share/mime".clone())
+        if app.mole_shared.path_exists(mime_dir.clone()) {
+            let argv = Vec.new<str>()
+            argv.push("update-mime-database".clone())
+            argv.push(mime_dir.clone())
+            actions.push(OptAction { id: "mime-database".clone(), kind: "refresh".clone(), argv: argv.clone(), detail: "refresh the user MIME type database".clone() })
+        }
+        let icons_dir = app.mole_shared.home_path(home.clone(), ".local/share/icons/hicolor".clone())
+        if app.mole_shared.path_exists(icons_dir.clone()) {
+            let argv = Vec.new<str>()
+            argv.push("gtk-update-icon-cache".clone())
+            argv.push("-f".clone())
+            argv.push("-t".clone())
+            argv.push(icons_dir.clone())
+            actions.push(OptAction { id: "icon-cache".clone(), kind: "refresh".clone(), argv: argv.clone(), detail: "refresh the user hicolor icon cache".clone() })
+        }
+    }
+    if p == .Windows {
+        let argv = Vec.new<str>()
+        argv.push("ie4uinit.exe".clone())
+        argv.push("-show".clone())
+        actions.push(OptAction { id: "icon-cache-refresh".clone(), kind: "refresh".clone(), argv: argv.clone(), detail: "rebuild the user Explorer icon cache".clone() })
     }
     let dns = Vec.new<str>()
     actions.push(OptAction { id: "dns-cache".clone(), kind: "report".clone(), argv: dns, detail: "DNS cache flush requires administrator privileges; not performed".clone() })
@@ -1259,7 +1281,7 @@ fn optimize_actions(home: str) -> Vec<OptAction> needs { std.sys.Fs } {
     let pkg = Vec.new<str>()
     actions.push(OptAction { id: "package-caches".clone(), kind: "report".clone(), argv: pkg, detail: "owner package-manager cleanup stays opt-in via 'dialysis clean --system'".clone() })
     let plat = Vec.new<str>()
-    actions.push(OptAction { id: "platform-maintenance".clone(), kind: "report".clone(), argv: plat, detail: "no privileged system maintenance is performed".clone() })
+    actions.push(OptAction { id: "platform-maintenance".clone(), kind: "report".clone(), argv: plat, detail: "privileged system maintenance (network stack refresh, permission repair, Spotlight rebuild, periodic maintenance, disk verify) needs root and is skipped; privacy databases are never mutated".clone() })
     actions
 }
 

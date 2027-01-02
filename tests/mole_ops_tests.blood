@@ -33,6 +33,35 @@ test "purge root selection respects path component boundaries" {
     assert app.mole_ops.purge_root_for("/home/u/Codebase/build".clone(), roots.clone()).is_empty()
 }
 
+test "mole optimize includes bounded safe user refreshes per platform" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-opt-actions")?
+        defer t.close()?
+        let home = t.path()
+        std.sys.Fs.make_dir_all(app.catalog.join2(home.clone(), ".cache/fontconfig".clone()))?
+        std.sys.Fs.make_dir_all(app.catalog.join2(home.clone(), ".local/share/applications".clone()))?
+        std.sys.Fs.make_dir_all(app.catalog.join2(home.clone(), ".local/share/mime".clone()))?
+        std.sys.Fs.make_dir_all(app.catalog.join2(home.clone(), ".local/share/icons/hicolor".clone()))?
+        let actions = app.mole_ops.optimize_actions(home.clone())
+        let ids = Vec.new<str>()
+        for a in actions {
+            ids.push(a.id.clone())
+        }
+        assert ids.contains("dns-cache".clone())
+        assert ids.contains("sqlite-vacuum".clone())
+        assert ids.contains("platform-maintenance".clone())
+        if app.platform.host() == .Linux {
+            assert ids.contains("fontconfig-refresh".clone())
+            assert ids.contains("desktop-database".clone())
+            assert ids.contains("mime-database".clone())
+            assert ids.contains("icon-cache".clone())
+        }
+        if app.platform.host() == .Windows {
+            assert ids.contains("icon-cache-refresh".clone())
+        }
+    }
+}
+
 test "declared container roots allow direct app leftovers but never the directory itself" {
     let home = "/home/tester".clone()
     let root = "/home/tester/.config".clone()

@@ -448,6 +448,76 @@ test "windows leftovers match shortcut targets beyond slug names" {
     }
 }
 
+test "windows drive-junk scan is bounded to user-writable roots and skips blacklisted names" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dialysis-win-drivejunk")?
+        defer t.close()?
+        let home = t.path()
+        let host = app.platform.host()
+        let local = app.platform.join(host, home.clone(), "AppData/Local".clone())
+        let roaming = app.platform.join(host, home.clone(), "AppData/Roaming".clone())
+        let lvl0 = app.platform.join(host, local.clone(), "Widgetcore".clone())
+        app.support.write_text_file(app.platform.join(host, lvl0.clone(), "widget.exe".clone()), "exe".clone())
+        let lvl1 = app.platform.join(host, roaming.clone(), "Vendor/Widgetcore Extra".clone())
+        app.support.write_text_file(app.platform.join(host, lvl1.clone(), "data.bin".clone()), "data".clone())
+        let lvl2 = app.platform.join(host, local.clone(), "Vendor/deep/Widgetcore".clone())
+        app.support.write_text_file(app.platform.join(host, lvl2.clone(), "x.bin".clone()), "x".clone())
+        let lvl3 = app.platform.join(host, roaming.clone(), "Vendor/deep/too/Widgetcore".clone())
+        app.support.write_text_file(app.platform.join(host, lvl3.clone(), "y.bin".clone()), "y".clone())
+        let blacklisted = app.platform.join(host, local.clone(), "Microsoft/Widgetcore".clone())
+        app.support.write_text_file(app.platform.join(host, blacklisted.clone(), "z.bin".clone()), "z".clone())
+        let questionable = app.platform.join(host, local.clone(), "data/Widgetcore".clone())
+        app.support.write_text_file(app.platform.join(host, questionable.clone(), "q.bin".clone()), "q".clone())
+        let virtual = app.platform.join(host, local.clone(), "VirtualStore/Program Files/Widgetcore".clone())
+        app.support.write_text_file(app.platform.join(host, virtual.clone(), "v.bin".clone()), "v".clone())
+        app.support.write_text_file(app.platform.join(host, local.clone(), "Widgetcore.txt".clone()), "not a dir".clone())
+        let entry = app.windows_ops.InstalledApp { id: "Widgetcore".clone(), name: "Widgetcore".clone(), publisher: "".clone(), version: "1".clone(), install_location: "".clone(), uninstall_string: "".clone(), source: "manual".clone(), orphan: false, uninstaller_kind: "none".clone(), uninstaller_path: "".clone() }
+        let report = app.windows_ops.scan_drive_junk(entry.clone(), home.clone(), [])
+        let seen0 = false
+        let seen1 = false
+        let seen2 = false
+        let seen3 = false
+        let seen_black = false
+        let seen_question = false
+        let seen_virtual = false
+        for it in report.items.clone() {
+            if it.path == lvl0 { seen0 = it.status == "planned" && it.reason == "drive junk match" }
+            if it.path == lvl1 { seen1 = it.status == "planned" }
+            if it.path == lvl2 { seen2 = it.status == "planned" }
+            if it.path == lvl3 { seen3 = true }
+            if it.path == blacklisted { seen_black = true }
+            if it.path == questionable { seen_question = true }
+            if it.path == virtual { seen_virtual = it.status == "planned" }
+        }
+        assert seen0 && seen1 && seen2 && seen_virtual
+        assert !seen3 && !seen_black && !seen_question
+        let wl = Vec.new<str>()
+        wl.push(lvl1.clone())
+        let filtered = app.windows_ops.scan_drive_junk(entry.clone(), home.clone(), wl)
+        let skipped = false
+        for it in filtered.items {
+            if it.path == lvl1 { skipped = it.status == "skipped" && it.reason == "whitelisted" }
+        }
+        assert skipped
+        let combined = app.windows_ops.scan_leftovers_drive(entry, home.clone(), [])
+        let combined_paths = Vec.new<str>()
+        for it in combined.items.clone() {
+            if !combined_paths.contains(it.path.clone()) { combined_paths.push(it.path.clone()) }
+        }
+        assert combined_paths.contains(lvl0.clone())
+        assert combined_paths.contains(lvl2.clone())
+    }
+}
+
+test "windows leftovers --drive-junk flag parses on an empty MemFs home" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("DIALYSIS_TEST_ROOT", "/home/tester".clone())
+        std.sys.Env.Test.set("DIALYSIS_STATE_DIR", "/home/tester/state".clone())
+        let code = app.windows_ops.run(["leftovers".clone(), "Widgetcore".clone(), "--drive-junk".clone(), "--json".clone()])
+        assert code == 0u8
+    }
+}
+
 test "windows shortcuts scan entries back up through the shared leftovers journal" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("dialysis-win-shortcuts-run")?

@@ -55,9 +55,13 @@ test "optimize actions cover QuickLook, DNS, SQLite and opt-in library caches" {
     }
     let joined = std.text.join(std.slice.to_vec(ids.clone()), ",".clone())
     assert joined.contains("quicklook-cache".clone())
+    assert joined.contains("icon-services-refresh".clone())
+    assert joined.contains("dsstore-network".clone())
+    assert joined.contains("dsstore-usb".clone())
     assert joined.contains("dns-cache".clone())
     assert joined.contains("sqlite-vacuum".clone())
     assert joined.contains("library-caches".clone())
+    assert joined.contains("admin-maintenance".clone())
     let with_sys = app.macos.optimize_actions(true)
     assert with_sys.len() == actions.len() + 1u64
     }
