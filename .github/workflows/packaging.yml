@@ -66,9 +66,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -q 'install_symlink' packaging/homebrew/dialysis.rb
+          grep -q 'FileUtils.cp "dialysis", a' packaging/homebrew/dialysis.rb
+          ! grep -q 'install_symlink' packaging/homebrew/dialysis.rb
           ! grep -qiE 'installs only|opt into the drop-in|symlink them yourself' packaging/homebrew/dialysis.rb
-          grep -q 'ln -s /usr/bin/dialysis' packaging/aur/PKGBUILD
+          grep -q 'install -Dm755' packaging/aur/PKGBUILD
+          ! grep -q 'ln -s' packaging/aur/PKGBUILD
           python3 - <<'PY'
           import json
           m = json.load(open("packaging/scoop/dialysis.json"))
@@ -102,11 +104,16 @@ jobs:
           test -n "$dialysis_path" && test "$dialysis_path" = "$brew_bin/dialysis"
           dialysis --version
           dialysis_out="$(dialysis --version)"
+          opt_bin="$(brew --prefix)/opt/dialysis/bin"
           for alias in mo mole bleachbit; do
             alias_path="$(command -v "$alias" || true)"
             echo "$alias resolves to: ${alias_path:-<missing>}"
             test "$alias_path" = "$brew_bin/$alias"
+            test -f "$opt_bin/$alias"
+            test ! -L "$opt_bin/$alias"
+            cmp -s "$opt_bin/dialysis" "$opt_bin/$alias"
           done
+          test "$(mo --version)" = "mole ${dialysis_out#dialysis } (Dialysis compatibility front-end)"
           test "$(mole --version)" = "mole ${dialysis_out#dialysis } (Dialysis compatibility front-end)"
           test "$(bleachbit --version)" = "bleachbit ${dialysis_out#dialysis } (Dialysis compatibility front-end)"
           brew test dialysis
@@ -144,10 +151,14 @@ jobs:
           brew list --versions dialysis
           test "$(command -v dialysis)" = "$brew_bin/dialysis"
           dialysis --version
+          opt_bin="$(brew --prefix)/opt/dialysis/bin"
           for alias in mo mole bleachbit; do
             test "$(command -v "$alias")" = "$brew_bin/$alias"
-            test -L "$brew_bin/$alias"
+            test -f "$opt_bin/$alias"
+            test ! -L "$opt_bin/$alias"
+            cmp -s "$opt_bin/dialysis" "$opt_bin/$alias"
           done
+          test "$(mo --version)" = "mole $(dialysis --version | sed 's/^dialysis //') (Dialysis compatibility front-end)"
           test "$(mole --version)" = "mole $(dialysis --version | sed 's/^dialysis //') (Dialysis compatibility front-end)"
           test "$(bleachbit --version)" = "bleachbit $(dialysis --version | sed 's/^dialysis //') (Dialysis compatibility front-end)"
           brew test dialysis
@@ -177,8 +188,16 @@ jobs:
           foreach ($cmd in @("dialysis", "mo", "mole", "bleachbit")) {
             if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "$cmd is not on PATH" }
           }
+          foreach ($alias in @("mo", "mole", "bleachbit")) {
+            $copy = Join-Path "$env:USERPROFILE\scoop\apps\dialysis\current" "$alias.exe"
+            if (-not (Test-Path $copy -PathType Leaf)) { throw "$alias.exe is not a regular file in the installed app" }
+            if ((Get-Item $copy).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$alias.exe is a symlink" }
+            if ((Get-FileHash $copy).Hash -ne (Get-FileHash (Join-Path "$env:USERPROFILE\scoop\apps\dialysis\current" "dialysis.exe")).Hash) { throw "$alias.exe is not a copy of dialysis.exe" }
+          }
           dialysis --version
           $dialysisVersion = (dialysis --version).Trim()
+          $moOut = (mo --version | Select-Object -First 1)
+          if ($moOut -ne "mole $($dialysisVersion -replace '^dialysis ', '') (Dialysis compatibility front-end)") { throw "mo --version printed: $moOut" }
           $moleOut = (mole --version | Select-Object -First 1)
           if ($moleOut -ne "mole $($dialysisVersion -replace '^dialysis ', '') (Dialysis compatibility front-end)") { throw "mole --version printed: $moleOut" }
           $bbOut = (bleachbit --version | Select-Object -First 1)
@@ -204,10 +223,13 @@ jobs:
               dialysis --version
               pacman -Ql dialysis
               for alias in mo mole bleachbit; do
-                test -L "/usr/bin/$alias"
-                test "$(readlink "/usr/bin/$alias")" = "/usr/bin/dialysis"
+                test -f "/usr/bin/$alias"
+                test ! -L "/usr/bin/$alias"
+                test -x "/usr/bin/$alias"
+                cmp -s /usr/bin/dialysis "/usr/bin/$alias"
                 pacman -Ql dialysis | grep -Eq "/usr/bin/$alias$"
               done
+              mo --version | grep -q "mole .* (Dialysis compatibility front-end)$"
               mole --version | grep -q " (Dialysis compatibility front-end)$"
               bleachbit --version | grep -q " (Dialysis compatibility front-end)$"
             '

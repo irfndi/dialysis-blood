@@ -396,8 +396,8 @@ under `corpora/mcdu/`.
       folder. Used by `.github/workflows/release.yml` (with a zip-content
       guard) and verified by `scripts/dropin-e2e.sh --wine`. The Homebrew, AUR
       and Scoop manifests install the same `mo`, `mole` and `bleachbit` aliases
-      by default as symlinks/shims (asserted in `scripts/check-packaging-aliases.sh`,
-      `packaging.yml` and the e2e).
+      by default as binary copies/shims, never symlinks (asserted in
+      `scripts/check-packaging-aliases.sh`, `packaging.yml` and the e2e).
 - [x] **DD-19 (P3)** `~/.config/mole/whitelist_optimize` is read and merged
       into optimize; `mo optimize --whitelist` lists it. Interactive editors are
       excluded (see DD-02).

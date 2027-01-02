@@ -92,6 +92,7 @@ SH
   sh "$ROOT/install.sh" --help > "$TMP/install-help.out" || fail "install.sh --help exit"
   grep -q -- "--prefix" "$TMP/install-help.out" || fail "install.sh --help missing --prefix"
   grep -q -- "--no-verify" "$TMP/install-help.out" || fail "install.sh --help missing --no-verify"
+  grep -q -- "--uninstall" "$TMP/install-help.out" || fail "install.sh --help missing --uninstall"
   expect_exit 2 "install.sh unknown option" -- sh "$ROOT/install.sh" --bogus
   REL_NOSUM="$TMP/release-nosum"
   mkdir -p "$REL_NOSUM"
@@ -106,8 +107,28 @@ SH
   grep -q "Aliases: $PREFIX/mo, $PREFIX/mole, $PREFIX/bleachbit" "$TMP/install.log" || fail "install.sh alias message"
   [ -x "$PREFIX/dialysis" ] || fail "dialysis not installed"
   for a in mo mole bleachbit; do
-    [ -L "$PREFIX/$a" ] || fail "alias $a is not a symlink in $PREFIX"
-    [ "$(readlink "$PREFIX/$a")" = "dialysis" ] || fail "alias $a points at $(readlink "$PREFIX/$a")"
+    [ -f "$PREFIX/$a" ] || fail "alias $a is not a regular file in $PREFIX"
+    [ ! -L "$PREFIX/$a" ] || fail "alias $a is a symlink in $PREFIX"
+    [ -x "$PREFIX/$a" ] || fail "alias $a is not executable in $PREFIX"
+    cmp -s "$PREFIX/dialysis" "$PREFIX/$a" || fail "alias $a is not byte-identical to dialysis in $PREFIX"
+  done
+  step "install.sh --uninstall removes the alias copies it installed"
+  sh "$ROOT/install.sh" --uninstall --prefix "$PREFIX" > "$TMP/uninstall.log" 2>&1 || fail "install.sh --uninstall failed"
+  for a in mo mole bleachbit; do
+    [ ! -e "$PREFIX/$a" ] || fail "install.sh --uninstall left alias $a in $PREFIX"
+  done
+  [ ! -e "$PREFIX/dialysis" ] || fail "install.sh --uninstall left dialysis in $PREFIX"
+  step "install.sh --uninstall keeps a foreign alias file"
+  DROPIN_RELEASE_DIR="$REL" PATH="$FAKEBIN:$PATH" sh "$ROOT/install.sh" --prefix "$PREFIX" \
+    > "$TMP/install.log" 2> "$TMP/install.err" || fail "install.sh reinstall failed: $(head -c 400 "$TMP/install.err")"
+  printf 'not dialysis' > "$PREFIX/bleachbit"
+  sh "$ROOT/install.sh" --uninstall --prefix "$PREFIX" > "$TMP/uninstall-guard.log" 2>&1 || fail "install.sh --uninstall guard run failed"
+  [ -f "$PREFIX/bleachbit" ] || fail "install.sh --uninstall deleted a foreign bleachbit file"
+  [ ! -e "$PREFIX/mo" ] && [ ! -e "$PREFIX/mole" ] || fail "install.sh --uninstall left alias copies behind"
+  DROPIN_RELEASE_DIR="$REL" PATH="$FAKEBIN:$PATH" sh "$ROOT/install.sh" --prefix "$PREFIX" \
+    > "$TMP/install.log" 2> "$TMP/install.err" || fail "install.sh final reinstall failed: $(head -c 400 "$TMP/install.err")"
+  for a in mo mole bleachbit; do
+    [ -f "$PREFIX/$a" ] && [ ! -L "$PREFIX/$a" ] && cmp -s "$PREFIX/dialysis" "$PREFIX/$a" || fail "reinstalled alias $a is not a copy of dialysis"
   done
   MO_CMD=("$PREFIX/mo")
   MOLE_CMD=("$PREFIX/mole")
