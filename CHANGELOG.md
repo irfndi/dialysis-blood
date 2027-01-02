@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.7
+
+### Patch Changes
+
+- 132d173: Install the drop-in aliases as copies of the binary instead of symlinks on every channel: `install.sh` copies the installed binary to `mo`, `mole` and `bleachbit` and its new `--uninstall` removes only alias files byte-identical to the installed binary, the Homebrew formula uses `bin.install "dialysis" => a`, and the AUR PKGBUILD installs the binary again under each alias path. The Scoop manifest's shims keep pointing at the `mo.exe`/`mole.exe`/`bleachbit.exe` copies in the Windows release zip. `scripts/check-packaging-aliases.sh` now rejects symlink-based aliases and requires the copy-based install, and the packaging workflow and e2e tests assert the aliases are regular files byte-identical to `dialysis`.
+- dd994bb: Install the drop-in aliases by default on every packaging channel: the Homebrew formula and AUR PKGBUILD now create `mo`, `mole` and `bleachbit` symlinks to `dialysis` and the Scoop manifest ships alias shims, so `brew install`, `scoop install` and `yay -S dialysis` give working drop-in commands with no manual symlinking. The "installs only dialysis / opt in yourself" caveats and notes are removed; if the official mole or BleachBit is installed too, the package manager reports the file conflict. `scripts/check-packaging-aliases.sh` now enforces the default-alias contract, and the packaging workflow and tests assert the aliases end up on `PATH`.
+
 ## 0.0.6
 
 ### Patch Changes

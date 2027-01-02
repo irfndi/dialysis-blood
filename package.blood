@@ -1,6 +1,6 @@
 Package {
     name: "dialysis"
-    version: "0.0.6"
+    version: "0.0.7"
     entry: "app.main"
     ffi: Ffi {}
     deps: [
