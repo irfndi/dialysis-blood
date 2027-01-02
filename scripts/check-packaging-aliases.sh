@@ -5,10 +5,12 @@
 #   scripts/check-packaging-aliases.sh            # check the three manifests
 #   scripts/check-packaging-aliases.sh --bin BIN  # also verify the alias banner
 #
-# Manifests must install only `dialysis` (mo/mole/bleachbit are opt-in so they
-# never collide with a real mole/bleachbit install). When invoked through an
-# alias symlink, the binary must print "<alias> <version> (Dialysis compatibility
-# front-end)", which is not equal to `dialysis --version`.
+# Every channel must install the drop-in aliases (mo, mole, bleachbit) by
+# default next to `dialysis`: symlinks in the Homebrew formula and AUR
+# PKGBUILD, shims in the Scoop manifest, with no manual symlink instructions.
+# When invoked through an alias, the binary must print "<alias> <version>
+# (Dialysis compatibility front-end)", which is not equal to
+# `dialysis --version`.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,31 +27,50 @@ pkgbuild="${PKGBUILD_FILE:-$ROOT/packaging/aur/PKGBUILD}"
 scoop="${SCOOP_FILE:-$ROOT/packaging/scoop/dialysis.json}"
 
 fail=0
-if grep -qE 'install_symlink' "$formula"; then
-  echo "check-packaging-aliases: Homebrew formula installs alias symlinks by default" >&2
+grep -qE 'bin\.install "dialysis"' "$formula" || { echo "check-packaging-aliases: formula does not install dialysis" >&2; fail=1; }
+grep -qE 'install_symlink' "$formula" || { echo "check-packaging-aliases: formula does not install alias symlinks by default" >&2; fail=1; }
+for alias in mo mole bleachbit; do
+  grep -qE "\b$alias\b" "$formula" || { echo "check-packaging-aliases: formula is missing the $alias alias" >&2; fail=1; }
+done
+if grep -qiE 'installs only|opt into the drop-in|symlink them yourself|ln -sf' "$formula"; then
+  echo "check-packaging-aliases: formula still tells the user to create aliases by hand" >&2
   fail=1
 fi
-grep -qE 'bin\.install "dialysis"' "$formula" || { echo "check-packaging-aliases: formula does not install dialysis" >&2; fail=1; }
 
 package_body="$(awk '/^package\(\)/{flag=1} flag{print} flag && /^}/{exit}' "$pkgbuild")"
-if printf '%s' "$package_body" | grep -qE '\b(mo|mole|bleachbit)\b'; then
-  echo "check-packaging-aliases: PKGBUILD creates alias symlinks in package()" >&2
+for alias in mo mole bleachbit; do
+  printf '%s' "$package_body" | grep -qE "\b$alias\b" || {
+    echo "check-packaging-aliases: PKGBUILD package() does not create the $alias alias" >&2
+    fail=1
+  }
+done
+printf '%s' "$package_body" | grep -qE 'ln -s /usr/bin/dialysis' || {
+  echo "check-packaging-aliases: PKGBUILD package() must symlink the aliases to /usr/bin/dialysis" >&2
+  fail=1
+}
+grep -qE '(install|_install)|/usr/bin/dialysis' "$pkgbuild" || { echo "check-packaging-aliases: PKGBUILD does not install /usr/bin/dialysis" >&2; fail=1; }
+if grep -qiE 'only the dialysis binary is installed|opt into the drop-in|sudo ln -sf' "$pkgbuild"; then
+  echo "check-packaging-aliases: PKGBUILD still tells the user to create aliases by hand" >&2
   fail=1
 fi
-grep -qE '(install|_install)|/usr/bin/dialysis' "$pkgbuild" || { echo "check-packaging-aliases: PKGBUILD does not install /usr/bin/dialysis" >&2; fail=1; }
 
 if python3 - "$scoop" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
 bins = data.get("bin", [])
-flat = []
+links = {}
 for b in bins:
-    flat.extend(b if isinstance(b, list) else [b])
-bad = [b for b in flat if any(str(x).lower().endswith(("mo", "mole", "bleachbit")) for x in (b if isinstance(b, list) else [b]))]
-sys.exit(1 if bad else 0)
+    if isinstance(b, list):
+        if len(b) >= 2:
+            links[str(b[1]).lower()] = str(b[0]).lower()
+    else:
+        links[str(b).lower()] = str(b).lower()
+missing = [a for a in ("dialysis", "mo", "mole", "bleachbit") if a not in links]
+manual = any(t in " ".join(data.get("notes", [])).lower() for t in ("copy-item", "opt-in", "yourself", "installs only"))
+sys.exit(1 if missing or manual else 0)
 PY
 then :; else
-  echo "check-packaging-aliases: Scoop manifest ships alias shims by default" >&2
+  echo "check-packaging-aliases: Scoop manifest must ship dialysis and the mo/mole/bleachbit shims with no manual steps" >&2
   fail=1
 fi
 

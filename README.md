@@ -123,23 +123,14 @@ cp packaging/homebrew/dialysis.rb "$tap_dir/Formula/dialysis.rb"
 brew install --formula irfndi/tap/dialysis
 ```
 
-Both install only the `dialysis` binary so `brew install` and linking never
-collide with an existing `mole` or BleachBit installation. Intel macOS is not
+Both install `dialysis` plus the `mo`, `mole` and `bleachbit` drop-in alias
+symlinks, so the commands work immediately after `brew install`. If the
+official `mole` or `bleachbit` formula is also installed, Homebrew reports the
+file conflict during linking instead of overwriting it. Intel macOS is not
 supported by v0.0.6.
 
-To opt into the `mo`, `mole`, and `bleachbit` drop-in aliases (the formula
-prints this in its caveats), symlink them to the installed binary:
-
-```sh
-brew_prefix="$(brew --prefix)"
-ln -sf "$brew_prefix/bin/dialysis" "$brew_prefix/bin/mo"
-ln -sf "$brew_prefix/bin/dialysis" "$brew_prefix/bin/mole"
-ln -sf "$brew_prefix/bin/dialysis" "$brew_prefix/bin/bleachbit"
-```
-
-Remove those symlinks before installing the official `mole` or `bleachbit`
-formula. Alternatively, call `dialysis` with `DIALYSIS_FRONTEND=mo` (or
-`bleachbit`) to select a front-end without creating an alias.
+You can also call `dialysis` with `DIALYSIS_FRONTEND=mo` (or `bleachbit`) to
+select a front-end directly.
 
 ### Scoop (Windows)
 
@@ -156,19 +147,10 @@ Or install the checked-in manifest from a checkout:
 scoop install .\packaging\scoop\dialysis.json
 ```
 
-The manifest installs only the `dialysis` command by default (`scoop` shows
-opt-in alias steps in the package notes) so it never overwrites an existing
-`mo`, `mole`, or `bleachbit` shim. To opt in, copy the binary under the alias
-name into Scoop's shims directory:
-
-```powershell
-$src = Join-Path (scoop prefix dialysis) "dialysis.exe"
-"mo", "mole", "bleachbit" | ForEach-Object {
-  Copy-Item -Force $src (Join-Path "$env:USERPROFILE\scoop\shims" "$_.exe")
-}
-```
-
-Remove the copied aliases before installing the official mole or BleachBit.
+The manifest installs `dialysis` plus `mo`, `mole` and `bleachbit` shims that
+dispatch to `dialysis.exe` via `argv[0]`, so they work immediately after
+`scoop install`. If the official mole or BleachBit is also installed, Scoop
+reports the shim conflict instead of overwriting it.
 
 The Windows binary ships the same CLI, TUI, and tier-A Windows catalog
 (`clean`, `analyze`, `find`, `schedule`, `windows`, `status`, `history`,
@@ -180,9 +162,9 @@ report-only privacy view.
 For a manual install without Scoop, download `dialysis-windows-x64.zip`,
 unzip it anywhere and run `dialysis.exe`. The archive ships `mo.exe`, `mole.exe`
 and `bleachbit.exe` as copies of `dialysis.exe` next to it, so `argv[0]`
-dispatch works from the unzipped folder too. Package managers (Homebrew, AUR,
-Scoop) keep installing only `dialysis` and create their own symlinks/shims;
-they do not install the copies.
+dispatch works from the unzipped folder too. The Homebrew formula, AUR PKGBUILD
+and Scoop manifest install the same aliases as symlinks/shims next to
+`dialysis`.
 
 ### AUR (Arch Linux)
 
@@ -193,15 +175,10 @@ yay -S dialysis      # or: paru -S dialysis
 ```
 
 The PKGBUILD in [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) supports
-`x86_64` and `aarch64`. It installs only `/usr/bin/dialysis` so it never
-conflicts with an existing `mole` or `bleachbit` package. Opt into the
-`mo`/`mole`/`bleachbit` aliases by symlinking them yourself:
-
-```sh
-sudo ln -sf /usr/bin/dialysis /usr/local/bin/mo
-sudo ln -sf /usr/bin/dialysis /usr/local/bin/mole
-sudo ln -sf /usr/bin/dialysis /usr/local/bin/bleachbit
-```
+`x86_64` and `aarch64`. It installs `/usr/bin/dialysis` plus `mo`, `mole` and
+`bleachbit` symlinks to it, so the aliases work immediately after install. If
+an official `mole` or `bleachbit` package is also installed, `pacman` reports
+the file conflict instead of overwriting it.
 
 ### Maintainer steps: updating and publishing channels
 
@@ -288,26 +265,25 @@ repository change — revert `package.lock` unless you intend to update the pin.
 ## Drop-in replacement
 
 Dialysis replaces three popular cleaner CLIs with one signed-flag safety funnel
-and one binary. `install.sh` (Linux/macOS) installs `mo`, `mole` and
-`bleachbit` next to `dialysis`; the Homebrew formula, AUR PKGBUILD and Scoop
-manifest install only `dialysis` by default so they never collide with an
-existing `mole` or BleachBit, and document how to opt into the aliases. The
-binary checks `argv[0]` (or `DIALYSIS_FRONTEND`) and switches front-end, so
-existing scripts keep working unchanged. Version probes stay compatible too:
+and one binary. `install.sh` (Linux/macOS), the Homebrew formula, AUR PKGBUILD
+and Scoop manifest all install `mo`, `mole` and `bleachbit` next to `dialysis`
+by default; if the official `mole` or BleachBit is also installed, the package
+manager reports the file conflict rather than replacing it. The binary checks
+`argv[0]` (or `DIALYSIS_FRONTEND`) and switches front-end, so existing scripts
+keep working unchanged. Version probes stay compatible too:
 `mo --version` and `mole --version` print `mole 0.0.6 (Dialysis compatibility
 front-end)`, and `bleachbit --version` prints `bleachbit 0.0.6 (Dialysis
 compatibility front-end)`.
 
 | Replaces | Invoke as | Installed by | Notes |
 |---|---|---|---|
-| mole (`mo` / `mole`) | `mo clean --dry-run`, `mole status` | `install.sh` symlinks; Windows zip copies; opt-in alias elsewhere | reads `~/.config/mole/whitelist` and `purge_paths` read-only; honours `MO_DEBUG` and `MO_NO_OPLOG` |
-| BleachBit CLI (`bleachbit`) | `bleachbit --preview firefox.cache` | `install.sh` symlink; Windows zip copy; opt-in alias elsewhere | accepts BleachBit cleaner names (`firefox.cache`, `system.tmp`, ...) and native category ids |
+| mole (`mo` / `mole`) | `mo clean --dry-run`, `mole status` | `install.sh`, Homebrew and AUR symlinks; Scoop shims; Windows zip copies | reads `~/.config/mole/whitelist` and `purge_paths` read-only; honours `MO_DEBUG` and `MO_NO_OPLOG` |
+| BleachBit CLI (`bleachbit`) | `bleachbit --preview firefox.cache` | `install.sh`, Homebrew and AUR symlinks; Scoop shims; Windows zip copies | accepts BleachBit cleaner names (`firefox.cache`, `system.tmp`, ...) and native category ids |
 | Czkawka CLI (`czkawka_cli`) | `dialysis find dup -d ~/Downloads` | `dialysis find` subcommand | Czkawka flag names (`-d`, `-e`, `-E`, `-x`, `-P`, `-T`, `-R`, `-f`, `-m`, `-n`, `-A`, `-s`); `find image`/`music`/`video` map to the media finders |
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/irfndi/dialysis-blood/main/install.sh | sh   # dialysis + mo, mole, bleachbit
-brew install irfndi/tap/dialysis                                                          # Homebrew/AUR/Scoop: dialysis only; opt in to aliases
-ln -sf "$(command -v dialysis)" ~/.local/bin/mo                                          # existing binary? alias it yourself
+brew install irfndi/tap/dialysis                                                          # Homebrew/AUR/Scoop: dialysis + mo, mole, bleachbit
 ```
 
 **mole command surface**: `clean [--dry-run|-n] [--whitelist] [--debug]`,
@@ -480,12 +456,12 @@ safety whitelist, mole whitelist and protected paths are always honoured.
 
 ### Drop-in aliases (`mo`, `mole`, `bleachbit`)
 
-`install.sh` installs symlinks named `mo`, `mole` and `bleachbit` next to
-`dialysis`; the Windows release zip ships `mo.exe`, `mole.exe` and
-`bleachbit.exe` copies for manual unzip installs. The Homebrew formula, AUR
-PKGBUILD and Scoop manifest install only `dialysis` by default (avoiding
-collisions with existing `mole`/BleachBit packages) and document how to opt
-into the aliases. The same binary inspects `argv[0]` (or
+`install.sh`, the Homebrew formula and the AUR PKGBUILD install symlinks named
+`mo`, `mole` and `bleachbit` next to `dialysis`; the Scoop manifest installs
+shims for them, and the Windows release zip ships `mo.exe`, `mole.exe` and
+`bleachbit.exe` copies for manual unzip installs. If the official
+`mole`/BleachBit is also installed, the package manager reports the file
+conflict instead of overwriting it. The same binary inspects `argv[0]` (or
 `DIALYSIS_FRONTEND=mo|bleachbit`) and switches front-end.
 
 **mole (`mo` / `mole`)**: `clean [--dry-run|-n] [--debug] [--whitelist]`,
@@ -823,7 +799,7 @@ isolated `DIALYSIS_STATE_DIR`/`XDG_STATE_HOME`.
 | End-to-end (Linux) | `./scripts/e2e.sh` | Builds the real binary and drives it against a temp fixture HOME: dry-run deletes nothing, real clean removes only allow-listed paths, history/analyze/status/config JSON, exit codes, unreadable whitelist, a TUI smoke under a real PTY, symlinked `mo`/`mole`/`bleachbit` alias dispatch with mole whitelist protection and honest refusals, BleachBit cleaner scoping and per-browser guarding, Arch-style fontconfig symlink skips, history/last-cleanup totals, malicious-rule rejection, and the 124/143 exit codes |
 | End-to-end (macOS) | `./scripts/e2e-macos.sh` | Runs on the macOS CI runner against a fixture HOME: `~/Library/Caches` allow-list with protected bundle skipping, `~/Library/Logs`, Xcode DerivedData, Homebrew cache, `~/.Trash`, saved state, history/status/config |
 | End-to-end (Windows) | `./scripts/e2e-windows.sh` | Cross-builds `dialysis.exe` on Ubuntu and smoke-runs it under Wine against a `C:\fixture` tree: `%TEMP%`, INetCache, dev-tool/Scoop caches, browser/Electron caches, Recycle Bin dry-run, history/status/config |
-| Drop-in e2e | `./scripts/dropin-e2e.sh` (and `--wine` for `dialysis.exe`) | Installs the built binary through `install.sh` into a temp prefix (local release tarball, no network), asserts the `mo`/`mole`/`bleachbit` aliases and `argv[0]` dispatch, packages and extracts the Windows release zip to verify the `mo.exe`/`mole.exe`/`bleachbit.exe` copies (and that the Scoop manifest still installs only `dialysis.exe`), and exercises the mole command surface (`clean --dry-run`, `analyze`/`analyse`, `status`, `history`, `uninstall --list`, `uninstall --references`, `optimize`, `purge`, `installer`, `slim`, `completion`, refusals and exit codes), the BleachBit flags (`--clean`, `--preview`, `--list-cleaners`, `--preset`, `--except`, `--sysinfo`, `--debug-log`, refusals) and the Czkawka-compatible `find` tools and flags against a fixture home |
+| Drop-in e2e | `./scripts/dropin-e2e.sh` (and `--wine` for `dialysis.exe`) | Installs the built binary through `install.sh` into a temp prefix (local release tarball, no network), asserts the `mo`/`mole`/`bleachbit` aliases and `argv[0]` dispatch, packages and extracts the Windows release zip to verify the `mo.exe`/`mole.exe`/`bleachbit.exe` copies (and that the Scoop manifest ships the alias shims by default), and exercises the mole command surface (`clean --dry-run`, `analyze`/`analyse`, `status`, `history`, `uninstall --list`, `uninstall --references`, `optimize`, `purge`, `installer`, `slim`, `completion`, refusals and exit codes), the BleachBit flags (`--clean`, `--preview`, `--list-cleaners`, `--preset`, `--except`, `--sysinfo`, `--debug-log`, refusals) and the Czkawka-compatible `find` tools and flags against a fixture home |
 | TLA+ model | `./scripts/check-tla.sh` | `specs/cleaner.tla` state machine (`SCAN → PLAN → CONFIRM → DELETE`, plus dry-run/cancel) checked with [everystate](https://github.com/mattzcarey/everystate); invariants: only allow-listed paths deleted, roots never deleted, dry-run and unconfirmed plans never delete. `cleaner_broken.tla` proves the check can fail |
 | Lean 4 proofs | `./scripts/check-lean.sh` | `formal/Cleaner.lean` models root containment and normalization: accepted paths are strictly under a declared root, accepted paths stay under that root after normalization, parent escapes are rejected, and the root itself is never accepted |
 

@@ -148,8 +148,13 @@ PY
   python3 - "$ROOT/packaging/scoop/dialysis.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))
-assert m["bin"] == [["dialysis.exe", "dialysis"]], m["bin"]
-assert m.get("notes"), "scoop manifest should document opt-in aliases"
+links = {b[1]: b[0] for b in m["bin"] if isinstance(b, list)}
+assert links.get("dialysis") == "dialysis.exe", m["bin"]
+for alias in ("mo", "mole", "bleachbit"):
+    assert alias in links, m["bin"]
+    assert links[alias] == f"{alias}.exe", m["bin"]
+notes = " ".join(m.get("notes", [])).lower()
+assert "copy-item" not in notes and "opt-in" not in notes, m.get("notes")
 PY
   ALIASES="$WINZIP"
   MO_CMD=(wine "$ALIASES/mo.exe")
