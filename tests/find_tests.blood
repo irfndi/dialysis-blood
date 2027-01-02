@@ -1,7 +1,7 @@
 namespace app.find_tests
 
 test "find parser accepts czkawka-compatible flags" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let dup = app.find.parse_args(["dup".clone(), "-d".clone(), "/tmp/find-a".clone(), "/tmp/find-b".clone(), "-e".clone(), "/tmp/find-skip".clone(), "-E".clone(), "DEFAULT".clone(), r"$TRASH".clone(), "-x".clone(), ".png,jpg".clone(), "-P".clone(), "log".clone(), "-T".clone(), "4".clone(), "-R".clone(), "-m".clone(), "1K".clone(), "-f".clone(), "/tmp/find-out.json".clone(), "--json".clone()])
         assert dup.ok
         assert dup.opts.tool == "dup"
@@ -47,7 +47,7 @@ test "find parser accepts czkawka-compatible flags" {
 }
 
 test "find refuses delete flags and never deletes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         for flag in ["-D".clone(), "--delete-files".clone()] {
             let r = app.find.parse_args(["dup".clone(), "-d".clone(), "/tmp".clone(), flag.clone()])
             assert !r.ok
@@ -86,7 +86,7 @@ test "find naming helpers classify temp, similar and bad names" {
 }
 
 test "find disk-usage credits nested directory descendants" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-find-usage")?
         defer t.close()?
         let root = t.join("root")?
@@ -108,7 +108,7 @@ test "find disk-usage credits nested directory descendants" {
 }
 
 test "find excluded $$HOME macros expand without a double slash" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let home = app.safety.user_home()
         let raw = r"$$HOME/skip".clone()
         assert raw.len() == 11u64
@@ -119,7 +119,7 @@ test "find excluded $$HOME macros expand without a double slash" {
 }
 
 test "find output file write failure returns an error code" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Stdio.Capture, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Stdio.Capture, std.sys.Process.Test, std.tasks.PoolTasks } {
         let home = "/home/tester".clone()
         std.sys.Env.Test.set("DIALYSIS_TEST_ROOT", home.clone())
         std.sys.Fs.make_dir_all("/home/tester/root".clone())?
@@ -130,7 +130,7 @@ test "find output file write failure returns an error code" {
 }
 
 test "find tools scan a fixture tree read-only" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-find")?
         defer t.close()?
         let root = t.join("root")?
@@ -246,7 +246,7 @@ test "find tools scan a fixture tree read-only" {
 }
 
 test "find dup supports size, partial, basename and max-size criteria" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-dup-alg")?
         defer t.close()?
         let root = t.join("root")?
@@ -285,7 +285,7 @@ test "find dup supports size, partial, basename and max-size criteria" {
 }
 
 test "find dup hash prefilter keeps duplicates and rejects same-prefix unique files" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-dup-prefilter")?
         defer t.close()?
         let root = t.join("root")?
@@ -339,7 +339,7 @@ test "find dup hash prefilter keeps duplicates and rejects same-prefix unique fi
 }
 
 test "find dup deduplicates hardlinks across directories and keeps large duplicate groups" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-dup-hardlink")?
         defer t.close()?
         let root = t.join("root")?
@@ -384,7 +384,7 @@ test "find dup deduplicates hardlinks across directories and keeps large duplica
 }
 
 test "find similar groups many distinct keys with equal totals" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-similar-many")?
         defer t.close()?
         let root = t.join("root")?
@@ -430,7 +430,7 @@ test "find similar groups many distinct keys with equal totals" {
 }
 
 test "find ext groups many distinct extensions in first-seen order on ties" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-ext-many")?
         defer t.close()?
         let root = t.join("root")?
@@ -471,7 +471,7 @@ test "find ext groups many distinct extensions in first-seen order on ties" {
 }
 
 test "find scan cache reuses unchanged directories and invalidates on change" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-cache")?
         defer t.close()?
         let root = t.join("root")?
@@ -518,7 +518,7 @@ test "find scan cache reuses unchanged directories and invalidates on change" {
 }
 
 test "find scan cache skips rewriting an unchanged cache" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-cache-dirty")?
         defer t.close()?
         let root = t.join("root")?
@@ -565,7 +565,7 @@ test "find scan cache skips rewriting an unchanged cache" {
 }
 
 test "find dup prehash cache reuses warm partial hashes with identical output" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let parsed_z = app.find.parse_args(["dup".clone(), "-d".clone(), "/tmp/find-a".clone(), "-Z".clone(), "/tmp/prehash.json".clone()])
         assert parsed_z.ok
         assert parsed_z.opts.prehash_cache == "/tmp/prehash.json"
@@ -638,7 +638,7 @@ test "find dup prehash cache reuses warm partial hashes with identical output" {
 }
 
 test "find dup prehash cache invalidates stale entries on content or mtime change" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-prehash-stale")?
         defer t.close()?
         let root = t.join("root")?
@@ -693,7 +693,7 @@ test "find dup prehash cache invalidates stale entries on content or mtime chang
 }
 
 test "find dup prehash cache rebuilds a corrupt cache and keeps cold output" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-prehash-corrupt")?
         defer t.close()?
         let root = t.join("root")?
@@ -739,7 +739,7 @@ test "find dup prehash cache rebuilds a corrupt cache and keeps cold output" {
 }
 
 test "find policy fuzz never accepts delete actions" (seed: u64) {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let tools = ["dup".clone(), "empty-folders".clone(), "big".clone(), "empty-files".clone(), "temp".clone(), "symlinks".clone(), "broken".clone(), "ext".clone(), "bad-names".clone(), "similar".clone(), "recent".clone()]
         let pool = ["-d".clone(), "/tmp/find-fuzz".clone(), "-E".clone(), "DEFAULT".clone(), "-x".clone(), "txt".clone(), "-m".clone(), "1K".clone(), "-n".clone(), "5".clone(), "--json".clone(), "-R".clone(), "-T".clone(), "2".clone(), "-A".clone(), "-e".clone(), "/tmp/find-skip".clone(), "-D".clone(), "--delete-files".clone(), "--bogus".clone(), "--same-basename".clone(), "--max-file-size".clone(), "1M".clone(), "-s".clone(), "partial".clone(), "--use-cache".clone(), "--no-cache".clone(), "--cache-file".clone(), "/tmp/find-cache.json".clone()]
         let s = seed + 77u64
@@ -846,7 +846,7 @@ test "find media, extension and metadata helpers" {
     for t in ["similar-images", "similar-videos", "same-music", "bad-extensions", "video-optimizer", "exif-remover"] {
         assert app.find.is_tool(t.clone())
     }
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         for t in ["similar-images", "similar-videos", "same-music", "bad-extensions", "video-optimizer", "exif-remover"] {
             let r = app.find.parse_args([t.clone(), "-d".clone(), "/tmp".clone(), "--json".clone()])
             assert r.ok && r.opts.tool == t
@@ -1119,7 +1119,7 @@ test "image perceptual hash decodes png bmp and ppm" {
 }
 
 test "find similar-images groups perceptual hashes and labels the method" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-phash")?
         defer t.close()?
         let root = t.join("root")?
@@ -1171,7 +1171,7 @@ test "find similar-images groups perceptual hashes and labels the method" {
 }
 
 test "find similar-images detects decodable magic and fingerprints only the prefix" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-imgprefix")?
         defer t.close()?
         let root = t.join("root")?
@@ -1279,7 +1279,7 @@ test "find similar-images detects decodable magic and fingerprints only the pref
 }
 
 test "find broken validates file format headers" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-broken-hdr")?
         defer t.close()?
         let root = t.join("root")?
@@ -1392,7 +1392,7 @@ fn test_digest_hex(digest: [u8; 32]) -> str {
 }
 
 test "find hash_file and partial_hash_file match whole-buffer hashes across chunk boundary" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-find-hash")?
         defer t.close()?
         let p = t.join("boundary.bin")?
@@ -1437,7 +1437,7 @@ test "find hash_file and partial_hash_file match whole-buffer hashes across chun
 }
 
 test "find dup partial hashing handles sizes around partial-bytes and rejects prefix-only matches" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-dup-partial")?
         defer t.close()?
         let root = t.join("root")?
@@ -1500,7 +1500,7 @@ test "find dup partial hashing handles sizes around partial-bytes and rejects pr
 }
 
 test "find dup partial scan marks unreadable files partial and excludes them from groups" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-dup-locked")?
         defer t.close()?
         let root = t.join("root")?
@@ -1713,7 +1713,7 @@ fn unique_stem(n: u64) -> str {
 }
 
 test "find similar groups many distinct stems" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-similar-many")?
         defer t.close()?
         let root = t.join("root")?
@@ -1741,7 +1741,7 @@ test "find similar groups many distinct stems" {
 }
 
 test "find same-music groups many distinct stems" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let t = std.r#test.TempDir.with_prefix("dialysis-music-many")?
         defer t.close()?
         let root = t.join("root")?

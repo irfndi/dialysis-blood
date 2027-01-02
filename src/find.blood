@@ -4,7 +4,7 @@ namespace app.find
 // reports what it found and never deletes anything; delete flags are refused.
 // `dialysis find <tool> -d DIR [flags]` mirrors `czkawka_cli <tool> -d DIR`.
 
-const HELP_TEXT: str = "Dialysis find — read-only, Czkawka-compatible finders\n\nUsage: dialysis find <tool> -d DIR [DIR ...] [options]\n\nTools:\n  dup             Duplicate files (size, partial hash, BLAKE3 content hash)\n  empty-folders   Directories with no entries\n  big             Files at or above --minimal-file-size\n  disk-usage      Recursive directory sizes\n  empty-files     Zero-byte files\n  temp            Temporary/backup/swap files\n  symlinks        All symbolic links\n  broken          Dangling symlinks and truncated/mislabelled files\n  ext             Files grouped by extension\n  bad-names       Names with unsafe or problematic characters\n  similar         Files with similar (digit-insensitive) names\n  recent          Files modified within --days (default 7)\n\nCommon options (Czkawka flag names):\n  -d, --directories DIR ...          Directories to scan (required, repeatable)\n  -e, --excluded-directories DIR ... Excluded directory subtrees\n  -E, --excluded-items GLOB ...      Excluded globs (DEFAULT, $$TRASH macros)\n  -x, --allowed-extensions EXT ...   Only these file extensions\n  -P, --excluded-extensions EXT ...  Skip these file extensions\n  -T, --thread-number N              Accepted for compatibility (scan is sequential)\n  -R, --not-recursive                Do not descend into subdirectories\n  -f, --file-to-save FILE            Write the JSON report to FILE\n      --json                         Print the JSON report to stdout\n  -m, --minimal-file-size BYTES      Minimum size (K/M/G suffix accepted)\n  -n, --number-of-files N            Limit results (0 = all)\n  -A, --allow-hardlinks              Count hardlinks as duplicates\n  -J, --smallest                     big: smallest files first (default biggest)\n      --days N                       Recent-file window in days (default 7)\n      --depth N                      Disk-usage directory depth (default 2)\n  -Z, --prehash-cache FILE           dup: reuse partial hashes via a JSON cache keyed by path+size+mtime\n  -h, --help                         This help\n\nRead-only guarantee: -D/--delete-files is refused (exit 1) and nothing is\nremoved. Exit codes: 0 ok, 1 refused/runtime error, 2 usage error, 4 partial scan.\n"
+const HELP_TEXT: str = "Dialysis find — read-only, Czkawka-compatible finders\n\nUsage: dialysis find <tool> -d DIR [DIR ...] [options]\n\nTools:\n  dup             Duplicate files (size, partial hash, BLAKE3 content hash)\n  empty-folders   Directories with no entries\n  big             Files at or above --minimal-file-size\n  disk-usage      Recursive directory sizes\n  empty-files     Zero-byte files\n  temp            Temporary/backup/swap files\n  symlinks        All symbolic links\n  broken          Dangling symlinks and truncated/mislabelled files\n  ext             Files grouped by extension\n  bad-names       Names with unsafe or problematic characters\n  similar         Files with similar (digit-insensitive) names\n  recent          Files modified within --days (default 7)\n\nCommon options (Czkawka flag names):\n  -d, --directories DIR ...          Directories to scan (required, repeatable)\n  -e, --excluded-directories DIR ... Excluded directory subtrees\n  -E, --excluded-items GLOB ...      Excluded globs (DEFAULT, $$TRASH macros)\n  -x, --allowed-extensions EXT ...   Only these file extensions\n  -P, --excluded-extensions EXT ...  Skip these file extensions\n  -T, --thread-number N              Worker threads for dup hashing (0 = auto, 1 = serial)\n  -R, --not-recursive                Do not descend into subdirectories\n  -f, --file-to-save FILE            Write the JSON report to FILE\n      --json                         Print the JSON report to stdout\n  -m, --minimal-file-size BYTES      Minimum size (K/M/G suffix accepted)\n  -n, --number-of-files N            Limit results (0 = all)\n  -A, --allow-hardlinks              Count hardlinks as duplicates\n  -J, --smallest                     big: smallest files first (default biggest)\n      --days N                       Recent-file window in days (default 7)\n      --depth N                      Disk-usage directory depth (default 2)\n  -Z, --prehash-cache FILE           dup: reuse partial hashes via a JSON cache keyed by path+size+mtime\n  -h, --help                         This help\n\nRead-only guarantee: -D/--delete-files is refused (exit 1) and nothing is\nremoved. Exit codes: 0 ok, 1 refused/runtime error, 2 usage error, 4 partial scan.\n"
 
 const TOOL_HELP: str = "Supported tools: dup, empty-folders, big, disk-usage, empty-files, temp, symlinks, broken, ext, bad-names, similar, recent, similar-images, similar-videos, same-music, bad-extensions, video-optimizer, exif-remover\n"
 
@@ -55,7 +55,7 @@ fn empty_opts() -> Opts {
         excluded_items: []
         allowed_ext: []
         excluded_ext: []
-        threads: 1u64
+        threads: 0u64
         not_recursive: false
         output_file: "".clone()
         minimal_size: 0u64
@@ -563,22 +563,26 @@ pub struct PrehashCache {
     pub entries: Vec<PrehashEntry>,
 }
 
-fn load_prehash_cache(path: str) -> (Vec<PrehashEntry>, bool) needs { std.sys.Fs } {
-    let entries = Vec.new<PrehashEntry>()
+fn load_prehash_cache(path: str) -> (std.Map<str, PrehashEntry>, bool) needs { std.sys.Fs } {
+    let entries = std.Map.new<str, PrehashEntry>()
     if path.is_empty() { return (entries, false) }
     let text = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
     if text.is_empty() { return (entries, false) }
     let parsed = try { std.json.decode<PrehashCache>(text.clone())? } catch { std.json.Bad { .. } => PrehashCache { version: 0u64, entries: [] } }
     if parsed.version != PREHASH_CACHE_VERSION { return (entries, false) }
-    for e in parsed.entries.clone() { entries.push(e.clone()) }
+    for e in parsed.entries {
+        if !e.path.is_empty() && !e.hash.is_empty() {
+            let k = e.path.clone()
+            entries.insert(k, e.clone())
+        }
+    }
     (entries, true)
 }
 
-fn save_prehash_cache(path: str, entries: Vec<PrehashEntry>) needs { std.sys.Fs } {
+fn save_prehash_cache(path: str, move entries: Vec<PrehashEntry>) needs { std.sys.Fs } {
     if path.is_empty() { return }
-    let sorted = entries.clone()
-    sorted.sort_by { (a, b) -> std.Ordering => std.text.cmp(a.path.clone(), b.path.clone()) }
-    let text = std.json.encode(PrehashCache { version: PREHASH_CACHE_VERSION, entries: sorted })
+    entries.sort_by { (a, b) -> std.Ordering => std.text.cmp(a.path, b.path) }
+    let text = std.json.encode(PrehashCache { version: PREHASH_CACHE_VERSION, entries })
     let parent = parent_of(path.clone())
     if !parent.is_empty() {
         let _ = try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => () }
@@ -635,7 +639,16 @@ pub fn ext_of(name: str) -> str {
         i += 1u64
     }
     if dot == std.u64.MAX || dot == 0u64 || dot + 1u64 >= name.len() { return "".clone() }
-    std.text.lower(name[dot + 1u64..name.len()].clone())
+    let raw = name[dot + 1u64..name.len()]
+    let lower = false
+    let j: u64 = 0
+    while j < raw.len() {
+        let b = raw.byte(j)
+        if b >= 65u8 && b <= 90u8 { lower = true }
+        j += 1u64
+    }
+    if lower { return std.text.lower(raw) }
+    raw.clone()
 }
 
 fn under_dir(path: str, dir: str) -> bool {
@@ -652,6 +665,7 @@ fn matches_excluded(name: str, path: str, opts: Opts) -> bool {
     for d in opts.excluded_dirs.clone() {
         if under_dir(path.clone(), d.clone()) { return true }
     }
+    if opts.excluded_items.len() == 0u64 { return false }
     let forward = path.clone().replace("\\".clone(), "/".clone())
     for pattern in opts.excluded_items.clone() {
         if app.safety.glob_match(pattern.clone(), path.clone()) { return true }
@@ -787,6 +801,8 @@ pub fn sweep(opts: Opts) -> Sweep needs { std.sys.Fs } {
             subdirs: []
             empty
         }
+        let has_excluded = opts.excluded_dirs.len() > 0u64 || opts.excluded_items.len() > 0u64
+        let has_ext_filter = opts.allowed_ext.len() > 0u64 || opts.excluded_ext.len() > 0u64
         let k = entries.len()
         let ei: u64 = 0
         while ei < k {
@@ -797,7 +813,7 @@ pub fn sweep(opts: Opts) -> Sweep needs { std.sys.Fs } {
                 ei += 1u64
                 continue
             } }
-            let is_excluded = matches_excluded(e.name.clone(), child.clone(), opts.clone())
+            let is_excluded = if has_excluded { matches_excluded(e.name.clone(), child.clone(), opts.clone()) } else { false }
             if cst.kind == .Symlink {
                 let ok = link_resolvable(child.clone())
                 let reason = if ok { "".clone() } else { "dangling or cyclic symlink".clone() }
@@ -817,7 +833,7 @@ pub fn sweep(opts: Opts) -> Sweep needs { std.sys.Fs } {
                     inode_hi: cst.inode_hi
                 }
                 ce.files.push(rf.clone())
-                if !is_excluded && ext_allowed(ext, opts.clone()) { files.push(rf) }
+                if !is_excluded && (!has_ext_filter || ext_allowed(ext, opts.clone())) { files.push(rf) }
             } else if cst.kind == .Dir {
                 ce.subdirs.push(child.clone())
                 if !is_excluded {
@@ -911,28 +927,30 @@ fn limit_items(items: Vec<FindItem>, n: u64) -> Vec<FindItem> {
     items.slice(0u64, n)
 }
 
+fn hex_digit(x: u8) -> u8 {
+    if x < 10u8 { 48u8 + x } else { 87u8 + x }
+}
+
 fn hex32(digest: [u8; 32]) -> str {
-    let hex = "0123456789abcdef"
-    let s = "".clone()
+    let out = Vec.with_capacity<u8>(64u64)
     let i: u64 = 0
     while i < 32u64 {
         let b = digest[i]
-        let hi = b / 16u8
-        let lo = b % 16u8
-        s.push(hex[hi.to_u64()..hi.to_u64() + 1u64].clone())
-        s.push(hex[lo.to_u64()..lo.to_u64() + 1u64].clone())
+        out.push(hex_digit(b / 16u8))
+        out.push(hex_digit(b % 16u8))
         i += 1u64
     }
-    s
+    try { std.text.from_utf8(out)? } catch { std.Malformed { .. } => "".clone() }
 }
 
 pub fn hash_file(path: str) -> str needs { std.sys.Fs } {
     let h = std.hash.Blake3.new()
     let fd = try { std.sys.Fs.open(path.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => return "".clone() }
     defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.with_capacity(65536u64)
     let off: u64 = 0
     while true {
-        let buf = std.bytes.Bytes.with_capacity(65536u64)
+        buf.clear()
         let got = try { std.sys.Fs.read_at(fd, off, 65536u64, mut buf)? } catch { std.sys.IoError { .. } => return "".clone() }
         if got == 0u64 { break }
         let view = buf.view_of()
@@ -943,16 +961,15 @@ pub fn hash_file(path: str) -> str needs { std.sys.Fs } {
     hex32(std.hash.Blake3.finish(h))
 }
 
-pub fn partial_hash_file(path: str, limit: u64) -> str needs { std.sys.Fs } {
-    let fd = try { std.sys.Fs.open(path.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => return "".clone() }
-    defer std.sys.Fs.close_quiet(move fd)
-    let size = try { std.sys.Fs.size(fd)? } catch { std.sys.IoError { .. } => return "".clone() }
+fn partial_hash_fd(fd: std.os.Fd, limit: u64, size: u64) -> str needs { std.sys.Fs } {
     let want = if size < limit { size } else { limit }
     let h = std.hash.Blake3.new()
+    let cap = if want > 65536u64 { 65536u64 } else if want < 1u64 { 1u64 } else { want }
+    let buf = std.bytes.Bytes.with_capacity(cap)
     let off: u64 = 0
     while off < want {
         let chunk = if want - off >= 65536u64 { 65536u64 } else { want - off }
-        let buf = std.bytes.Bytes.with_capacity(chunk)
+        buf.clear()
         let got = try { std.sys.Fs.read_at(fd, off, chunk, mut buf)? } catch { std.sys.IoError { .. } => return "".clone() }
         if got == 0u64 { break }
         let view = buf.view_of()
@@ -960,6 +977,70 @@ pub fn partial_hash_file(path: str, limit: u64) -> str needs { std.sys.Fs } {
         off += got
     }
     hex32(std.hash.Blake3.finish(h))
+}
+
+fn partial_hash_sized(path: str, limit: u64, size: u64) -> str needs { std.sys.Fs } {
+    let fd = try { std.sys.Fs.open(path.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => return "".clone() }
+    defer std.sys.Fs.close_quiet(move fd)
+    partial_hash_fd(fd, limit, size)
+}
+
+pub fn partial_hash_file(path: str, limit: u64) -> str needs { std.sys.Fs } {
+    let fd = try { std.sys.Fs.open(path.clone(), std.sys.OpenHow.Read)? } catch { std.sys.IoError { .. } => return "".clone() }
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = try { std.sys.Fs.size(fd)? } catch { std.sys.IoError { .. } => return "".clone() }
+    partial_hash_fd(fd, limit, size)
+}
+
+fn partial_at(files: Vec<RawFile>, sel: Vec<u64>, i: u64, limit: u64) -> str needs { std.sys.Fs } {
+    let f = files[sel[i]]
+    partial_hash_sized(f.path.clone(), limit, f.size)
+}
+
+fn full_at(files: Vec<RawFile>, sel: Vec<u64>, i: u64) -> str needs { std.sys.Fs } {
+    hash_file(files[sel[i]].path.clone())
+}
+
+fn hash_partials_idx(files: Vec<RawFile>, sel: Vec<u64>, limit: u64, threads: u64) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } {
+    let n = sel.len()
+    if n == 0u64 { return Vec.new<str>() }
+    if threads == 1u64 {
+        let out = Vec.new<str>()
+        let i: u64 = 0
+        while i < n {
+            out.push(partial_at(files, sel, i, limit))
+            i += 1u64
+        }
+        return out
+    }
+    if threads > 1u64 {
+        return std.tasks.for_n_bounded(n, threads, { i => partial_at(files, sel, i, limit) })
+    }
+    let idx = Vec.new<u64>()
+    let k: u64 = 0
+    while k < n { idx.push(k); k += 1u64 }
+    std.tasks.par_map(idx, { i => partial_at(files, sel, i, limit) })
+}
+
+fn hash_fulls_idx(files: Vec<RawFile>, sel: Vec<u64>, threads: u64) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } {
+    let n = sel.len()
+    if n == 0u64 { return Vec.new<str>() }
+    if threads == 1u64 {
+        let out = Vec.new<str>()
+        let i: u64 = 0
+        while i < n {
+            out.push(full_at(files, sel, i))
+            i += 1u64
+        }
+        return out
+    }
+    if threads > 1u64 {
+        return std.tasks.for_n_bounded(n, threads, { i => full_at(files, sel, i) })
+    }
+    let idx = Vec.new<u64>()
+    let k: u64 = 0
+    while k < n { idx.push(k); k += 1u64 }
+    std.tasks.par_map(idx, { i => full_at(files, sel, i) })
 }
 
 fn is_temp_ext(ext: str) -> bool {
@@ -1031,31 +1112,35 @@ pub fn similar_stem(name: str) -> str {
     out
 }
 
-fn emit_dup_buckets(hashed: Vec<RawFile>, hashes: Vec<str>, size: u64, label: str, opts: Opts, mut groups: Vec<FindGroup>) {
-    if hashed.len() < 2u64 { return }
+fn emit_dup_buckets(files: Vec<RawFile>, sel: Vec<u64>, hashes: Vec<str>, size: u64, label: str, opts: Opts, mut groups: Vec<FindGroup>) {
+    if sel.len() < 2u64 { return }
     let order = Vec.new<u64>()
     let oi: u64 = 0
-    while oi < hashed.len() { order.push(oi); oi += 1u64 }
+    while oi < sel.len() { order.push(oi); oi += 1u64 }
     order.sort_by { (a, b) -> std.Ordering => {
-        let ka = if opts.same_basename { "${hashes[a]}\u{1f}${hashed[a].name}" } else { hashes[a].clone() }
-        let kb = if opts.same_basename { "${hashes[b]}\u{1f}${hashed[b].name}" } else { hashes[b].clone() }
-        let c = std.text.cmp(ka, kb)
-        if c == .Equal { return std.text.cmp(hashed[a].path.clone(), hashed[b].path.clone()) }
+        let fa = files[sel[a]]
+        let fb = files[sel[b]]
+        let c = if opts.same_basename {
+            std.text.cmp("${hashes[a]}\u{1f}${fa.name}", "${hashes[b]}\u{1f}${fb.name}")
+        } else {
+            std.text.cmp(hashes[a], hashes[b])
+        }
+        if c == .Equal { return std.text.cmp(fa.path, fb.path) }
         c
     } }
     let p: u64 = 0
     while p < order.len() {
         let hi = order[p]
         let h = hashes[hi].clone()
-        let bucket_name = if opts.same_basename { hashed[hi].name.clone() } else { "".clone() }
+        let bucket_name = if opts.same_basename { files[sel[hi]].name.clone() } else { "".clone() }
         let start = p
-        while p < order.len() && hashes[order[p]] == h && (!opts.same_basename || hashed[order[p]].name == bucket_name) { p += 1u64 }
+        while p < order.len() && hashes[order[p]] == h && (!opts.same_basename || files[sel[order[p]]].name == bucket_name) { p += 1u64 }
         if p - start >= 2u64 {
             let files_in = Vec.new<FindItem>()
             let seen_inodes = std.Map.new<str, bool>()
             let q = start
             while q < p {
-                let f = hashed[order[q]].clone()
+                let f = files[sel[order[q]]].clone()
                 let is_hardlink = false
                 if !opts.allow_hardlinks && f.inode != 0u64 {
                     let k = "".clone()
@@ -1083,7 +1168,7 @@ fn emit_dup_buckets(hashed: Vec<RawFile>, hashes: Vec<str>, size: u64, label: st
     }
 }
 
-fn dup_groups(files: Vec<RawFile>, opts: Opts) -> (Vec<FindGroup>, str) needs { std.sys.Fs } {
+fn dup_groups(files: Vec<RawFile>, opts: Opts) -> (Vec<FindGroup>, str) needs { std.sys.Fs, std.tasks.Tasks } {
     let groups = Vec.new<FindGroup>()
     let mut_status = "complete".clone()
     let prehash_enabled = !opts.prehash_cache.is_empty()
@@ -1092,11 +1177,8 @@ fn dup_groups(files: Vec<RawFile>, opts: Opts) -> (Vec<FindGroup>, str) needs { 
     let prehash_valid = true
     if prehash_enabled {
         let loaded = load_prehash_cache(opts.prehash_cache.clone())
-        let loaded_ok = loaded.1
-        for e in loaded.0.clone() {
-            if !e.path.is_empty() && !e.hash.is_empty() { prehash_map.insert(e.path.clone(), e.clone()) }
-        }
-        prehash_valid = loaded_ok
+        prehash_map = loaded.0
+        prehash_valid = loaded.1
         if !prehash_valid { prehash_dirty = true }
     }
     let candidates = Vec.new<RawFile>()
@@ -1107,41 +1189,97 @@ fn dup_groups(files: Vec<RawFile>, opts: Opts) -> (Vec<FindGroup>, str) needs { 
     }
     candidates.sort_by { (a, b) -> std.Ordering => {
         let c = a.size.cmp(b.size)
-        if c == .Equal { return std.text.cmp(a.path.clone(), b.path.clone()) }
+        if c == .Equal { return std.text.cmp(a.path, b.path) }
         c
     } }
     let method = if opts.search_method == "size" || opts.search_method == "partial" || opts.search_method == "hash" { opts.search_method.clone() } else { "hash".clone() }
+    let partial_hashes = Vec.new<str>()
+    {
+        let ci: u64 = 0
+        while ci < candidates.len() {
+            partial_hashes.push("".clone())
+            ci += 1u64
+        }
+    }
+    if method != "size" {
+        let miss_idx = Vec.new<u64>()
+        let bi: u64 = 0
+        while bi < candidates.len() {
+            let size = candidates[bi].size
+            let mut_end = bi + 1u64
+            while mut_end < candidates.len() && candidates[mut_end].size == size { mut_end += 1u64 }
+            if mut_end - bi >= 2u64 {
+                let k = bi
+                while k < mut_end {
+                    let f = candidates[k]
+                    let hit = false
+                    if prehash_enabled {
+                        if prehash_map.lookup(f.path) is .Some(e) {
+                            if e.size == f.size && e.mtime_ns == f.modified_ns && e.limit == opts.partial_bytes && !e.hash.is_empty() {
+                                partial_hashes[k] = e.hash.clone()
+                                hit = true
+                            }
+                        }
+                    }
+                    if !hit { miss_idx.push(k) }
+                    k += 1u64
+                }
+            }
+            bi = mut_end
+        }
+        if miss_idx.len() > 0u64 {
+            let got = hash_partials_idx(candidates, miss_idx, opts.partial_bytes, opts.threads)
+            let mi: u64 = 0
+            while mi < miss_idx.len() {
+                let k = miss_idx[mi]
+                let h = got[mi].clone()
+                if h.is_empty() {
+                    mut_status = "partial".clone()
+                } else if prehash_enabled {
+                    prehash_map.insert(candidates[k].path.clone(), PrehashEntry { path: candidates[k].path.clone(), size: candidates[k].size, mtime_ns: candidates[k].modified_ns, limit: opts.partial_bytes, hash: h.clone() })
+                    prehash_dirty = true
+                }
+                partial_hashes[k] = h
+                mi += 1u64
+            }
+        }
+    }
     let i: u64 = 0
     while i < candidates.len() {
         let size = candidates[i].size
         let mut_end = i + 1u64
         while mut_end < candidates.len() && candidates[mut_end].size == size { mut_end += 1u64 }
         if mut_end - i >= 2u64 {
-            let bucket = Vec.new<RawFile>()
-            let k = i
-            while k < mut_end { bucket.push(candidates[k].clone()); k += 1u64 }
             if method == "size" {
+                let sel = Vec.new<u64>()
                 let hashes = Vec.new<str>()
-                for f in bucket.clone() { hashes.push("".clone()) }
-                emit_dup_buckets(bucket, hashes, size, "size".clone(), opts.clone(), mut groups)
+                let k = i
+                while k < mut_end {
+                    sel.push(k)
+                    hashes.push("".clone())
+                    k += 1u64
+                }
+                emit_dup_buckets(candidates, sel, hashes, size, "size".clone(), opts.clone(), mut groups)
             } else if method == "partial" {
+                let usable = Vec.new<u64>()
                 let partials = Vec.new<str>()
-                let usable = Vec.new<RawFile>()
-                for f in bucket.clone() {
-                    let cached = cached_partial_hash(f.clone(), opts.clone(), mut prehash_map)
-                    let h = cached.0
-                    if cached.1 { prehash_dirty = true }
-                    if h.is_empty() { mut_status = "partial".clone() } else {
-                        usable.push(f.clone())
+                let k = i
+                while k < mut_end {
+                    let h = partial_hashes[k].clone()
+                    if h.is_empty() {
+                        mut_status = "partial".clone()
+                    } else {
+                        usable.push(k)
                         partials.push(h)
                     }
+                    k += 1u64
                 }
                 let order = Vec.new<u64>()
                 let oi: u64 = 0
                 while oi < usable.len() { order.push(oi); oi += 1u64 }
                 order.sort_by { (a, b) -> std.Ordering => {
-                    let c = std.text.cmp(partials[a].clone(), partials[b].clone())
-                    if c == .Equal { return std.text.cmp(usable[a].path.clone(), usable[b].path.clone()) }
+                    let c = std.text.cmp(partials[a], partials[b])
+                    if c == .Equal { return std.text.cmp(candidates[usable[a]].path, candidates[usable[b]].path) }
                     c
                 } }
                 let p: u64 = 0
@@ -1150,67 +1288,99 @@ fn dup_groups(files: Vec<RawFile>, opts: Opts) -> (Vec<FindGroup>, str) needs { 
                     let start = p
                     while p < order.len() && partials[order[p]] == ph { p += 1u64 }
                     if p - start >= 2u64 {
-                        let sub_files = Vec.new<RawFile>()
-                        let sub_hashes = Vec.new<str>()
+                        let sel = Vec.new<u64>()
                         let q = start
                         while q < p {
-                            let f = usable[order[q]].clone()
-                            let h = hash_file(f.path.clone())
-                            if h.is_empty() { mut_status = "partial".clone() } else {
-                                sub_files.push(f.clone())
-                                sub_hashes.push(h)
-                            }
+                            sel.push(usable[order[q]])
                             q += 1u64
                         }
-                        emit_dup_buckets(sub_files, sub_hashes, size, "size+partial+hash".clone(), opts.clone(), mut groups)
+                        let full_sel = Vec.new<u64>()
+                        let full_hashes = Vec.new<str>()
+                        if size <= opts.partial_bytes {
+                            let qi: u64 = 0
+                            while qi < sel.len() {
+                                full_sel.push(sel[qi])
+                                full_hashes.push(partial_hashes[sel[qi]].clone())
+                                qi += 1u64
+                            }
+                        } else {
+                            let got = hash_fulls_idx(candidates, sel, opts.threads)
+                            let qi: u64 = 0
+                            while qi < got.len() {
+                                let h = got[qi].clone()
+                                if h.is_empty() {
+                                    mut_status = "partial".clone()
+                                } else {
+                                    full_sel.push(sel[qi])
+                                    full_hashes.push(h)
+                                }
+                                qi += 1u64
+                            }
+                        }
+                        emit_dup_buckets(candidates, full_sel, full_hashes, size, "size+partial+hash".clone(), opts.clone(), mut groups)
                     }
                 }
             } else {
+                let usable = Vec.new<u64>()
                 let partials = Vec.new<str>()
-                let usable = Vec.new<RawFile>()
-                for f in bucket.clone() {
-                    let cached = cached_partial_hash(f.clone(), opts.clone(), mut prehash_map)
-                    let ph = cached.0
-                    if cached.1 { prehash_dirty = true }
-                    if ph.is_empty() { mut_status = "partial".clone() } else {
-                        usable.push(f.clone())
-                        partials.push(ph)
+                let k = i
+                while k < mut_end {
+                    let h = partial_hashes[k].clone()
+                    if h.is_empty() {
+                        mut_status = "partial".clone()
+                    } else {
+                        usable.push(k)
+                        partials.push(h)
                     }
+                    k += 1u64
                 }
                 let order = Vec.new<u64>()
                 let oi: u64 = 0
                 while oi < usable.len() { order.push(oi); oi += 1u64 }
                 order.sort_by { (a, b) -> std.Ordering => {
-                    let c = std.text.cmp(partials[a].clone(), partials[b].clone())
-                    if c == .Equal { return std.text.cmp(usable[a].path.clone(), usable[b].path.clone()) }
+                    let c = std.text.cmp(partials[a], partials[b])
+                    if c == .Equal { return std.text.cmp(candidates[usable[a]].path, candidates[usable[b]].path) }
                     c
                 } }
+                let full_sel = Vec.new<u64>()
                 let hashes = Vec.new<str>()
-                let full = Vec.new<RawFile>()
                 let p: u64 = 0
                 while p < order.len() {
                     let ph = partials[order[p]].clone()
                     let start = p
                     while p < order.len() && partials[order[p]] == ph { p += 1u64 }
                     if p - start >= 2u64 {
-                        let q = start
-                        while q < p {
-                            let f = usable[order[q]].clone()
-                            if size <= opts.partial_bytes {
-                                full.push(f.clone())
-                                hashes.push(partials[order[q]].clone())
-                            } else {
-                                let h = hash_file(f.path.clone())
-                                if h.is_empty() { mut_status = "partial".clone() } else {
-                                    full.push(f.clone())
+                        if size <= opts.partial_bytes {
+                            let q = start
+                            while q < p {
+                                let k2 = usable[order[q]]
+                                full_sel.push(k2)
+                                hashes.push(partial_hashes[k2].clone())
+                                q += 1u64
+                            }
+                        } else {
+                            let sel = Vec.new<u64>()
+                            let q = start
+                            while q < p {
+                                sel.push(usable[order[q]])
+                                q += 1u64
+                            }
+                            let got = hash_fulls_idx(candidates, sel, opts.threads)
+                            let qi: u64 = 0
+                            while qi < got.len() {
+                                let h = got[qi].clone()
+                                if h.is_empty() {
+                                    mut_status = "partial".clone()
+                                } else {
+                                    full_sel.push(sel[qi])
                                     hashes.push(h)
                                 }
+                                qi += 1u64
                             }
-                            q += 1u64
                         }
                     }
                 }
-                emit_dup_buckets(full, hashes, size, "size+hash".clone(), opts.clone(), mut groups)
+                emit_dup_buckets(candidates, full_sel, hashes, size, "size+hash".clone(), opts.clone(), mut groups)
             }
         }
         i = mut_end
@@ -1218,11 +1388,11 @@ fn dup_groups(files: Vec<RawFile>, opts: Opts) -> (Vec<FindGroup>, str) needs { 
     if prehash_enabled && prehash_dirty {
         let ents = Vec.new<PrehashEntry>()
         for pair in prehash_map.entries() { ents.push(pair.1.clone()) }
-        save_prehash_cache(opts.prehash_cache.clone(), ents)
+        save_prehash_cache(opts.prehash_cache.clone(), move ents)
     }
     groups.sort_by { (a, b) -> std.Ordering => {
         let c = b.total_bytes.cmp(a.total_bytes)
-        if c == .Equal { return std.text.cmp(a.hash.clone(), b.hash.clone()) }
+        if c == .Equal { return std.text.cmp(a.hash, b.hash) }
         c
     } }
     (groups, mut_status)
@@ -1856,7 +2026,7 @@ fn mp4_bitrate_kbps(d: Vec<u8>, size: u64) -> u64 {
     (size * 8u64) / ms
 }
 
-pub fn run_report(opts: Opts) -> FindReport needs { std.sys.Fs, std.sys.Clock } {
+pub fn run_report(opts: Opts) -> FindReport needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     let data = sweep(opts.clone())
     let items = Vec.new<FindItem>()
     let groups = Vec.new<FindGroup>()
@@ -2104,7 +2274,7 @@ fn print_text(report: FindReport) needs { std.sys.Stdio } {
     }
 }
 
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.tasks.Tasks } {
     let parsed = parse_args(args)
     if parsed.help {
         app.compat.out_text(HELP_TEXT.clone())
