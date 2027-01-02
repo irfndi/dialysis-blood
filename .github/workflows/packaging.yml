@@ -104,13 +104,14 @@ jobs:
           test -n "$dialysis_path" && test "$dialysis_path" = "$brew_bin/dialysis"
           dialysis --version
           dialysis_out="$(dialysis --version)"
+          opt_bin="$(brew --prefix)/opt/dialysis/bin"
           for alias in mo mole bleachbit; do
             alias_path="$(command -v "$alias" || true)"
             echo "$alias resolves to: ${alias_path:-<missing>}"
             test "$alias_path" = "$brew_bin/$alias"
-            test -f "$brew_bin/$alias"
-            test ! -L "$brew_bin/$alias"
-            cmp -s "$brew_bin/dialysis" "$brew_bin/$alias"
+            test -f "$opt_bin/$alias"
+            test ! -L "$opt_bin/$alias"
+            cmp -s "$opt_bin/dialysis" "$opt_bin/$alias"
           done
           test "$(mo --version)" = "mole ${dialysis_out#dialysis } (Dialysis compatibility front-end)"
           test "$(mole --version)" = "mole ${dialysis_out#dialysis } (Dialysis compatibility front-end)"
@@ -150,11 +151,12 @@ jobs:
           brew list --versions dialysis
           test "$(command -v dialysis)" = "$brew_bin/dialysis"
           dialysis --version
+          opt_bin="$(brew --prefix)/opt/dialysis/bin"
           for alias in mo mole bleachbit; do
             test "$(command -v "$alias")" = "$brew_bin/$alias"
-            test -f "$brew_bin/$alias"
-            test ! -L "$brew_bin/$alias"
-            cmp -s "$brew_bin/dialysis" "$brew_bin/$alias"
+            test -f "$opt_bin/$alias"
+            test ! -L "$opt_bin/$alias"
+            cmp -s "$opt_bin/dialysis" "$opt_bin/$alias"
           done
           test "$(mo --version)" = "mole $(dialysis --version | sed 's/^dialysis //') (Dialysis compatibility front-end)"
           test "$(mole --version)" = "mole $(dialysis --version | sed 's/^dialysis //') (Dialysis compatibility front-end)"
