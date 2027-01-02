@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.6
+
+### Patch Changes
+
+- f7c2ffb: Test determinism: the alias-name fuzz test now enumerates every base×suffix combination exactly once against a catalog built once per test instead of rebuilding the full alias and category tables 500 times (which timed out at 30 s under load), the alias resolver looks up native category ids without constructing the root tables, and the catalog merge no longer clones every cleaner spec per category. A path that vanishes between directory listing and validation (a concurrent `clean`) is classified as a benign lost race during the scan phase too, so two racing `clean` runs no longer exit 3. Added `scripts/flake-check.sh` to run the unit and e2e suites N times and fail on any failure.
+- 14f41eb: Broaden `optimize` and close the drive-junk scanner gap: `mo optimize` refreshes the user MIME database and hicolor icon cache on Linux and the Explorer icon cache on Windows, while `dialysis optimize` also refreshes Finder icon services and enables `.DS_Store` prevention on network/USB volumes; privileged mole tasks stay report-only. Add `windows leftovers <app> --drive-junk` (CommonDriveJunkScanner): bounded two-level scan of user-writable AppData/LocalLow/VirtualStore roots for app-named folders, with blacklisted/questionable names skipped and every candidate validated by the fail-closed funnel before backup or removal.
+- 6a11c4d: perf: speed up `analyze`, `find dup`, `find big` and `clean --dry-run` on large trees. Adds a reproducible 200k-file corpus (`scripts/perf-corpus.sh`) and benchmark harness (`scripts/perf-bench.py`). `find dup` now hashes duplicate candidates in parallel (`-T N`, auto by default, `-T 1` serial), reuses its read buffer, skips redundant stat calls and per-entry option clones, and `analyze` keeps a bounded top-N largest-file list instead of sorting every file. Output stays byte-identical.
+
 ## 0.0.5
 
 ### Patch Changes
