@@ -108,7 +108,7 @@ class Dialysis < Formula
 
   def install
     bin.install "dialysis"
-    %w[mo mole bleachbit].each { |a| bin.install "dialysis" => a }
+    %w[mo mole bleachbit].each { |a| bin.install bin/"dialysis" => a }
   end
 
   test do
