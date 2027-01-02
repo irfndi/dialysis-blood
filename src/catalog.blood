@@ -139,6 +139,14 @@ pub fn macos_gpu_shader_roots() -> Vec<RootSpec> {
     out
 }
 
+/// Every native category id known to the catalog, independent of the
+/// platform. Used for cheap id lookups (the alias front-end resolving a
+/// cleaner name) without building the root tables; the catalog test
+/// `native id table covers every catalog category` keeps it in sync.
+pub fn native_ids() -> Vec<str> {
+    ["cache.ai_versions".clone(), "cache.app_support".clone(), "cache.apps".clone(), "cache.browsers".clone(), "cache.choco".clone(), "cache.claude".clone(), "cache.containers".clone(), "cache.desktop".clone(), "cache.desktop_env".clone(), "cache.devtools".clone(), "cache.editor_obsolete".clone(), "cache.electron".clone(), "cache.explorer".clone(), "cache.flatpak".clone(), "cache.game_media".clone(), "cache.games".clone(), "cache.go.build".clone(), "cache.go.mod".clone(), "cache.headless_chrome".clone(), "cache.inet".clone(), "cache.package".clone(), "cache.pycache".clone(), "cache.scoop".clone(), "cache.snap".clone(), "cache.telegram".clone(), "cache.user".clone(), "cache.user_all".clone(), "cache.webkitgtk".clone(), "cache.windows".clone(), "cache.wine".clone(), "cache.winget".clone(), "device_support".clone(), "downloads".clone(), "gpu_shaders".clone(), "logs.user".clone(), "logs.user_all".clone(), "recycle_bin".clone(), "report.coredumps".clone(), "report.logs".clone(), "report.privacy".clone(), "report.snapshots".clone(), "report.windows".clone(), "rustup_toolchains".clone(), "saved_state".clone(), "system.apt".clone(), "system.brew".clone(), "system.brew.cleanup".clone(), "system.caches".clone(), "system.dnf".clone(), "system.docker".clone(), "system.docker.prune".clone(), "system.flatpak".clone(), "system.journal".clone(), "system.nix".clone(), "system.pacman".clone(), "system.snap".clone(), "system.yum".clone(), "tmp.user".clone(), "trash".clone(), "xcode_archives".clone()]
+}
+
 /// Selects the OS catalog using Blood's compile-time target detection.
 pub fn categories() -> Vec<Category> {
     categories_for(app.platform.host())
@@ -185,8 +193,10 @@ fn root_same(a: RootSpec, b: RootSpec) -> bool {
 }
 
 fn push_unique_root(mut out: Vec<RootSpec>, r: RootSpec) {
-    for e in out.clone() {
-        if root_same(e.clone(), r.clone()) { return }
+    let i: u64 = 0u64
+    while i < out.len() {
+        if root_same(out[i].clone(), r.clone()) { return }
+        i += 1u64
     }
     out.push(r.clone())
 }
@@ -194,13 +204,24 @@ fn push_unique_root(mut out: Vec<RootSpec>, r: RootSpec) {
 fn with_cleaner_specs(cats: Vec<Category>, p: app.platform.Platform) -> Vec<Category> {
     let out = Vec.new<Category>()
     let bit = plat_bit(p.clone())
+    let specs = cleaner_specs()
     for c in cats {
         let roots = Vec.new<RootSpec>()
-        for r in c.roots.clone() { push_unique_root(mut roots, r.clone()) }
-        for s in cleaner_specs() {
-            if s.category != c.id { continue }
-            if (s.platform & bit) == 0u8 { continue }
-            for r in s.roots.clone() { push_unique_root(mut roots, r.clone()) }
+        let ri: u64 = 0u64
+        while ri < c.roots.len() {
+            push_unique_root(mut roots, c.roots[ri].clone())
+            ri += 1u64
+        }
+        let si: u64 = 0u64
+        while si < specs.len() {
+            if specs[si].category == c.id && (specs[si].platform & bit) != 0u8 {
+                let k: u64 = 0u64
+                while k < specs[si].roots.len() {
+                    push_unique_root(mut roots, specs[si].roots[k].clone())
+                    k += 1u64
+                }
+            }
+            si += 1u64
         }
         out.push(Category {
             id: c.id.clone()
@@ -2998,6 +3019,8 @@ fn collect_pycache(cur: str, depth: u64, home: str, whitelist: Vec<str>, cat_id:
                 if !verdict.allowed {
                     if verdict.reason == "candidate is a symlink" {
                         whitelisted.push(ItemResult { category: cat_id.clone(), path: cpath.clone(), bytes: 0u64, status: "skipped", reason: "symlink (not followed)".clone() })
+                    } else if app.safety.vanished_denial(verdict.reason.clone(), path_exists(cpath.clone())) {
+                        continue
                     } else {
                         refused.push(ItemResult { category: cat_id.clone(), path: cpath.clone(), bytes: 0u64, status: "refused", reason: verdict.reason.clone() })
                     }
@@ -3038,6 +3061,8 @@ fn collect_game_media(root: str, cur: str, depth: u64, home: str, now_ns: i64, w
         if !verdict.allowed {
             if verdict.reason == "candidate is a symlink" {
                 whitelisted.push(ItemResult { category: cat_id.clone(), path, bytes: 0u64, status: "skipped", reason: "symlink (not followed)".clone() })
+            } else if app.safety.vanished_denial(verdict.reason.clone(), path_exists(path.clone())) {
+                continue
             } else {
                 refused.push(ItemResult { category: cat_id.clone(), path, bytes: 0u64, status: "refused", reason: verdict.reason.clone() })
             }
@@ -3201,6 +3226,8 @@ pub fn scan_category_with_ctx(cat: Category, home: str, whitelist: Vec<str>, sco
             if !verdict.allowed {
                 if verdict.reason == "candidate is a symlink" {
                     whitelisted.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "skipped", reason: "symlink (not followed)".clone() })
+                } else if app.safety.vanished_denial(verdict.reason.clone(), path_exists(path.clone())) {
+                    continue
                 } else {
                     refused.push(ItemResult { category: cat.id.clone(), path, bytes: 0u64, status: "refused", reason: verdict.reason.clone() })
                 }
@@ -3230,7 +3257,7 @@ pub fn remove_path(path: str, root: str, home: str) -> (bool, str) needs { std.s
     if !v.allowed {
         // A concurrent cleaner can remove the path between scan and removal;
         // a path that vanished is a benign lost race, not a safety refusal.
-        if !path_exists(path.clone()) && (v.reason == "cannot stat path" || v.reason == "cannot stat parent" || v.reason == "cannot stat ancestor" || v.reason == "cannot resolve path") {
+        if app.safety.vanished_denial(v.reason.clone(), path_exists(path.clone())) {
             return (false, "already gone")
         }
         return (false, v.reason.clone())

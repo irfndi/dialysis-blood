@@ -799,10 +799,27 @@ curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
 `scripts/with-pinned-blood.sh`; `scripts/preflight.sh` fails when the pinned
 toolchain is missing and warns when `blood` on `PATH` is a different version.
 
+The suite is expected to be deterministic: `scripts/flake-check.sh` runs the
+unit suite and the e2e script repeatedly and exits non-zero if any run fails,
+so CI or a nightly job can gate on it:
+
+```sh
+./scripts/flake-check.sh          # 10x unit + 10x e2e
+./scripts/flake-check.sh 5 unit   # 5x unit only
+./scripts/flake-check.sh 5 e2e    # 5x e2e only (binary built once)
+```
+
+Always run `./scripts/flake-check.sh` after changing tests, fixtures, or
+anything that touches shared state directories, temp files, or concurrent
+process behavior. It passes `DIALYSIS_BIN` to `scripts/e2e.sh` so the binary is
+built once, and every unit run goes through `scripts/test-unit.sh` with its
+isolated `DIALYSIS_STATE_DIR`/`XDG_STATE_HOME`.
+
 | Layer | Command | What it checks |
 |---|---|---|
 | Blood tests | `./scripts/test-unit.sh` (runs `blood test` with the pinned toolchain) | CLI parsing, path validator adversarial cases, symlink attacks, size accounting, dry-run/real clean invariants, whitelist refusal, JSONL history, headless TUI |
-| Seeded fuzz | `./scripts/fuzz.sh` | Path-validator property fuzz (1000 cases/seed), category-resolver fuzz (200 cases/seed), rule-path property fuzz (400 cases/seed) and alias-name dispatch fuzz (500 cases/seed); override `DIALYSIS_FUZZ_SEEDS=0:64` |
+| Seeded fuzz | `./scripts/fuzz.sh` | Path-validator property fuzz (1000 cases/seed), category-resolver fuzz (200 cases/seed), rule-path property fuzz (400 cases/seed) and alias-name dispatch fuzz (exhaustive over all 50 base×suffix names, order rotated by seed); override `DIALYSIS_FUZZ_SEEDS=0:64` |
+| Flake gate | `./scripts/flake-check.sh [runs] [all\|unit\|e2e]` | Runs `scripts/test-unit.sh` and `scripts/e2e.sh` N times (default 10) back to back and fails if any run fails; use it when touching test harnesses, shared temp/state handling, or concurrent code paths |
 | End-to-end (Linux) | `./scripts/e2e.sh` | Builds the real binary and drives it against a temp fixture HOME: dry-run deletes nothing, real clean removes only allow-listed paths, history/analyze/status/config JSON, exit codes, unreadable whitelist, a TUI smoke under a real PTY, symlinked `mo`/`mole`/`bleachbit` alias dispatch with mole whitelist protection and honest refusals, BleachBit cleaner scoping and per-browser guarding, Arch-style fontconfig symlink skips, history/last-cleanup totals, malicious-rule rejection, and the 124/143 exit codes |
 | End-to-end (macOS) | `./scripts/e2e-macos.sh` | Runs on the macOS CI runner against a fixture HOME: `~/Library/Caches` allow-list with protected bundle skipping, `~/Library/Logs`, Xcode DerivedData, Homebrew cache, `~/.Trash`, saved state, history/status/config |
 | End-to-end (Windows) | `./scripts/e2e-windows.sh` | Cross-builds `dialysis.exe` on Ubuntu and smoke-runs it under Wine against a `C:\fixture` tree: `%TEMP%`, INetCache, dev-tool/Scoop caches, browser/Electron caches, Recycle Bin dry-run, history/status/config |

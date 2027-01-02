@@ -557,6 +557,14 @@ pub fn validate_candidate(path: str, root: str, home: str) -> Verdict needs { st
     validate_candidate_in(app.platform.host(), path, root, home)
 }
 
+/// A denial caused only by the path vanishing between listing and validation
+/// (a concurrent cleaner removed it): a benign lost race, not a safety
+/// refusal.
+pub fn vanished_denial(reason: str, exists: bool) -> bool {
+    if exists { return false }
+    reason == "cannot stat path" || reason == "cannot stat parent" || reason == "cannot stat ancestor" || reason == "cannot resolve path"
+}
+
 /// Validates a declared root itself (no symlink traversal out of home).
 pub fn validate_root_in(p: app.platform.Platform, root: str, home: str) -> Verdict needs { std.sys.Fs } {
     if check_shape_in(p, root, "root") is .Some(r) { return deny(r) }

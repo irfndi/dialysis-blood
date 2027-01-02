@@ -36,6 +36,8 @@ cached at `evals/.cache/dialysis`; a cold build takes ~40 s.
 | 11 | Chained commands in `changesets/action` `version:` input | run 51890383001: "Too many arguments passed to changesets - we only accept the command name as an argument" | `scripts/version-packages.sh`, `scripts/check-workflows.sh` |
 | 12 | macOS-only schedule install-failure test blocked a hardcoded systemd path | run 52030083694, macOS job only: "schedule edit and enable surface install failures" failed because launchd install ignores `~/.config/systemd/user` | `tests/schedule_tests.blood` blocks `app.schedule.unit_dir`/`launchd_dir`, eval shape check |
 | 13 | Cohort-dependent dogfood clean returned exit 4 (partial) | issue #104: full `blood test` run got `4 != 0` on the dogfood clean test; standalone and `BLOOD_TEST_COHORT=0` passed | `perform_clean_with_ctx` + `scan_ctx_with_snapshot` per-test snapshot, regression test |
+| 14 | Pinned Blood toolchain missing or mismatched | `blood` on PATH v0.0.30 while `package.lock` pins v0.0.29, CI `blood pkg fetch` rejected the lock | `scripts/with-pinned-blood.sh`, `scripts/check-lock.sh`, `scripts/preflight.sh` |
+| 15 | Timing flakes: alias fuzz 30 s timeout under load, concurrent clean exit 3 | `compat_tests.alias name fuzz … timed out after 30000 ms`; `e2e FAIL: concurrent clean 1 exit 3 (want 0)` (1/8 runs) | bounded exhaustive alias fuzz, cheap native-id lookup, `vanished_denial` in scan+remove, `scripts/flake-check.sh` |
 
 Cases 06, 09 and 10 guard fixes that were already merged before the suite
 existed; the other cases measure tooling added with this suite. Case 10 is a
