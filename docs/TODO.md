@@ -394,9 +394,10 @@ under `corpora/mcdu/`.
       `dialysis-windows-x64.zip` with `dialysis.exe` plus `mo.exe`, `mole.exe`
       and `bleachbit.exe` copies, so `argv[0]` dispatch works from an unzipped
       folder. Used by `.github/workflows/release.yml` (with a zip-content
-      guard) and verified by `scripts/dropin-e2e.sh --wine`. Homebrew/AUR/Scoop
-      manifests still install only `dialysis` and create their own
-      symlinks/shims (PR #37 kept; asserted in `packaging.yml` and the e2e).
+      guard) and verified by `scripts/dropin-e2e.sh --wine`. The Homebrew, AUR
+      and Scoop manifests install the same `mo`, `mole` and `bleachbit` aliases
+      by default as symlinks/shims (asserted in `scripts/check-packaging-aliases.sh`,
+      `packaging.yml` and the e2e).
 - [x] **DD-19 (P3)** `~/.config/mole/whitelist_optimize` is read and merged
       into optimize; `mo optimize --whitelist` lists it. Interactive editors are
       excluded (see DD-02).

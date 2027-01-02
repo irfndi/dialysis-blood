@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the manual-install Windows release zip: dialysis.exe plus alias copies
 # (mo.exe, mole.exe, bleachbit.exe) so argv[0] dispatch works from an unzipped
-# folder. Package managers keep installing only dialysis and create their own
-# shims/symlinks.
+# folder. Package managers install the same aliases (Scoop shims, Homebrew/AUR
+# symlinks).
 #   scripts/package-windows-zip.sh dialysis.exe dialysis-windows-x64.zip
 set -euo pipefail
 

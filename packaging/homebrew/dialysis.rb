@@ -26,26 +26,15 @@ class Dialysis < Formula
 
   def install
     bin.install "dialysis"
-  end
-
-  def caveats
-    <<~EOS
-      Dialysis installs only the dialysis binary by default so it never collides
-      with an existing mole or bleachbit installation.
-
-      To opt into the drop-in aliases (mo, mole, bleachbit) that dispatch to
-      Dialysis via argv[0], symlink them to the dialysis binary yourself:
-
-        ln -sf "#{opt_bin}/dialysis" #{HOMEBREW_PREFIX}/bin/mo
-        ln -sf "#{opt_bin}/dialysis" #{HOMEBREW_PREFIX}/bin/mole
-        ln -sf "#{opt_bin}/dialysis" #{HOMEBREW_PREFIX}/bin/bleachbit
-
-      Remove those symlinks before installing the official mole or bleachbit.
-    EOS
+    %w[mo mole bleachbit].each { |a| bin.install_symlink "dialysis" => a }
   end
 
   test do
     assert_match version.to_s, shell_output("#{bin}/dialysis --version")
-    refute_predicate bin/"mole", :exist?
+    %w[mo mole bleachbit].each { |a| assert_predicate bin/a, :symlink? }
+    assert_match "mole #{version} (Dialysis compatibility front-end)",
+                 shell_output("#{bin}/mole --version")
+    assert_match "bleachbit #{version} (Dialysis compatibility front-end)",
+                 shell_output("#{bin}/bleachbit --version")
   end
 end
