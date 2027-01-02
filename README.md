@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/irfndi/dialysis-blood/actions/workflows/ci.yml"><img src="https://github.com/irfndi/dialysis-blood/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/version-v0.0.5-38bdf8" alt="Version v0.0.5">
+  <img src="https://img.shields.io/badge/version-v0.0.6-38bdf8" alt="Version v0.0.6">
   <img src="https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-green" alt="License PolyForm Noncommercial 1.0.0">
   <img src="https://img.shields.io/badge/written%20in-Blood-7dd3fc" alt="Written in Blood">
 </p>
@@ -81,7 +81,7 @@ $ dialysis analyze ~ --json | jq '.scan_status, .total_bytes'
 
 Binaries are the primary channel: Blood compiles to a single native executable.
 
-Supported release assets for **v0.0.5**: `linux-x64`, `linux-arm64`,
+Supported release assets for **v0.0.6**: `linux-x64`, `linux-arm64`,
 `windows-x64`, and `macos-arm64` (Apple Silicon). Linux assets are built on
 Ubuntu 22.04 runners and require at most glibc 2.35 (Ubuntu 22.04 LTS and
 newer). Intel macOS (`macos-x64`) is not built: `macos-13` runners are retired,
@@ -102,7 +102,7 @@ macOS. Options:
 
 ```sh
 # Pin a version and a prefix
-curl -fsSL https://raw.githubusercontent.com/irfndi/dialysis-blood/main/install.sh | sh -s -- --version v0.0.5 --prefix /usr/local/bin
+curl -fsSL https://raw.githubusercontent.com/irfndi/dialysis-blood/main/install.sh | sh -s -- --version v0.0.6 --prefix /usr/local/bin
 ```
 
 ### Homebrew (macOS arm64 & Linux x64/arm64)
@@ -125,7 +125,7 @@ brew install --formula irfndi/tap/dialysis
 
 Both install only the `dialysis` binary so `brew install` and linking never
 collide with an existing `mole` or BleachBit installation. Intel macOS is not
-supported by v0.0.5.
+supported by v0.0.6.
 
 To opt into the `mo`, `mole`, and `bleachbit` drop-in aliases (the formula
 prints this in its caveats), symlink them to the installed binary:
@@ -208,9 +208,9 @@ sudo ln -sf /usr/bin/dialysis /usr/local/bin/bleachbit
 All three manifests are generated from the release's `SHA256SUMS.txt`:
 
 ```sh
-scripts/update-packaging.sh v0.0.5                      # fetch from GitHub Releases
-scripts/update-packaging.sh v0.0.5 path/to/SHA256SUMS.txt
-scripts/update-packaging.sh --check v0.0.5 path/to/SHA256SUMS.txt
+scripts/update-packaging.sh v0.0.6                      # fetch from GitHub Releases
+scripts/update-packaging.sh v0.0.6 path/to/SHA256SUMS.txt
+scripts/update-packaging.sh --check v0.0.6 path/to/SHA256SUMS.txt
 ```
 
 The release workflow runs the script after publishing the GitHub Release and
@@ -243,7 +243,7 @@ Publishing is optional and driven by **Actions → Publish packaging**:
    git clone ssh://aur@aur.archlinux.org/dialysis.git
    cp packaging/aur/PKGBUILD dialysis/ && cd dialysis
    makepkg --printsrcinfo > .SRCINFO
-   git add PKGBUILD .SRCINFO && git commit -m "dialysis 0.0.5" && git push
+   git add PKGBUILD .SRCINFO && git commit -m "dialysis 0.0.6" && git push
    ```
 
 ### winget
@@ -294,8 +294,8 @@ manifest install only `dialysis` by default so they never collide with an
 existing `mole` or BleachBit, and document how to opt into the aliases. The
 binary checks `argv[0]` (or `DIALYSIS_FRONTEND`) and switches front-end, so
 existing scripts keep working unchanged. Version probes stay compatible too:
-`mo --version` and `mole --version` print `mole 0.0.5 (Dialysis compatibility
-front-end)`, and `bleachbit --version` prints `bleachbit 0.0.5 (Dialysis
+`mo --version` and `mole --version` print `mole 0.0.6 (Dialysis compatibility
+front-end)`, and `bleachbit --version` prints `bleachbit 0.0.6 (Dialysis
 compatibility front-end)`.
 
 | Replaces | Invoke as | Installed by | Notes |
@@ -842,7 +842,7 @@ how to reproduce from an issue.
 
 ## Release and versioning
 
-- Current version is **0.0.5** (`package.blood`, `package.json`, `CHANGELOG.md`).
+- Current version is **0.0.6** (`package.blood`, `package.json`, `CHANGELOG.md`).
 - [Changesets](https://github.com/changesets/changesets) tracks changes in
   `.changeset/`; `.github/workflows/changesets.yml` opens a version PR on
   `main`. Merging it bumps the version and runs `scripts/publish-tag.sh`, which
@@ -857,7 +857,7 @@ how to reproduce from an issue.
 - Cross-compiling notes: Linux builds natively (arm64 on an arm64 runner);
   `windows-x64` is cross-linked on Ubuntu with `lld`, MSVC/UCRT import libs
   from `xwin`, and a link-only `BLOOD_CC` wrapper; macOS arm64 builds natively
-  on `macos-latest` (Apple Silicon). `macos-x64` is not shipped for v0.0.5 —
+  on `macos-latest` (Apple Silicon). `macos-x64` is not shipped for v0.0.6 —
   `macos-13` is retired and Blood cannot link it from Linux.
 
 ---
