@@ -26,15 +26,18 @@ class Dialysis < Formula
 
   def install
     bin.install "dialysis"
-    %w[mo mole bleachbit].each { |a| bin.install_symlink "dialysis" => a }
+    %w[mo mole bleachbit].each { |a| bin.install "dialysis" => a }
   end
 
   test do
     assert_match version.to_s, shell_output("#{bin}/dialysis --version")
-    %w[mo mole bleachbit].each { |a| assert_predicate bin/a, :symlink? }
-    assert_match "mole #{version} (Dialysis compatibility front-end)",
-                 shell_output("#{bin}/mole --version")
-    assert_match "bleachbit #{version} (Dialysis compatibility front-end)",
-                 shell_output("#{bin}/bleachbit --version")
+    { "mo" => "mole", "mole" => "mole", "bleachbit" => "bleachbit" }.each do |a, name|
+      assert_predicate bin/a, :file?
+      refute_predicate bin/a, :symlink?
+      assert_predicate bin/a, :executable?
+      assert_equal File.binread(bin/"dialysis"), File.binread(bin/a)
+      assert_equal "#{name} #{version} (Dialysis compatibility front-end)",
+                   shell_output("#{bin}/#{a} --version").strip
+    end
   end
 end
