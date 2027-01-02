@@ -170,13 +170,39 @@ fn inode_key(st: std.sys.Stat) -> str {
     k
 }
 
+fn cmp_entry_desc(a: AnalyzeEntry, b: AnalyzeEntry) -> std.Ordering {
+    let c = b.bytes.cmp(a.bytes)
+    if c != .Equal { return c }
+    std.text.cmp(a.path, b.path)
+}
+
 fn sort_desc(mut items: Vec<AnalyzeEntry>) -> Vec<AnalyzeEntry> {
-    items.sort_by { (a, b) -> std.Ordering => {
-        let c = b.bytes.cmp(a.bytes)
-        if c != .Equal { return c }
-        std.text.cmp(a.path.clone(), b.path.clone())
-    } }
+    items.sort_by(cmp_entry_desc)
     items.clone()
+}
+
+fn analyze_entry_better(a: AnalyzeEntry, b: AnalyzeEntry) -> bool {
+    if a.bytes != b.bytes { return a.bytes > b.bytes }
+    std.text.cmp(a.path, b.path) == .Less
+}
+
+// Keeps the n largest file entries (bytes desc, path asc) without building or
+// sorting an entry for every file in the tree.
+fn keep_top_entry(mut best: Vec<AnalyzeEntry>, path: str, bytes: u64, disk: u64, n: u64) {
+    if n == 0u64 || best.len() < n {
+        best.push(AnalyzeEntry { path: path.clone(), bytes, disk_bytes: disk, kind: "file".clone() })
+        return
+    }
+    let worst: u64 = 0
+    let w: u64 = 1
+    while w < best.len() {
+        if analyze_entry_better(best[worst], best[w]) { worst = w }
+        w += 1u64
+    }
+    let wb = best[worst].bytes
+    if bytes < wb { return }
+    if bytes == wb && std.text.cmp(path, best[worst].path) != .Less { return }
+    best[worst] = AnalyzeEntry { path: path.clone(), bytes, disk_bytes: disk, kind: "file".clone() }
 }
 
 fn push_tree(mut tree: Vec<TreeEntry>, path: str, name: str, depth: u64, kind: str, apparent: u64, disk: u64) {
@@ -433,12 +459,12 @@ fn finalize_analyze_report(path: str, scans: Vec<DirScan>, max_depth: u64, top: 
         }
         ri += 1u64
     }
-    let largest_all = Vec.new<AnalyzeEntry>()
+    let best_large = Vec.new<AnalyzeEntry>()
     let li: u64 = 0
     while li < count {
-        for f in scans[li].files.clone() {
+        for f in scans[li].files {
             if f.depth <= max_depth {
-                largest_all.push(AnalyzeEntry { path: f.path.clone(), bytes: f.bytes, disk_bytes: f.allocated, kind: "file".clone() })
+                keep_top_entry(mut best_large, f.path, f.bytes, f.allocated, largest_n)
             }
         }
         li += 1u64
@@ -455,14 +481,7 @@ fn finalize_analyze_report(path: str, scans: Vec<DirScan>, max_depth: u64, top: 
     if stream_text {
         print_analyze_head_entries(path.clone(), node_bytes[0], node_disk[0], node_hard[0], status.clone(), limited.clone(), total_entries)
     }
-    let sorted_large = sort_desc(mut largest_all)
-    let top_large = Vec.new<AnalyzeEntry>()
-    let j: u64 = 0
-    for e in sorted_large {
-        if largest_n > 0u64 && j >= largest_n { break }
-        top_large.push(e.clone())
-        j += 1u64
-    }
+    let top_large = sort_desc(mut best_large)
     if stream_text {
         print_analyze_largest_list(top_large.clone())
     }
