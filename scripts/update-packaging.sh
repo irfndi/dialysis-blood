@@ -107,8 +107,9 @@ class Dialysis < Formula
   end
 
   def install
-    bin.install "dialysis"
-    %w[mo mole bleachbit].each { |a| bin.install bin/"dialysis" => a }
+    require "fileutils"
+    %w[mo mole bleachbit].each { |a| FileUtils.cp "dialysis", a, preserve: true }
+    bin.install "dialysis", "mo", "mole", "bleachbit"
   end
 
   test do

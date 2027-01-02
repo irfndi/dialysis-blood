@@ -6,7 +6,7 @@
 #   scripts/check-packaging-aliases.sh --bin BIN  # also verify the alias banner
 #
 # Every channel must install the drop-in aliases (mo, mole, bleachbit) by
-# default next to `dialysis` as copies of the same binary: `bin.install bin/"dialysis" => a` in the Homebrew formula, `install -Dm755` copies in the AUR
+# default next to `dialysis` as copies of the same binary: `FileUtils.cp "dialysis", a` + `bin.install` in the Homebrew formula, `install -Dm755` copies in the AUR
 # PKGBUILD, and shims in the Scoop manifest over the mo.exe/mole.exe/
 # bleachbit.exe copies shipped in the release zip. Symlink-based aliases are
 # rejected. When invoked through an alias, the binary must print
@@ -28,12 +28,12 @@ pkgbuild="${PKGBUILD_FILE:-$ROOT/packaging/aur/PKGBUILD}"
 scoop="${SCOOP_FILE:-$ROOT/packaging/scoop/dialysis.json}"
 
 fail=0
-grep -qE 'bin\.install "dialysis"\s*$' "$formula" || { echo "check-packaging-aliases: formula does not install dialysis" >&2; fail=1; }
+grep -qE 'bin\.install .*"dialysis"' "$formula" || { echo "check-packaging-aliases: formula does not install dialysis" >&2; fail=1; }
 if grep -qE 'install_symlink' "$formula"; then
   echo "check-packaging-aliases: formula must install alias copies, not symlinks" >&2
   fail=1
 fi
-grep -qE 'bin\.install (bin/)?"dialysis" => ' "$formula" || { echo "check-packaging-aliases: formula does not install alias copies by default" >&2; fail=1; }
+grep -qE 'FileUtils\.cp "dialysis", a' "$formula" || { echo "check-packaging-aliases: formula does not install alias copies by default" >&2; fail=1; }
 for alias in mo mole bleachbit; do
   grep -qE "\b$alias\b" "$formula" || { echo "check-packaging-aliases: formula is missing the $alias alias" >&2; fail=1; }
 done
