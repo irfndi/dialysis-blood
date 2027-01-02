@@ -631,19 +631,16 @@ test "rule path property fuzz never accepts unsafe targets" (seed: u64) {
 
 test "alias name fuzz never misroutes unknown names" (seed: u64) {
     let suffixes = ["".clone(), "x".clone(), "1".clone(), "e".clone(), "exec".clone(), "_console".clone(), "-cli".clone(), ".".clone(), "exe".clone(), "mo".clone()]
-    let s = seed + 1u64
+    let bases = ["mo".clone(), "mole".clone(), "bleachbit".clone(), "bleachbit_console".clone(), "dialysis".clone()]
+    let known = Vec.new<str>()
+    for c in app.catalog.categories() { known.push(c.id.clone()) }
+    let total: u64 = bases.len() * suffixes.len()
     let n: u64 = 0
-    while n < 500u64 {
-        s = app.support.seed_next(s)
-        let k = s % 10u64
-        s = app.support.seed_next(s)
-        let m = s % 5u64
-        let name = "x".clone()
-        if m == 0u64 { name = "mo".clone() }
-        else if m == 1u64 { name = "mole".clone() }
-        else if m == 2u64 { name = "bleachbit".clone() }
-        else if m == 3u64 { name = "bleachbit_console".clone() }
-        else { name = "dialysis".clone() }
+    while n < total {
+        let idx = (seed + n) % total
+        let k = idx % suffixes.len()
+        let m = idx / suffixes.len()
+        let name = bases[m].clone()
         name.push(suffixes[k].clone())
         let f = app.compat.front_for_name(name.clone())
         let lower = std.text.lower(name.clone())
@@ -656,7 +653,9 @@ test "alias name fuzz never misroutes unknown names" (seed: u64) {
         let resolved = app.bleachbit.resolve(name.clone())
         if !resolved.is_empty() {
             let found = false
-            for c in app.catalog.categories() { if c.id == resolved { found = true } }
+            for c in known {
+                if c == resolved { found = true }
+            }
             assert found
         }
         n += 1u64

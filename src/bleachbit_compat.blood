@@ -100,22 +100,61 @@ pub fn aliases() -> Vec<CleanerAlias> {
     out.push(alias("filezilla".clone(), "report.privacy".clone(), ["filezilla".clone()]))
     out.push(alias("chatgpt_classic".clone(), "cache.user".clone(), []))
     let specs = app.catalog.cleaner_specs()
+    let names = Vec.new<str>()
+    let cats = Vec.new<str>()
+    let marks = Vec.new<Vec<str>>()
     for s in specs.clone() {
-        let exists = false
-        for a in out.clone() { if a.name == s.cleaner { exists = true } }
-        if exists { continue }
-        let markers = Vec.new<str>()
-        for t in specs.clone() {
-            if t.cleaner != s.cleaner { continue }
-            for m in t.markers.clone() {
-                let dup = false
-                for x in markers.clone() { if x == m { dup = true } }
-                if !dup { markers.push(m.clone()) }
+        let idx = find_name(names.clone(), s.cleaner.clone())
+        if idx < names.len() {
+            for m in s.markers.clone() {
+                let ms = marks[idx].clone()
+                if !has_str(ms.clone(), m.clone()) { marks[idx].push(m.clone()) }
             }
+            continue
         }
-        out.push(alias(s.cleaner.clone(), s.category.clone(), markers))
+        names.push(s.cleaner.clone())
+        cats.push(s.category.clone())
+        let ms = Vec.new<str>()
+        for m in s.markers.clone() {
+            if !has_str(ms.clone(), m.clone()) { ms.push(m.clone()) }
+        }
+        marks.push(ms)
+    }
+    let i: u64 = 0u64
+    while i < names.len() {
+        if find_alias(out.clone(), names[i].clone()) == out.len() {
+            out.push(alias(names[i].clone(), cats[i].clone(), marks[i].clone()))
+        }
+        i += 1u64
     }
     out
+}
+
+fn find_name(names: Vec<str>, name: str) -> u64 {
+    let i: u64 = 0u64
+    while i < names.len() {
+        if names[i] == name { return i }
+        i += 1u64
+    }
+    names.len()
+}
+
+fn has_str(items: Vec<str>, item: str) -> bool {
+    let i: u64 = 0u64
+    while i < items.len() {
+        if items[i] == item { return true }
+        i += 1u64
+    }
+    false
+}
+
+fn find_alias(items: Vec<CleanerAlias>, name: str) -> u64 {
+    let i: u64 = 0u64
+    while i < items.len() {
+        if items[i].name == name { return i }
+        i += 1u64
+    }
+    items.len()
 }
 
 // Strips a BleachBit `cleaner:option` suffix; our engine is category-based.
@@ -148,8 +187,8 @@ pub fn resolve_scoped(name: str) -> Resolved {
     for a in aliases() {
         if a.name == base { return Resolved { category: a.category.clone(), markers: a.markers.clone() } }
     }
-    for c in app.catalog.categories() {
-        if std.text.lower(c.id.clone()) == base { return Resolved { category: c.id.clone(), markers: [] } }
+    for id in app.catalog.native_ids() {
+        if std.text.lower(id.clone()) == base { return Resolved { category: id.clone(), markers: [] } }
     }
     Resolved { category: "".clone(), markers: [] }
 }

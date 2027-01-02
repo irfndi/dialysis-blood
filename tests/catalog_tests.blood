@@ -1482,3 +1482,14 @@ test "logs.user_all refuses protected files inside log roots" {
         assert refused
     }
 }
+
+test "native id table covers every catalog category" {
+    let known = app.catalog.native_ids()
+    for c in app.catalog.categories() {
+        let found = false
+        for id in known.clone() {
+            if id == c.id { found = true }
+        }
+        assert found
+    }
+}
